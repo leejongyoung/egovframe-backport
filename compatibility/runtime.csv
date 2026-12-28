@@ -1,0 +1,26 @@
+line,tag,java,namespace,project,version,source
+4.3.2,v4.3.2-Final,8,javax,Spring Boot,2.7.18,https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/pom.xml#L85
+4.3.2,v4.3.2-Final,8,javax,Spring Framework,5.3.39-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/pom.xml#L81
+4.3.2,v4.3.2-Final,8,javax,Spring Security,5.8.16-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/pom.xml#L82
+4.3.2,v4.3.2-Final,8,javax,Spring Batch,4.3.10,https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/pom.xml#L83
+4.3.2,v4.3.2-Final,8,javax,Spring Cloud,2021.0.9,https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/Parent/org.egovframe.boot.starter.parent/pom.xml#L42
+4.3.2,v4.3.2-Final,8,javax,Spring Integration,5.5.20-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/pom.xml#L84
+4.3.2,v4.3.2-Final,8,javax,Spring Data Commons,2.7.18-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/pom.xml#L93
+4.3.2,v4.3.2-Final,8,javax,Spring Data MongoDB,3.4.18-egov.1,https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/pom.xml#L90
+4.3.2,v4.3.2-Final,8,javax,Reactor Core,3.4.41-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/pom.xml#L97
+4.3.2,v4.3.2-Final,8,javax,Micrometer,1.9.17-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/pom.xml#L99
+4.3.2,v4.3.2-Final,8,javax,Jackson,2.18.12,https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/pom.xml#L86
+4.3.2,v4.3.2-Final,8,javax,Spring LDAP,2.4.1,https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/Parent/org.egovframe.web.config.parent/pom.xml#L32
+5.1.0-Beta-2,v5.1.0-Beta-2,17,jakarta,Spring Boot,3.5.16,https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/pom.xml#L93
+5.1.0-Beta-2,v5.1.0-Beta-2,17,jakarta,Spring Framework,6.2.19-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/pom.xml#L73
+5.1.0-Beta-2,v5.1.0-Beta-2,17,jakarta,Spring Security,6.5.11-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/pom.xml#L74
+5.1.0-Beta-2,v5.1.0-Beta-2,17,jakarta,Spring Batch,5.2.6-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/pom.xml#L75
+5.1.0-Beta-2,v5.1.0-Beta-2,17,jakarta,Spring AI,1.1.8-egov.1,https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/pom.xml#L153
+5.1.0-Beta-2,v5.1.0-Beta-2,17,jakarta,Spring Cloud,2025.0.3,https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/Parent/org.egovframe.boot.starter.parent/pom.xml#L37
+5.1.0-Beta-2,v5.1.0-Beta-2,17,jakarta,Spring Integration,6.5.10-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/pom.xml#L79
+5.1.0-Beta-2,v5.1.0-Beta-2,17,jakarta,Spring Data JPA,3.5.13-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/pom.xml#L78
+5.1.0-Beta-2,v5.1.0-Beta-2,17,jakarta,Reactor Core,3.7.19-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/pom.xml#L87
+5.1.0-Beta-2,v5.1.0-Beta-2,17,jakarta,Micrometer,1.15.12-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/pom.xml#L83
+5.1.0-Beta-2,v5.1.0-Beta-2,17,jakarta,Micrometer Tracing,1.5.12-egov.2,https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/pom.xml#L96
+5.1.0-Beta-2,v5.1.0-Beta-2,17,jakarta,Jackson,2.21.8,https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/pom.xml#L134
+5.1.0-Beta-2,v5.1.0-Beta-2,17,jakarta,Spring LDAP,3.3.8,https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/Parent/org.egovframe.web.config.parent/pom.xml#L105
