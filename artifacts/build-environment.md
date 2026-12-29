@@ -1,6 +1,6 @@
 # 계열별 재빌드 환경 명세
 
-**2026-12-29 KST 기준: 배포본과의 바이트 일치 미확인.** 실행환경 4.3.2의 일부 모듈을 Git 소스만으로 빌드하다 MVC 컴파일에서 중단했습니다. 전체 실행환경이나 포크를 재빌드한 결과는 아닙니다. [추가 입력 기록](build-inputs.json)은 비교용 도구의 공개 체크섬과 센터 Maven 파일 18개의 관측값을 구분합니다. [포크 원장](integrity.md)을 바꾸거나 공급자의 빌드 환경을 확정하지 않습니다.
+**2026-12-29 KST 기준: 실행환경 태그의 빌드와 센터 포크 재현은 별개입니다.** [4.3.2](../verification/runtime/line43.md)는 독립 빌드 30/31, 센터 validation을 사용한 대조군 30/30입니다. [5.1.0 Beta-2](../verification/runtime/line51.md)는 패키징을 포함한 `verify` 34/34입니다. 두 빌드 모두 전체 시험을 생략했고 MVC 정상 기능만 별도로 확인했습니다. [포크 원장](integrity.md)의 수정 커밋이나 공급자 환경을 확정한 결과가 아닙니다.
 
 | 작업 | 입력 | 비교 대상 |
 |---|---|---|
@@ -27,7 +27,14 @@
 
 ## 2. 실행환경 배포 파일과 Git의 대응
 
-[추가 입력 기록](build-inputs.json)의 `runtime_comparisons`는 `org.egovframe.rte` 그룹에서 **버전별 루트 POM 1개와 MVC 4종**(POM·기본·소스·Javadoc JAR), 아래 validation 3종의 URL·바이트 수·SHA-256입니다. 전체 모듈의 배포 목록이 아닙니다. 표의 두 POM은 각각 Git 원문과 센터 Maven 파일의 해시가 같고, 기본·소스 JAR 안의 `META-INF/maven/…/pom.xml`도 해당 MVC POM과 같았습니다.
+[추가 입력 기록](build-inputs.json)의 `runtime_comparisons`에는 **128개**의 공식 URL·크기·SHA-256 관측값이 있습니다. 기존 비교 파일 18개에 두 태그의 나머지 기본 JAR 56개와 소스 JAR 54개를 추가했습니다. 두 태그의 `jar` 모듈 59개에서 기본 JAR 59개, 소스 JAR 57개입니다. 4.3.2 `org.egovframe.rte.psl.data.jpa`와 `org.egovframe.rte.psl.data.mongodb`의 기본 JAR에는 매니페스트와 Maven 메타데이터만 있고 소스 JAR 요청은 404였습니다. 두 파일은 `metadata_only`로 별도 확인합니다. 클래스 비교 성공으로 해석하지 않습니다.
+
+```sh
+python3 -m tools.cache --runtime --repository build/phase7/center --fetch
+python3 -m tools.cache --runtime --repository build/phase7/center
+```
+
+`--fetch`는 누락 파일만 받습니다. 기존 파일의 바이트가 바뀌면 덮어쓰지 않고 실패합니다. 센터의 게시 목록 전체나 독립적으로 서명된 원본 증명은 아닙니다. 아래 표의 두 POM은 각각 Git 원문과 센터 Maven 파일의 해시가 같고, 기본·소스 JAR 안의 `META-INF/maven/…/pom.xml`도 해당 MVC POM과 같았습니다.
 
 | Git의 MVC POM | 센터 루트 POM | 센터 MVC POM · 기본 JAR |
 |---|---|---|

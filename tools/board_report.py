@@ -34,7 +34,13 @@ STEPS = {
 }
 
 
-def read_result(directory):
+SAMPLES = {
+    'line51': (web_sample.DEV, '웹 예제 개발본 5.1.0', 'Tomcat 10.1'),
+    'line43': (web_sample.SAMPLES[0], '웹 예제 v4.3.0 · 실행환경 4.3.2 파생본', 'Tomcat 9'),
+}
+
+
+def read_result(directory, line='line51'):
     if directory.is_symlink() or {p.name for p in directory.iterdir()} != {'result.json', *SCREENS}:
         raise ValueError('한 실행의 result.json과 화면 PNG 5개만 있는 폴더를 지정하세요.')
     for name in ('result.json', *SCREENS):
@@ -42,9 +48,13 @@ def read_result(directory):
         if path.is_symlink() or not path.is_file():
             raise ValueError(f'일반 파일이 아닙니다: {name}')
     result = json.loads((directory / 'result.json').read_text(encoding='utf-8'), object_pairs_hook=unique_object)
-    if (not isinstance(result, dict) or result.keys() != {'schema', 'sample', 'war_sha256', 'screens'}
+    fields = {'schema', 'sample', 'war_sha256', 'screens'}
+    if line == 'line43':
+        fields.add('servlet_api_removed')
+    if (not isinstance(result, dict) or result.keys() != fields
+            or (line == 'line43' and not isinstance(result['servlet_api_removed'], bool))
             or type(result['schema']) is not int or result['schema'] != 1
-            or result['sample'] != web_sample.DEV.commit):
+            or result['sample'] != SAMPLES[line][0].commit):
         raise ValueError('게시판 결과 형식 또는 웹 예제 커밋 불일치')
     screens = result['screens']
     if not isinstance(screens, dict) or screens.keys() != set(SCREENS):
@@ -152,18 +162,21 @@ code {font: .89em/1.6 ui-monospace,monospace; word-break:break-all}
 '''
 
 
-def page(directory, result):
+def page(directory, result, line):
+    _, label, server = SAMPLES[line]
+    if line == 'line43':
+        label += ' · Servlet API 2종 제외' if result['servlet_api_removed'] else ' · 기준 WAR'
     links = ''.join(f'<a href="#step-{i}"><span>{i:02}</span>{STEPS[name][0]}</a>'
                     for i, name in enumerate(SCREENS, 1))
     yield f'''<!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>심플 게시판 실행 보고서 · 웹 예제 개발본 5.1.0</title>
+<title>심플 게시판 실행 보고서 · {label}</title>
 <style>{report.STYLE}{STYLE}</style></head>
 <body id="top"><header><div class="wrap">
 <nav aria-label="보고서 바로가기"><span class="brand"><svg aria-hidden="true" width="27" height="27" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2 8l12-6 12 6-12 6zM2 14l12 6 12-6M2 20l12 6 12-6"/></svg>egovframe-backport</span>
-<span>웹 예제 개발본 5.1.0</span><a href="#scope">검증 범위와 해시</a></nav>
+<span>{label}</span><a href="#scope">검증 범위와 해시</a></nav>
 <div class="hero"><div><h1>심플 게시판 실행 보고서 <span class="edition">CRUD 통과</span></h1>
 <p>로컬에서 글 한 건을 등록하고 조회·수정한 뒤, 같은 글을 다시 열어 삭제했습니다.</p></div>
 <dl class="flow" aria-label="검색 결과"><div><dt>등록 후</dt><dd>1건</dd></div><div><dt>수정 후</dt><dd>1건</dd></div>
@@ -183,7 +196,7 @@ def page(directory, result):
 <img alt="{alt}" width="{width}" height="{height}" src="data:image/png;base64,{base64.b64encode(data).decode('ascii')}"></div>
 <p class="hash"><b>{name} · SHA-256</b><code>{digest}</code></p></figure>'''
     yield f'''<section class="panel" id="scope"><h2>검증 범위와 해시</h2>
-<p>웹 예제 개발본 5.1.0을 로컬 Tomcat과 내장 HSQLDB에서 실행한 Chrome 정상 기능 시험입니다.
+<p>{label} · 로컬 {server}에서 내장 HSQLDB를 사용한 Chrome 정상 기능 시험입니다.
 운영 서버나 외부 DB, 다른 버전의 동작을 확인한 결과가 아니며 보안 조치나 공식 배포 승인을 뜻하지 않습니다.</p>
 <p>다섯 화면은 실행 기록의 SHA-256과 일치합니다. WAR 해시는 실행 때 기록한 값으로, 이 보고서에서 WAR를 다시 검사하지는 않았습니다.</p>
 <dl><dt>웹 예제 커밋</dt><dd><code>{result['sample']}</code></dd>
@@ -192,26 +205,27 @@ def page(directory, result):
 </body></html>'''
 
 
-def write_report(directory, output):
+def write_report(directory, output, line='line51'):
     if output.suffix != '.html' or output.is_symlink() or output.resolve().is_relative_to(directory.resolve()):
         raise ValueError('화면 폴더 밖의 .html 파일을 지정하세요.')
-    result = read_result(directory)
+    result = read_result(directory, line)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as temp:
         pending = Path(temp) / output.name
         with pending.open('w', encoding='utf-8', newline='\n') as stream:
-            for section in page(directory, result):
+            for section in page(directory, result, line):
                 print(section, file=stream)
         pending.replace(output)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--line', choices=SAMPLES, default='line51', help='게시판 실행에 사용한 계열')
     parser.add_argument('--screenshots', type=Path, required=True, help='게시판 검증 결과 폴더')
     parser.add_argument('--output', type=Path, required=True, help='오프라인 HTML 경로')
     args = parser.parse_args()
     try:
-        write_report(args.screenshots, args.output)
+        write_report(args.screenshots, args.output, args.line)
     except (OSError, ValueError) as exc:
         parser.exit(1, f'게시판 보고서 생성 실패: {exc.strerror if isinstance(exc, OSError) else exc}\n')
     print('게시판 보고서 생성 완료 · PNG 5개 SHA-256 일치')

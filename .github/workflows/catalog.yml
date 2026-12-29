@@ -28,6 +28,8 @@ jobs:
       - name: Prepare the reviewer queue and check the local draft archive
         run: |
           python3 -m tools.review_queue --output build/phase4/review-queue.csv --scope-output build/phase6/review-scope.csv
+          python3 -m tools.review_coverage --output build/phase7/coverage.csv
+          python3 -m tools.letter_review
           python3 -m tools.briefs
           python3 -m tools.document_reviews check
           python3 -m tools.submission --output build/phase5/submission.zip
@@ -49,6 +51,7 @@ jobs:
             build/reports/index.html
             build/phase4/review-queue.csv
             build/phase6/review-scope.csv
+            build/phase7/coverage.csv
             build/sbom/managed-*.cdx.json
             build/sbom/lines.md
           if-no-files-found: error

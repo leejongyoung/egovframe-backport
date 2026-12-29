@@ -2,6 +2,11 @@
   "observed_kst": "2026-12-29",
   "reference_tools": [
     {
+      "url": "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.12/apache-maven-3.9.12-bin.tar.gz",
+      "checksum_url": "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.12/apache-maven-3.9.12-bin.tar.gz.sha512",
+      "sha512": "0a1be79f02466533fc1a80abbef8796e4f737c46c6574ede5658b110899942a94db634477dfd3745501c80aef9aac0d4f841d38574373f7e2d24cce89d694f70"
+    },
+    {
       "url": "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz",
       "checksum_url": "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz.sha512",
       "sha512": "831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6"
@@ -147,6 +152,558 @@
       "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9-sources.jar",
       "bytes": 442632,
       "sha256": "8d7be5db6905c216bccaf24043fcd8124e4652d8c9c548a5cc57d336c16b5c33"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.bat.core/4.3.2/org.egovframe.rte.bat.core-4.3.2.jar",
+      "bytes": 113973,
+      "sha256": "e3bfa27b0d099a12787510f61a92917729e1d1da640fe5b67380b8fc56aaa198"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.bat.core/4.3.2/org.egovframe.rte.bat.core-4.3.2-sources.jar",
+      "bytes": 112419,
+      "sha256": "21f6199310a17b119e9588925d5141d50e4a3b464ce0fb0e0707950b4edee9c0"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.access/4.3.2/org.egovframe.rte.fdl.access-4.3.2.jar",
+      "bytes": 24929,
+      "sha256": "c7d836199dfb9f8042cf4b395ef3b33be5db53194e82f6e5987674c05e57fe09"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.access/4.3.2/org.egovframe.rte.fdl.access-4.3.2-sources.jar",
+      "bytes": 29198,
+      "sha256": "77e321153a660c2a4a8ee1c41827880d0f0026b097d560c28e2bcb21f4f4cceb"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.cmmn/4.3.2/org.egovframe.rte.fdl.cmmn-4.3.2.jar",
+      "bytes": 30151,
+      "sha256": "d62cb549fde8f74d6755c30fd44aeb12887efb17b7f77a41214d414e5389da07"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.cmmn/4.3.2/org.egovframe.rte.fdl.cmmn-4.3.2-sources.jar",
+      "bytes": 35093,
+      "sha256": "3737df65abfe8fa57588b8fed97826cb81fddd646b64bc0680fd3f7d0e0e9476"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.crypto/4.3.2/org.egovframe.rte.fdl.crypto-4.3.2.jar",
+      "bytes": 36693,
+      "sha256": "de8bd91e5858e7c949f151e844c152ce8404b14ec0ec077f1dccef84c3bc8e2e"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.crypto/4.3.2/org.egovframe.rte.fdl.crypto-4.3.2-sources.jar",
+      "bytes": 34933,
+      "sha256": "20a39465d27577f8c563b898427f50413c3bf85bedfa6e54005646d3f0406e3f"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.excel/4.3.2/org.egovframe.rte.fdl.excel-4.3.2.jar",
+      "bytes": 18720,
+      "sha256": "42ddff5b4e7f50bb406b0f4826df9e51a775eeacc6999f3bec1eac073f0fcb0d"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.excel/4.3.2/org.egovframe.rte.fdl.excel-4.3.2-sources.jar",
+      "bytes": 19768,
+      "sha256": "0b99ea7cbd76130b81941f8d8ddf75cf7f5cf28b51f80f2984da59183635a97f"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.filehandling/4.3.2/org.egovframe.rte.fdl.filehandling-4.3.2.jar",
+      "bytes": 47128,
+      "sha256": "360a58713f1138e7c61b7834f64e8958614a5dfd44ab0e0818090e6c99eda4a4"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.filehandling/4.3.2/org.egovframe.rte.fdl.filehandling-4.3.2-sources.jar",
+      "bytes": 37457,
+      "sha256": "8d0306e5956e7a8c335e284c1c539b10de31f29a6b7f8153865c2c7a1fdeb2c1"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.idgnr/4.3.2/org.egovframe.rte.fdl.idgnr-4.3.2.jar",
+      "bytes": 38132,
+      "sha256": "357f388577976991c033f489f30ea7fdac7d897d6ac17718bb189e5a2846dc81"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.idgnr/4.3.2/org.egovframe.rte.fdl.idgnr-4.3.2-sources.jar",
+      "bytes": 37906,
+      "sha256": "f3ba3bac9afcddc0760c42f456be769e8fb370bda02238bb12ea9b3b63ecd80d"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.logging/4.3.2/org.egovframe.rte.fdl.logging-4.3.2.jar",
+      "bytes": 7733,
+      "sha256": "40b83fe9284476aa38456c8f625b88409f3b5afb201997578da0d401415cdfa1"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.logging/4.3.2/org.egovframe.rte.fdl.logging-4.3.2-sources.jar",
+      "bytes": 9182,
+      "sha256": "a1406c23f67f3ae604d96bdf4c5aafbbbd1b0b96db5579c363ce145479492c23"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.property/4.3.2/org.egovframe.rte.fdl.property-4.3.2.jar",
+      "bytes": 13808,
+      "sha256": "31b0c221c55d2f1852c8c25153e81cd1a26d60bb6f764ec3dc257b8ccc9fdaa8"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.property/4.3.2/org.egovframe.rte.fdl.property-4.3.2-sources.jar",
+      "bytes": 15585,
+      "sha256": "331e139988dd4ac08a32d986502482c7b4eadc1b008a1971b1a6cf07940fc1b8"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.reactive/4.3.2/org.egovframe.rte.fdl.reactive-4.3.2.jar",
+      "bytes": 8331,
+      "sha256": "2b5c07a95a86f5d15f46b52fdeeb1182732de59cf0c7339f67dd33265ce46f38"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.reactive/4.3.2/org.egovframe.rte.fdl.reactive-4.3.2-sources.jar",
+      "bytes": 7324,
+      "sha256": "db54a7cdfd3db3f7c9373f56817e3d8306bacb72f69752fdb16cfe34e37be279"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.security/4.3.2/org.egovframe.rte.fdl.security-4.3.2.jar",
+      "bytes": 69834,
+      "sha256": "c3411abe21f349ed9c640e6cccd177d756afe87383fabf5128c9ad5da4563bf5"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.security/4.3.2/org.egovframe.rte.fdl.security-4.3.2-sources.jar",
+      "bytes": 76292,
+      "sha256": "22134269a2a55645c137ba92e061afaa46851f3f9fa91da8fc5494088b24112b"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.string/4.3.2/org.egovframe.rte.fdl.string-4.3.2.jar",
+      "bytes": 21266,
+      "sha256": "6e26acf7fa7dddb97ad661c0a328697c0b040c0abdbb1870f3ffce1ee36f6f5b"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.string/4.3.2/org.egovframe.rte.fdl.string-4.3.2-sources.jar",
+      "bytes": 20654,
+      "sha256": "0ef92b94a62e7b1e98d5c9fa0c3ad4fb72443e93336915fc4123dcef51283199"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.xml/4.3.2/org.egovframe.rte.fdl.xml-4.3.2.jar",
+      "bytes": 25604,
+      "sha256": "fca0eeba5549b26e06e57a24b28ea8879894026bebc37c43b2fecb2053eea5c6"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.fdl.xml/4.3.2/org.egovframe.rte.fdl.xml-4.3.2-sources.jar",
+      "bytes": 27639,
+      "sha256": "57c41e7831dc3019b2f94a0d628c7310a7b56968ee1c689d62fcb2d7dc95562a"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.itl.integration/4.3.2/org.egovframe.rte.itl.integration-4.3.2.jar",
+      "bytes": 85374,
+      "sha256": "5b2587036dd0b4ed18ba6465bf4ef21ce524801d17cfb88d1ed7cce4cd219d51"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.itl.integration/4.3.2/org.egovframe.rte.itl.integration-4.3.2-sources.jar",
+      "bytes": 90678,
+      "sha256": "c50aa1c2248c977ab1cd3131975ffad7df7603808c66b9658fcd385accfaf9ae"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.itl.webservice/4.3.2/org.egovframe.rte.itl.webservice-4.3.2.jar",
+      "bytes": 68156,
+      "sha256": "92f2a5ff6005d884d07fe409e71ef0ee43d82ec07910810aeea29aaf4de41419"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.itl.webservice/4.3.2/org.egovframe.rte.itl.webservice-4.3.2-sources.jar",
+      "bytes": 59039,
+      "sha256": "d2b7595c0a5d57349208a158eb01c9207d83fdbbac14115ada62fa2410235059"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.data.jpa/4.3.2/org.egovframe.rte.psl.data.jpa-4.3.2.jar",
+      "metadata_only": true,
+      "bytes": 2405,
+      "sha256": "7d3c9ff6fe00f44c5c25a16f05b8c3366edc579078b296dd22235fc9641650f1"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.data.mongodb/4.3.2/org.egovframe.rte.psl.data.mongodb-4.3.2.jar",
+      "metadata_only": true,
+      "bytes": 2312,
+      "sha256": "ef9135d2e467efd45920c61a96cf7a1d05b5be331d4c706cdc1f944d5448e86a"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.dataaccess/4.3.2/org.egovframe.rte.psl.dataaccess-4.3.2.jar",
+      "bytes": 45929,
+      "sha256": "c33e0482ad9817b4cca38e597a98301e4eafcf34ef82d2bb81798fa8e41ee70c"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.dataaccess/4.3.2/org.egovframe.rte.psl.dataaccess-4.3.2-sources.jar",
+      "bytes": 45451,
+      "sha256": "ca67e235bdd61cce53dd4441450e6d0c248afe01efbb59b5d2e7d87604270af5"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.reactive.cassandra/4.3.2/org.egovframe.rte.psl.reactive.cassandra-4.3.2.jar",
+      "bytes": 6009,
+      "sha256": "e1c158eb1407519f5daf0a2882c03649064550f45a1f3ccc99262007dd42a9c7"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.reactive.cassandra/4.3.2/org.egovframe.rte.psl.reactive.cassandra-4.3.2-sources.jar",
+      "bytes": 6915,
+      "sha256": "1d969dfe77645dc51d1b55e55eb66ee8d4ef61094fa477e6cc08e52c13f18a14"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.reactive.mongodb/4.3.2/org.egovframe.rte.psl.reactive.mongodb-4.3.2.jar",
+      "bytes": 5486,
+      "sha256": "9761c84f0ec7ac306c48581e6976ba9f068308aef7f9a9401b88c7a88afc0134"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.reactive.mongodb/4.3.2/org.egovframe.rte.psl.reactive.mongodb-4.3.2-sources.jar",
+      "bytes": 6500,
+      "sha256": "7c3c00e519a06810ef3aed3c684573077504299c18e8d09b980023e489fb63f9"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.reactive.r2dbc/4.3.2/org.egovframe.rte.psl.reactive.r2dbc-4.3.2.jar",
+      "bytes": 5046,
+      "sha256": "d53afd67211adb3ac507d8bef3eb3eac98e68f1d378f1782b20220f515d0009a"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.reactive.r2dbc/4.3.2/org.egovframe.rte.psl.reactive.r2dbc-4.3.2-sources.jar",
+      "bytes": 6281,
+      "sha256": "0dabe0e4b410c10f0172379ffd2e9fb7dd1f1de6afac6265f24ff68dee4f2249"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.reactive.redis/4.3.2/org.egovframe.rte.psl.reactive.redis-4.3.2.jar",
+      "bytes": 5734,
+      "sha256": "85204ab359202c95ee48d85990f5a9b11f39258b91ac780387bdbcf0df2e4885"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.reactive.redis/4.3.2/org.egovframe.rte.psl.reactive.redis-4.3.2-sources.jar",
+      "bytes": 6683,
+      "sha256": "7319efb19b35c400ba519641047bfbfc13764f56b9dca6a7515da03cd7a82a7a"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.reactive/4.3.2/org.egovframe.rte.ptl.reactive-4.3.2.jar",
+      "bytes": 33302,
+      "sha256": "268316477dfa930599302e541048501bcfab8370cc19e68f0e28adfe4a5d9783"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.reactive/4.3.2/org.egovframe.rte.ptl.reactive-4.3.2-sources.jar",
+      "bytes": 37242,
+      "sha256": "a62973748f33247748ae3c9a414f811ecc4c4b3c88f4cbbcaddc1a26efad0640"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/org.egovframe.access.spring.boot.starter/4.3.2/org.egovframe.access.spring.boot.starter-4.3.2.jar",
+      "bytes": 21562,
+      "sha256": "a2840606d3717b376af64542e9660023c12bf6f8e75817a39d37ba6dbabf56ef"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/org.egovframe.access.spring.boot.starter/4.3.2/org.egovframe.access.spring.boot.starter-4.3.2-sources.jar",
+      "bytes": 17150,
+      "sha256": "f0e3fe255759ec8aca34d3cdad143269c2010b09708d11848395e637c92f50ff"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/org.egovframe.crypto.spring.boot.starter/4.3.2/org.egovframe.crypto.spring.boot.starter-4.3.2.jar",
+      "bytes": 32631,
+      "sha256": "e794d245aab0ecf818f9ec3dc4d7030e482016d02accdc4d22f89479fa77300d"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/org.egovframe.crypto.spring.boot.starter/4.3.2/org.egovframe.crypto.spring.boot.starter-4.3.2-sources.jar",
+      "bytes": 26890,
+      "sha256": "81595fd5b93ed10d9169e446e60849cbd962efed360900208e240be80ab6100c"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/org.egovframe.security.spring.boot.starter/4.3.2/org.egovframe.security.spring.boot.starter-4.3.2.jar",
+      "bytes": 43835,
+      "sha256": "f4133037ac152369df1c0e1c06d6464a0c424099ba34ddf841770210892b59c9"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/org.egovframe.security.spring.boot.starter/4.3.2/org.egovframe.security.spring.boot.starter-4.3.2-sources.jar",
+      "bytes": 30621,
+      "sha256": "f85b96eb010e87af7c07e0e901196448c4e458a8b0ebfe80554b1a9bdf83ef2e"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ai-core/5.1.0/egovframe-rte-ai-core-5.1.0.jar",
+      "bytes": 117334,
+      "sha256": "62ed9be17cfe455975506deb774b9650a77f41e27a7cc6040f2192bd3d3c8d80"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ai-core/5.1.0/egovframe-rte-ai-core-5.1.0-sources.jar",
+      "bytes": 102211,
+      "sha256": "0801cd6d2cc81c6fcd1e7471987557e39c8ba7274b85e1b92106d7942c386f96"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ai-langchain4j/5.1.0/egovframe-rte-ai-langchain4j-5.1.0.jar",
+      "bytes": 59783,
+      "sha256": "35c2cce3008d1b4f97fdfcd956a30ce8a3fbe285d3797032d3d74fd822bbd203"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ai-langchain4j/5.1.0/egovframe-rte-ai-langchain4j-5.1.0-sources.jar",
+      "bytes": 52692,
+      "sha256": "4305784e5ac890d51f1bad2854028dbb3aad025828d02d7abeab26f8551d3627"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ai-springai/5.1.0/egovframe-rte-ai-springai-5.1.0.jar",
+      "bytes": 45291,
+      "sha256": "74f5f1d10a619317f523cb8ade9e79d6d72290a7490fa943cedc9752ffb612eb"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ai-springai/5.1.0/egovframe-rte-ai-springai-5.1.0-sources.jar",
+      "bytes": 42196,
+      "sha256": "55b949ebaf3dde87e01db4238c310232e2523575de6a7f0ce1db270ecae7cb5e"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-bat-core/5.1.0/egovframe-rte-bat-core-5.1.0.jar",
+      "bytes": 137754,
+      "sha256": "9e715dbcaf49255ab42397d83844e35c758d5a5e1762df8d236aad38d7da1008"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-bat-core/5.1.0/egovframe-rte-bat-core-5.1.0-sources.jar",
+      "bytes": 136377,
+      "sha256": "29d91b2ac275d73ee6393572df9a92c510041c029047929188c299098edd862b"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-access/5.1.0/egovframe-rte-fdl-access-5.1.0.jar",
+      "bytes": 28975,
+      "sha256": "b8fbf1f20f0e77b7012960fc95a46581a338f817ac4f222c5053b70e7b512949"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-access/5.1.0/egovframe-rte-fdl-access-5.1.0-sources.jar",
+      "bytes": 30862,
+      "sha256": "4583b91099d9cbb8fc9d791892a2a2abbeba3ec7e19f6f30204427f0ce6a3939"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-cmmn/5.1.0/egovframe-rte-fdl-cmmn-5.1.0.jar",
+      "bytes": 55457,
+      "sha256": "46d395024387bebd1f2a163d84801d5812b3a7af7e9b51f12514f766c3c8d7dd"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-cmmn/5.1.0/egovframe-rte-fdl-cmmn-5.1.0-sources.jar",
+      "bytes": 64170,
+      "sha256": "df4ad7b67699e6057ff44ce44b3ed131face8dd9a8fbd194c064b19eaff6740b"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-crypto/5.1.0/egovframe-rte-fdl-crypto-5.1.0.jar",
+      "bytes": 38791,
+      "sha256": "ca4ec20cf5b3784e886fdbfcd1c785d9cfedfb8c96804db85fe9c42f3e55abdd"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-crypto/5.1.0/egovframe-rte-fdl-crypto-5.1.0-sources.jar",
+      "bytes": 34403,
+      "sha256": "21652e49b46caabf63f2b7f460d7f705fe6b8bdb6b81e2ee1c5f1954eb74e1ff"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-excel/5.1.0/egovframe-rte-fdl-excel-5.1.0.jar",
+      "bytes": 25225,
+      "sha256": "8cc03486c42604da6104b67a6a2bb104b80a30bb81ed8699bc985bcde42d591f"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-excel/5.1.0/egovframe-rte-fdl-excel-5.1.0-sources.jar",
+      "bytes": 26053,
+      "sha256": "b1eef6fb5695419865f8bd306687d79fa768bb7f4bb661eee8ea5c9116d26ceb"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-filehandling/5.1.0/egovframe-rte-fdl-filehandling-5.1.0.jar",
+      "bytes": 48640,
+      "sha256": "846eb93fec0eb8905eb0e0fdcd4cf7e189cdf75ad455ac4bcc8462b0fda2c47d"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-filehandling/5.1.0/egovframe-rte-fdl-filehandling-5.1.0-sources.jar",
+      "bytes": 49022,
+      "sha256": "a43ff0aab60d7eac4fb2d36332336813f69a9bb6f02b9852521897e1bedc1626"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-idgnr/5.1.0/egovframe-rte-fdl-idgnr-5.1.0.jar",
+      "bytes": 32079,
+      "sha256": "14dce47b0a789e6b307ac8d60469fa575a1301dafa80300253cc086b0f49226d"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-idgnr/5.1.0/egovframe-rte-fdl-idgnr-5.1.0-sources.jar",
+      "bytes": 33623,
+      "sha256": "8c93413a3f1627dfaf65c0c16494c5e426bb932e022f6cacc7f4f13ada757cb0"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-logging/5.1.0/egovframe-rte-fdl-logging-5.1.0.jar",
+      "bytes": 7971,
+      "sha256": "6c0139ca2c12b0fb39fe99dc4977c6437952862f13af87bb3a659e724e8bccc1"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-logging/5.1.0/egovframe-rte-fdl-logging-5.1.0-sources.jar",
+      "bytes": 9177,
+      "sha256": "b7eda80b648052bd6ee0bdf0e16024d2b5c46541fa4c5b2cfd8d38c723a6140d"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-property/5.1.0/egovframe-rte-fdl-property-5.1.0.jar",
+      "bytes": 15807,
+      "sha256": "d109e895d6cfa616994f2a0ad9704c36103214ab6fd4ee3546f3e1c15489807e"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-property/5.1.0/egovframe-rte-fdl-property-5.1.0-sources.jar",
+      "bytes": 17726,
+      "sha256": "51f1ef579eab45fea05181f1f0347d5edb6c22b337857c9b6c3aa0a68b70510e"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-reactive/5.1.0/egovframe-rte-fdl-reactive-5.1.0.jar",
+      "bytes": 14971,
+      "sha256": "1d191c31ef10681bb00496af432d63eb5167929bf66b2124ec34aa2ed1a96d8f"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-reactive/5.1.0/egovframe-rte-fdl-reactive-5.1.0-sources.jar",
+      "bytes": 13637,
+      "sha256": "53df97bbbd4097c9b432af4893ecaefe6c1ba6bb407fc6120520723f3534665b"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-security/5.1.0/egovframe-rte-fdl-security-5.1.0.jar",
+      "bytes": 60540,
+      "sha256": "97ec4375e338a5fc4b0a8cfa8192c89b9e96cab31b316b77663d4196f6b274b0"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-security/5.1.0/egovframe-rte-fdl-security-5.1.0-sources.jar",
+      "bytes": 59492,
+      "sha256": "86c0def639ecad0e91165793fde580ec253c42bacf8a48b274ce9fbe4facdb86"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-string/5.1.0/egovframe-rte-fdl-string-5.1.0.jar",
+      "bytes": 35474,
+      "sha256": "d4b70b6de4b53aa51eabae33fbdb68ec3d41d94fcd3936e15e8d7545f166b352"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-string/5.1.0/egovframe-rte-fdl-string-5.1.0-sources.jar",
+      "bytes": 39597,
+      "sha256": "77a110408e3ba64a1fd726d9852a51d079a457bffe3285d936a423a9223a0fd6"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-xml/5.1.0/egovframe-rte-fdl-xml-5.1.0.jar",
+      "bytes": 23496,
+      "sha256": "1ab995362b4d4231ab0227abc3964dc159dfd64082099a15aad46ee7cc3665bf"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-xml/5.1.0/egovframe-rte-fdl-xml-5.1.0-sources.jar",
+      "bytes": 24722,
+      "sha256": "4c2f4ff919272a222013eb25511fc075f6382d8bd789d964764e6343c5c574ab"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-itl-integration/5.1.0/egovframe-rte-itl-integration-5.1.0.jar",
+      "bytes": 93674,
+      "sha256": "a61c1982b967f9c17e9dfe15bd412a52078d69d222c3002a42fe579159728ab0"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-itl-integration/5.1.0/egovframe-rte-itl-integration-5.1.0-sources.jar",
+      "bytes": 97203,
+      "sha256": "868370985f869365dfc6b415fd0e3217f359c575256639cf8d5cc0adf1ef5df5"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-itl-webservice/5.1.0/egovframe-rte-itl-webservice-5.1.0.jar",
+      "bytes": 70881,
+      "sha256": "fe27777a32f4100ff5822204d3a954c7b9b6af7c1ac0e9f7dad292713e020660"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-itl-webservice/5.1.0/egovframe-rte-itl-webservice-5.1.0-sources.jar",
+      "bytes": 59642,
+      "sha256": "22aef21ace48848ae591d72da851492a2379aad4e5895ad2eee1bd72cec715cf"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-data-jpa/5.1.0/egovframe-rte-psl-data-jpa-5.1.0.jar",
+      "bytes": 8749,
+      "sha256": "7e21bd85a00f5944fa0ef58f81baee63a6d750fb69cc08c96ccbf8f694c65210"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-data-jpa/5.1.0/egovframe-rte-psl-data-jpa-5.1.0-sources.jar",
+      "bytes": 13302,
+      "sha256": "f4fff2e495cde6a880e5e86b2b7384e3bfa1aac4aabdbb2c14a44ea0a7f0921b"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-data-mongodb/5.1.0/egovframe-rte-psl-data-mongodb-5.1.0.jar",
+      "bytes": 5399,
+      "sha256": "cd8b9e9c65063bac81f8c0f70cc97b5cd7da29369d40d050f31df3ee9bd2a833"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-data-mongodb/5.1.0/egovframe-rte-psl-data-mongodb-5.1.0-sources.jar",
+      "bytes": 6439,
+      "sha256": "c614f001e90a98575d2a55b7014189dc79dc9bb68e53182ba6ad8ec97d1a5156"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-dataaccess/5.1.0/egovframe-rte-psl-dataaccess-5.1.0.jar",
+      "bytes": 46908,
+      "sha256": "d4507cbb06639370bce8cc1a5efbe1807c351b8aea47f5c819904352c1dcda29"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-dataaccess/5.1.0/egovframe-rte-psl-dataaccess-5.1.0-sources.jar",
+      "bytes": 47208,
+      "sha256": "a80ff7c81a84058b0cac164cfadde676f8a0f3d68864c55267e6f49ad9c4ad08"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-reactive-cassandra/5.1.0/egovframe-rte-psl-reactive-cassandra-5.1.0.jar",
+      "bytes": 5936,
+      "sha256": "9c1dc0188e34c5a0708cf6bb82ce32fa432f941da788c65d6e6b02887313a388"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-reactive-cassandra/5.1.0/egovframe-rte-psl-reactive-cassandra-5.1.0-sources.jar",
+      "bytes": 6961,
+      "sha256": "06c61632fa62fd84052d90b8d8900ce9902d90c7b8b92f928b8889dc4b0656ae"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-reactive-mongodb/5.1.0/egovframe-rte-psl-reactive-mongodb-5.1.0.jar",
+      "bytes": 5499,
+      "sha256": "2223b65e631f27ed2acc17a78d673d29ad8ffa6cf2677f82c538d77309a311ad"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-reactive-mongodb/5.1.0/egovframe-rte-psl-reactive-mongodb-5.1.0-sources.jar",
+      "bytes": 6536,
+      "sha256": "609c432efa96bcb35464b5d5806f27f49b1a32cef38f074123cae8a0a93423e3"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-reactive-r2dbc/5.1.0/egovframe-rte-psl-reactive-r2dbc-5.1.0.jar",
+      "bytes": 7434,
+      "sha256": "bb850cace02360e45c109430d4ad25cdb6eddb4853bd5cdfd00d38bd7524e1c4"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-reactive-r2dbc/5.1.0/egovframe-rte-psl-reactive-r2dbc-5.1.0-sources.jar",
+      "bytes": 11208,
+      "sha256": "380e0ed687c2831c7eb7539537600e0f7257af3e7ae522208d60770429a29b04"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-reactive-redis/5.1.0/egovframe-rte-psl-reactive-redis-5.1.0.jar",
+      "bytes": 8663,
+      "sha256": "81d3227f3a7056cd2ef7c04e1b31758ecd6b64d8d8612224a656ef9cd2823483"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-psl-reactive-redis/5.1.0/egovframe-rte-psl-reactive-redis-5.1.0-sources.jar",
+      "bytes": 8954,
+      "sha256": "f21aaae2270d78ee1854c17f71e61185ecb1ea9a9c9a3d3fe8c85106f9a8681e"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-reactive/5.1.0/egovframe-rte-ptl-reactive-5.1.0.jar",
+      "bytes": 41207,
+      "sha256": "dc7587e74e849628a0a950d1e3b87f780a0471577df735769784580badfd51e9"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-reactive/5.1.0/egovframe-rte-ptl-reactive-5.1.0-sources.jar",
+      "bytes": 50000,
+      "sha256": "76fe6a06ff8c147e4233c3320f4f917818a127adbb270af95bd5b4e6eb9e1ebc"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/egovframe-boot-starter-access/5.1.0/egovframe-boot-starter-access-5.1.0.jar",
+      "bytes": 23108,
+      "sha256": "e5ba0653c05cd8cbb428ed60a5866e15f83081c0cb1b117b17f808de21ab004e"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/egovframe-boot-starter-access/5.1.0/egovframe-boot-starter-access-5.1.0-sources.jar",
+      "bytes": 23834,
+      "sha256": "8e6efb23b08e32bad0e76939cafc41564099698c0a7803cfdeadf78e92ee5dd4"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/egovframe-boot-starter-crypto/5.1.0/egovframe-boot-starter-crypto-5.1.0.jar",
+      "bytes": 37402,
+      "sha256": "6d06e710691ea9744e80cffc38032483c3e13b11e6e9f8db17b026023c8c26e8"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/egovframe-boot-starter-crypto/5.1.0/egovframe-boot-starter-crypto-5.1.0-sources.jar",
+      "bytes": 33647,
+      "sha256": "11a519569c30684fc06ce2221c02360a606534c9e31b7a0e5c8d20dc4360e930"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/egovframe-boot-starter-logging/5.1.0/egovframe-boot-starter-logging-5.1.0.jar",
+      "bytes": 13742,
+      "sha256": "d9a3030e7beb5c325587f5688917a590f7c3c28042a6a1e3b13b8c0cb3076601"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/egovframe-boot-starter-logging/5.1.0/egovframe-boot-starter-logging-5.1.0-sources.jar",
+      "bytes": 12164,
+      "sha256": "ad01d3cefab8bd0987c3300b5911dbd06fba13058dc2dc85ed93f2d2a78d5691"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/egovframe-boot-starter-security/5.1.0/egovframe-boot-starter-security-5.1.0.jar",
+      "bytes": 61761,
+      "sha256": "2d30011cf125881dc094383f0d584f9373685f2448fa0432cdd2916c403fa4b5"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/boot/egovframe-boot-starter-security/5.1.0/egovframe-boot-starter-security-5.1.0-sources.jar",
+      "bytes": 55815,
+      "sha256": "66154a32012866fb3713efb7545f9bb47cbf26bfb1538ff5d26ccd5afa081374"
     }
   ]
 }

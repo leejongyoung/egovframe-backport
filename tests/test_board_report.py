@@ -62,6 +62,28 @@ class BoardReportTests(unittest.TestCase):
             self.assertEqual(base64.b64decode(data, validate=True), (self.screens / name).read_bytes())
             self.assertIn(self.result['screens'][name], html)
 
+    def test_legacy_report_distinguishes_sample_tag_from_runtime_and_rejects_other_line(self):
+        with self.assertRaises(ValueError):
+            board_report.write_report(self.screens, self.output, 'line43')
+        legacy = dict(self.result, sample=web_sample.SAMPLES[0].commit)
+        self.save(dict(legacy, servlet_api_removed=False))
+        board_report.write_report(self.screens, self.output, 'line43')
+        html = self.output.read_text(encoding='utf-8')
+        self.assertIn('v4.3.0', html)
+        self.assertIn('4.3.2 파생본', html)
+        self.assertIn('Tomcat 9', html)
+        self.assertNotIn('개발본 5.1.0', html)
+        self.assertIn('기준 WAR', html)
+        self.save(dict(legacy, servlet_api_removed=True))
+        board_report.write_report(self.screens, self.output, 'line43')
+        trial = self.output.read_text(encoding='utf-8')
+        self.assertIn('Servlet API 2종 제외', trial)
+        self.assertNotIn('기준 WAR', trial)
+        for ambiguous in (legacy, dict(legacy, servlet_api_removed='false')):
+            self.save(ambiguous)
+            with self.assertRaises(ValueError):
+                board_report.write_report(self.screens, self.output, 'line43')
+
     def test_wrong_run_or_missing_evidence_never_publishes_partial_page(self):
         last = self.screens / 'deleted.png'
         shutil.copyfile(self.screens / 'updated.png', last)

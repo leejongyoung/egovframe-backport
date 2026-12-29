@@ -10,11 +10,16 @@
 | `v5.0.2-Final` | [8f47a567ec4a8d3969f423c195115648cf562ae0](https://github.com/eGovFramework/egovframe-runtime/blob/8f47a567ec4a8d3969f423c195115648cf562ae0/pom.xml) | 5.0.2 | 6.2.11 |
 | `4.3.x` = `v4.3.2-Final` | [34c80d0f2c1dd6aaa491481e27a9961fa7222fb9](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/pom.xml) | 4.3.2 | 5.3.39-egov.2 |
 
-## 기본 브랜치에 새로 반영된 내용
+## 2026-12-29 KST 확인 결과
+
+**`main`에 새 커밋은 없고, 5.1 Final도 공개되지 않았습니다.** [최근 커밋](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits?per_page=5)에서 `main`의 마지막 커밋은 2026-11-17 08:56:43 UTC의 `Update to v5.1.0 Beta 2`입니다. 직전 커밋 `b7272f25`는 README 배지 변경입니다. 저장소의 `pushed_at`(12월 28일 21:18:41 UTC)은 `main`의 커밋 시각이 아닙니다. [Parsson 업데이트](https://github.com/eGovFramework/egovframe-runtime/commit/5e9748f96392b0198058e7c99bb1711161424d08)는 21:18:40 UTC에 `89b47b26`을 부모로 만든 별도 Dependabot 브랜치의 커밋입니다.
+
+- 공개 브랜치 11개는 `main`, `3.9.x`·`3.10.x`·`4.0.x`·`4.1.x`·`4.2.x`·`4.3.x`·`5.0.x`·`5.1.x`, Dependabot 2개([HttpClient](https://github.com/eGovFramework/egovframe-runtime/commit/04063c038f7afe9f8eb75165a0d8a53a8174e3d7)·Parsson)입니다. 아래 `ls-remote` 결과와 기존 `refs.tsv`를 대조했을 때 브랜치 11개와 태그 13개의 대상 커밋은 모두 같았습니다. 브랜치가 남아 있다는 사실은 유지보수 지원 약속이 아닙니다.
 
 - [현재 `main` HEAD](https://api.github.com/repos/eGovFramework/egovframe-runtime/branches/main)는 [기록한 `89b47b26`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/commits/89b47b26edfc57d2033fe04412ddd9e45960fd31)과 같은 커밋입니다. [Beta-2 `617153f5`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/commits/617153f5854ed707b93a3783f2b95743035460b1)와는 커밋이 다르지만 [전체 트리 `e243504ce9e6cde056ee5866a3275cf84ab685c1`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/trees/e243504ce9e6cde056ee5866a3275cf84ab685c1?recursive=1)가 같습니다. **두 기준 모두 변경 파일 0개, 변경 모듈 0개**입니다. 루트와 하위 모듈 33곳의 POM·README, `LICENSE`, 이슈·PR 양식도 그대로입니다.
 - [Beta-2에서 `main`까지의 이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/compare/617153f5854ed707b93a3783f2b95743035460b1...89b47b26edfc57d2033fe04412ddd9e45960fd31)은 `diverged`입니다. `main`에만 1개, Beta-2에만 3개 커밋이 있습니다. [세 점 비교](https://docs.github.com/en/pull-requests/reference/branches#three-dot-and-two-dot-git-diff-comparisons)의 파일 목록은 공통 조상 `b7272f25`부터의 차이입니다. 여기에 나온 AI·Batch·Boot 등을 Beta-2 이후 변경으로 세지 않습니다.
-- [태그 13개](https://api.github.com/repos/eGovFramework/egovframe-runtime/tags?per_page=100)와 [공개 릴리스 13건](https://api.github.com/repos/eGovFramework/egovframe-runtime/releases?per_page=100)의 태그명이 일치합니다. 5.1 계열은 Beta와 Beta-2뿐이며 후속 태그나 Final은 없었습니다. [GitHub 최신 릴리스](https://api.github.com/repos/eGovFramework/egovframe-runtime/releases/latest)는 [v5.1.0 Beta 2](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)(2026-11-17 UTC)입니다. `prerelease: false`나 POM의 `5.1.0`만으로 정식 배포로 판단하지 않습니다.
+- [태그 13개](https://api.github.com/repos/eGovFramework/egovframe-runtime/tags?per_page=100)와 [공개 릴리스 13건](https://api.github.com/repos/eGovFramework/egovframe-runtime/releases?per_page=100)의 태그명이 일치합니다. 5.1 계열은 Beta와 Beta-2뿐입니다. [GitHub 최신 릴리스](https://api.github.com/repos/eGovFramework/egovframe-runtime/releases/latest)는 [v5.1.0 Beta 2](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)(2026-11-17 08:54:43 UTC)입니다. 13건 모두 `prerelease: false`이므로 이 값이나 POM의 `5.1.0`만으로 정식 배포로 판단하지 않습니다.
+- 5.x에서 가장 높은 Final 버전은 [v5.0.2-Final](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.0.2-Final)(2026-09-22 UTC)이고, 4.3 계열은 [v4.3.2-Final](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v4.3.2-Final)(2026-11-17 UTC)입니다. 게시일과 버전 순서는 다릅니다.
 
 반대로 [5.0.x](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/trees/b7272f25550c9f4836ed901241ac72eec7b0cab1?recursive=1)와 [v5.0.2-Final](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/trees/8f47a567ec4a8d3969f423c195115648cf562ae0?recursive=1)은 240개 파일이 다릅니다. 실행환경 태그를 웹 예제의 릴리스나 [센터 빌드의 개별 소스 JAR](pairing.md)과 같은 기준으로 간주하지 마세요.
 
@@ -23,14 +28,16 @@
 저장소 루트에서 Python 3.12 이상으로 실행합니다. 매번 새 경로에 JSON을 보관합니다.
 
 ```sh
-mkdir -p build/phase6/01
-dir=$(mktemp -d build/phase6/01/run-XXXXXXXX)
+mkdir -p build/phase7/01
+dir=$(mktemp -d build/phase7/01/run-XXXXXXXX)
 python3 -m tools.runtime_watch --online > "$dir/runtime.json" && cat "$dir/runtime.json"
 ```
 
-- `head`는 조회한 기본 브랜치·커밋·트리입니다. `drift`는 위 관측일과 비교한 기본 브랜치명·커밋·트리 변경, Beta-2 태그 이동, 태그와 공개 릴리스 각각의 추가·누락입니다. `tags`에는 커밋을, `releases`에는 공개 시각을 태그별로 기록합니다. 제목·게시일 이력은 [릴리스 관측](releases.md)에서 따로 비교합니다.
+- `head`는 조회한 기본 브랜치·커밋·트리입니다. `branches`와 `tags`에는 대상 커밋을, `releases`에는 태그별 공개 시각을 기록합니다. `drift`는 [고정 관측값](../tools/runtime_watch.py)과 비교한 기본 브랜치명·커밋·트리 변경, 브랜치·태그·공개 릴리스 각각의 추가·누락, GitHub 최신 릴리스 변경과 기존 릴리스의 `prerelease` 전환을 표시합니다. `dependabot/` 브랜치는 목록에만 남기고 새 브랜치 경보에서 제외합니다. 제목·게시일 이력은 [릴리스 관측](releases.md)에서 따로 비교합니다.
+- 이름이 같아도 커밋이 달라지면 `drift.moved_branches`·`drift.moved_tags`에 표시됩니다. `baseline.tags`와 `tags` 등에서 양쪽 커밋을 찾아 아래 방식으로 대조하세요. 주석 태그의 설명·서명만 바뀐 경우는 감지하지 않습니다.
+- `final_5_1`은 이름이 `v5.1.<숫자>-Final`인 태그와 공개 릴리스를 각각 보여 줍니다. `paired`는 양쪽에 있고 `prerelease: false`인 이름입니다. 한쪽에만 있거나 다른 명명법을 쓰면 `added_tags`와 `added_releases`도 확인하세요. 일치해도 배포 승인이나 센터 파일의 동일성을 의미하지 않습니다.
 - `changes`는 고정한 두 커밋의 공통 트리와 현재 트리가 다를 때만 양쪽 경로·객체 ID·파일 모드를 대조합니다. 경로 이동은 삭제와 추가로 표시합니다. `modules`는 변경 경로에서 가장 가까운 하위 `pom.xml`의 디렉터리이며 루트 POM 변경이 미치는 영향까지 추정하지 않습니다. `poms`와 `documents`(Markdown·AsciiDoc·reStructuredText, LICENSE·NOTICE, `docs/`와 이슈 양식)는 별도로 확인합니다.
-- `--online`은 인증 없이 GitHub 공개 API에 GET만 보냅니다. 성공은 `0`, `--strict`를 덧붙이면 `drift`에 차이가 있을 때 `1`입니다. 조회 실패·응답당 4 MiB 초과·잘린 트리·태그 또는 릴리스 100건 이상은 `2`로 중단합니다. 빈 출력은 변경 없음이 아닙니다.
+- `--online`은 인증 없이 GitHub 공개 API에 GET만 보냅니다. 성공은 `0`, `--strict`를 덧붙이면 `drift`에 차이가 있을 때 `1`입니다. 조회 실패·응답당 4 MiB 초과·잘린 트리·브랜치/태그/릴리스 중 빈 목록 또는 100건 이상인 목록·기본 브랜치나 최신 릴리스와 목록 간 불일치는 `2`로 중단합니다. 조회 시점이 서로 다를 수 있으므로 이때는 새 경로에서 다시 조회하세요. 빈 출력은 변경 없음이 아닙니다.
 - 관측 결과로 기준 커밋·[배포 원장](../artifacts/releases.csv)·패치 원문 해시를 바꾸지 않습니다. 트리가 같아도 커밋이나 대상 브랜치가 바뀌면 원문과 제출 대상을 다시 확인하세요.
 
 ## 별도 디렉터리에 원문 받기

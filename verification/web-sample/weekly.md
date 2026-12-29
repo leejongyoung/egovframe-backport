@@ -2,7 +2,9 @@
 
 [Web sample verification](../../.github/workflows/web-sample.yml)은 매주 월요일 09:47 KST에 예약 실행한다. 수동으로는 Actions에서 같은 이름의 **Run workflow**를 선택한다. PR·푸시로는 실행하지 않는다. 저장소 권한은 `contents: read`이며 한 Ubuntu 24.04 작업에서 빌드한 WAR를 그대로 브라우저 시험에 쓴다.
 
-## 무엇을 확인하나
+수동 실행에서만 **line43**을 고르면 [4.3.2 파생 WAR](line43.md)를 [별도 스크립트](build43.sh)로 새로 빌드하고 JDK 8·Tomcat 9.0.125에서 [게시판](board43.md)을 확인한다. 결과는 `web-sample-board-43/board.html` 한 파일이다. Servlet API를 뺀 실험본이 아니다. 수동 기본값과 기존 예약 실행은 **line51** 그대로다. [실제 호스팅 실행 기록](hosted.md)은 해당 커밋에서 수행한 범위만 나타낸다.
+
+## line51에서 확인하는 내용
 
 1. [웹 예제 ZIP `6e2493d4`](https://codeload.github.com/eGovFramework/egovframe-web-sample/zip/6e2493d4854118c4e36887424a53c361cc6a77f5)을 [고정 크기·SHA-256·커밋](../../tools/web_sample.py)과 대조한다. 기본 브랜치 최신본을 내려받지 않는다.
 2. [빌드 스크립트](build-dev.sh)는 매번 새 `run-…/maven`에 [저장소 설정](settings.xml)으로 의존성을 받는다. [원본 POM](https://github.com/eGovFramework/egovframe-web-sample/blob/6e2493d4854118c4e36887424a53c361cc6a77f5/pom.xml)으로 `clean package`한 뒤 WAR 압축과 [원본 소스·시험 39건·클래스 경로·WAR](../../tools/web_compatibility.py)를 확인한다. 이때 [센터 Maven](https://maven.egovframe.go.kr/maven/)의 POM 3개와 실행환경 JAR 9개를 [기준 해시](center.csv)와 대조한다. [실행환경 소스 빌드](README.md#소스-빌드와-구분하기)로 대체하지 않는다.

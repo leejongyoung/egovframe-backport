@@ -1,0 +1,119 @@
+import hashlib
+import json
+import tempfile
+import unittest
+import warnings
+from contextlib import redirect_stderr
+from io import StringIO
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from tools import source_compare
+
+
+class SourceCompareTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.module = self.root / 'module'
+        self.jar = self.root / 'example-sources.jar'
+        self.output = self.root / 'results/report.json'
+
+    def file(self, relative, data):
+        path = self.module / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def archive(self, *pairs):
+        with ZipFile(self.jar, 'w', compression=ZIP_DEFLATED) as archive:
+            for name, data in pairs:
+                archive.writestr(name, data)
+
+    def run_cli(self, output):
+        source_compare.main(['--module', str(self.module), '--sources', str(self.jar), '--output', str(output)])
+
+    def test_paths_not_basenames_drive_classification_and_cli_digests(self):
+        self.file('src/main/java/a/One.java', b'old\n')
+        self.file('src/main/java/b/One.java', b'old\n')
+        self.file('src/main/java/b/package.html', b'')
+        self.file('src/main/resources/META-INF/taglib.tld', b'\xff')
+        self.file('src/test/java/c/One.java', b'new')
+        self.file('target/classes/a/One.class', b'compiled')
+        self.archive(('c/One.java', b'new'), ('b/package.html', b''), ('a/One.java', b'old\r\n'),
+                     ('META-INF/taglib.tld', b'\xff'))
+        self.run_cli(self.output)
+        report = json.loads(self.output.read_text(encoding='utf-8'))
+        self.assertEqual({'equal': 2, 'changed': 1, 'missing': 1, 'extra': 1}, report['counts'])
+        self.assertEqual(hashlib.sha256(self.jar.read_bytes()).hexdigest(), report['sources_sha256'])
+        files = report['files']
+        self.assertEqual(['META-INF/taglib.tld', 'a/One.java', 'b/One.java', 'b/package.html', 'c/One.java'],
+                         list(files))
+        self.assertEqual({'status': 'changed', 'git_path': 'src/main/java/a/One.java',
+                          'git_sha256': hashlib.sha256(b'old\n').hexdigest(),
+                          'sources_sha256': hashlib.sha256(b'old\r\n').hexdigest()}, files['a/One.java'])
+        self.assertEqual('equal', files['b/package.html']['status'])
+        self.assertEqual('src/main/resources/META-INF/taglib.tld', files['META-INF/taglib.tld']['git_path'])
+        self.assertEqual('missing', files['b/One.java']['status'])
+        self.assertIsNone(files['b/One.java']['sources_sha256'])
+        self.assertEqual('extra', files['c/One.java']['status'])
+        self.assertIsNone(files['c/One.java']['git_sha256'])
+
+    def test_resource_only_module_preserves_non_generated_meta_inf(self):
+        self.file('src/main/resources/META-INF/spring.handlers', b'x')
+        self.archive(('META-INF/', b''), ('META-INF/MANIFEST.MF', b'generated'),
+                     ('META-INF/maven/g/a/pom.xml', b'pom'), ('META-INF/maven/g/a/pom.properties', b'id'),
+                     ('META-INF/spring.handlers', b'x'), ('META-INF/services/service', b'y'),
+                     ('META-INF/maven/g/a/config.xml', b'z'), ('org/validation/FieldChecks.java', b'source'))
+        result = source_compare.compare(self.module, self.jar)
+        self.assertEqual(['META-INF/MANIFEST.MF', 'META-INF/maven/g/a/pom.properties',
+                          'META-INF/maven/g/a/pom.xml'], result['metadata'])
+        self.assertEqual({'equal': 1, 'changed': 0, 'missing': 0, 'extra': 3}, result['counts'])
+        self.assertEqual('extra', result['files']['org/validation/FieldChecks.java']['status'])
+
+    def test_explicit_manifest_is_compared_not_filtered_as_generated(self):
+        self.file('src/main/resources/META-INF/MANIFEST.MF', b'custom')
+        self.archive(('META-INF/MANIFEST.MF', b'generated'))
+        result = source_compare.compare(self.module, self.jar)
+        self.assertEqual('changed', result['files']['META-INF/MANIFEST.MF']['status'])
+
+    def test_duplicate_in_jar_fails_even_for_excluded_metadata(self):
+        self.file('src/main/java/Foo.java', b'original')
+        for name in ('Foo.java', 'META-INF/MANIFEST.MF'):
+            with self.subTest(name=name), warnings.catch_warnings():
+                warnings.filterwarnings('ignore', message='Duplicate name:', category=UserWarning)
+                self.archive((name, b'old'), (name, b'original'))
+                with self.assertRaisesRegex(ValueError, '중복'):
+                    source_compare.compare(self.module, self.jar)
+
+    def test_duplicate_git_paths_across_source_roots_are_ambiguous_even_when_equal(self):
+        self.file('src/main/java/p/package.html', b'')
+        self.file('src/main/resources/p/package.html', b'')
+        self.archive(('p/package.html', b''))
+        with self.assertRaisesRegex(ValueError, '중복'):
+            source_compare.compare(self.module, self.jar)
+
+    def test_noncanonical_members_cannot_alias_a_compared_file(self):
+        self.file('src/main/java/p/Foo.java', b'')
+        for name in ('p/../p/Foo.java', '/p/Foo.java', 'p//Foo.java', 'p/./Foo.java', 'p\\Foo.java'):
+            with self.subTest(name=name):
+                self.archive((name, b'x'))
+                with self.assertRaisesRegex(ValueError, '경로'):
+                    source_compare.compare(self.module, self.jar)
+
+    def test_incorrect_module_root_does_not_report_every_file_as_extra(self):
+        self.file('src/test/java/OnlyTest.java', b'')
+        self.archive(('Foo.java', b'x'))
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
+            self.run_cli(self.output)
+        self.assertEqual(1, error.exception.code)
+        self.assertFalse(self.output.exists())
+
+    def test_output_cannot_overwrite_an_input(self):
+        git = self.file('src/main/java/Foo.java', b'original')
+        self.archive(('Foo.java', b'different'))
+        for path in (git, self.jar):
+            with self.subTest(path=path):
+                original = path.read_bytes()
+                with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                    self.run_cli(path)
+                self.assertEqual(original, path.read_bytes())

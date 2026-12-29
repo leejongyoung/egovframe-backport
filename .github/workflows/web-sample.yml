@@ -2,6 +2,12 @@ name: Web sample verification
 
 on:
   workflow_dispatch:
+    inputs:
+      line:
+        description: Web sample verification line
+        type: choice
+        options: [line51, line43]
+        default: line51
   schedule:
     - cron: '47 0 * * 1' # 월요일 09:47 KST
 
@@ -12,6 +18,8 @@ jobs:
   board:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      LINE: ${{ inputs.line || 'line51' }}
     defaults:
       run:
         shell: bash
@@ -25,9 +33,9 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: ${{ env.LINE == 'line43' && '8' || '17' }}
           settings-path: ${{ runner.temp }}/unused-maven-settings
-      - name: Verify Maven 3.9.16 and build the pinned 5.1.0 web sample
+      - name: Verify Maven 3.9.16 and build the pinned web sample
         env:
           MAVEN_SHA512: 831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6
         run: |
@@ -35,17 +43,27 @@ jobs:
           echo "$MAVEN_SHA512  $RUNNER_TEMP/maven.tar.gz" | sha512sum -c -
           tar xzf "$RUNNER_TEMP/maven.tar.gz" -C "$RUNNER_TEMP"
           export PATH="$RUNNER_TEMP/apache-maven-3.9.16/bin:$PATH"
-          war=$(bash verification/web-sample/build-dev.sh)
+          if [[ "$LINE" == line43 ]]; then
+            war=$(bash verification/web-sample/build43.sh)
+          else
+            war=$(bash verification/web-sample/build-dev.sh)
+          fi
           echo "WAR=$war" >> "$GITHUB_ENV"
-      - name: Verify Tomcat 10.1.63
-        env:
-          TOMCAT_SHA512: 389f995f6b4abd81a5862b11ab3f239dcd22a158cd62ef97020aed6b1d6780a286f451a75db955d75495185217151373234970ddaf0de91ab3ed29cb0ded3ec3
+      - name: Verify the matching Tomcat distribution
         run: |
           cd "$RUNNER_TEMP"
-          file=apache-tomcat-10.1.63.tar.gz
-          curl -fsSL "https://archive.apache.org/dist/tomcat/tomcat-10/v10.1.63/bin/$file" -o "$file"
-          echo "$TOMCAT_SHA512  $file" | sha512sum -c -
+          if [[ "$LINE" == line43 ]]; then
+            version=9.0.125
+            sha512=8ade0e83353f9b96ba3780c03c74f3f077b09602e3c3a2071f8e64214a55434a4374e6457443a9a84d8d8427fa184cd956383c7003aae0562839d7994e785f31
+          else
+            version=10.1.63
+            sha512=389f995f6b4abd81a5862b11ab3f239dcd22a158cd62ef97020aed6b1d6780a286f451a75db955d75495185217151373234970ddaf0de91ab3ed29cb0ded3ec3
+          fi
+          file="apache-tomcat-$version.tar.gz"
+          curl -fsSL "https://archive.apache.org/dist/tomcat/tomcat-${version%%.*}/v$version/bin/$file" -o "$file"
+          echo "$sha512  $file" | sha512sum -c -
           tar -xzf "$file"
+          echo "TOMCAT_HOME=$RUNNER_TEMP/apache-tomcat-$version" >> "$GITHUB_ENV"
       - name: Prepare Chrome, Korean fonts and Playwright
         run: |
           google-chrome --version
@@ -54,14 +72,12 @@ jobs:
           python3 -m pip install 'playwright==1.66.1'
       - name: Exercise the board on Tomcat and render the five screens
         run: |
-          home="$RUNNER_TEMP/apache-tomcat-10.1.63"
-          war="$WAR"
-          python3 -m tools.board_ci --home "$home" --war "$war" --screenshots build/phase6/screens
-          python3 -m tools.board_report --screenshots build/phase6/screens --output build/phase6/board.html
+          python3 -m tools.board_ci --line "$LINE" --home "$TOMCAT_HOME" --war "$WAR" --screenshots build/phase7/screens
+          python3 -m tools.board_report --line "$LINE" --screenshots build/phase7/screens --output build/phase7/board.html
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
-          name: web-sample-board
-          path: build/phase6/board.html
+          name: ${{ env.LINE == 'line43' && 'web-sample-board-43' || 'web-sample-board' }}
+          path: build/phase7/board.html
           if-no-files-found: error
           retention-days: 14

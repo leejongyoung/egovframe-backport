@@ -15,6 +15,17 @@
 | 이전 권고가 다른 계열에서만 조치됐나? | [이전 권고 재검토](advisories/prior.csv) | 별도로 선별한 28건입니다. 공식 목록에 없다는 이유만으로 미조치로 판정하지 않습니다. |
 | 어떤 버전과 모듈을 비교했나? | [실행환경 기준](compatibility/runtime.csv) · [BOM 모듈](compatibility/bom.csv) | 릴리스 태그의 관리 버전과 실제 애플리케이션에 포함된 라이브러리는 다를 수 있습니다. |
 
+## Phase 7 · 공식 프로젝트 기여와 소스 재현
+
+[종합 기술보고서](contribution/phase7.md)에서 실제로 실행한 범위와 확인하지 못한 항목을 구분합니다. **테스트 통과는 센터 포크의 소스 재현이나 재배포 승인이 아닙니다.**
+
+| 확인할 내용 | 근거와 실행 방법 |
+| --- | --- |
+| 01–08 · 기여 검토 | [실행환경 변동](upstream/runtime.md) · [#497 독립 결과](contribution/review-497.md) · [#508 미배정 작업](contribution/review-508.md) · [제출 조건](contribution/upstream.md) · [#503 소스](contribution/source-review.md) · [#505 Boot](contribution/boot-review.md) · [README 시험 적용](contribution/readme-change.md) · [센터 문의 대조](contribution/packet.md) |
+| 09–16 · 배포본과 소스 | [validation 입력](artifacts/validation-inputs.md) · [FieldChecks 누락](artifacts/fieldchecks.md) · [4.3.2 독립 빌드](verification/runtime/line43.md) · [5.1.0 Beta-2 독립 빌드](verification/runtime/line51.md) · [비교용 원장](artifacts/build-environment.md) · [소스 대조](artifacts/source-comparison.md) · [JAR 대조](artifacts/jar-comparison.md) · [모듈별 보고서](artifacts/rebuild-report.md) · [격리 빌드](verification/runtime/container/README.md) |
+| 17–24 · 호환성 | [4.3.2 게시판](verification/web-sample/board43.md) · [5.1.0 호스팅 기록](verification/web-sample/hosted.md) · [Servlet API 정리 실험](verification/web-sample/servlet.md) · [브라우저 보고서](verification/web-sample/report.md) · [4종 DB](verification/database/README.md) · [운영체제](verification/platform.md) · [JDK 배포판](verification/vendors.md) · [WAR 전후 비교](verification/web-sample/timings.md) |
+| 25–32 · 내부 후보 검토 | [공급자 근거](advisories/evidence.md) · [계열별 검토 단위](reviews/coverage.md) · [지원 일정](compatibility/support.md) · [재배포 조건](upstream/permissions.md) · [WAR와 SBOM](sbom/trace.md) · [내부 후보](contribution/candidate.md) · [주간 실행 상태](verification/health.md) · [기여 준비도](contribution/phase7.md) |
+
 ## Phase 6 · 배포 파일 대조와 기여 검토
 
 **검토할 자료부터 선택하세요.** 배포 파일을 사용한 시험, 소스에서 재빌드한 시험, 공급자가 발표한 지원 범위는 서로 다른 근거입니다.

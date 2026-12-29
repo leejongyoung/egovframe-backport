@@ -3,7 +3,9 @@
 import argparse
 import csv
 import hashlib
+import json
 import os
+import re
 import secrets
 import stat
 import sys
@@ -35,11 +37,41 @@ class Pin:
     suffix: str
     sha256: str
     size: int | None = None
+    metadata_only: bool = False
 
     @property
     def relative(self):
         group, name, version = self.gav
         return Path(*group.split('.'), name, version, f'{name}-{version}{self.suffix}')
+
+
+def runtime_pins(root):
+    """실행환경 비교 원장. 관리 대상인 센터 포크 좌표와 합치지 않는다."""
+    data = json.loads((root / 'artifacts/build-inputs.json').read_text(encoding='utf-8'))
+    rows = data.get('runtime_comparisons') if isinstance(data, dict) else None
+    if not isinstance(rows, list) or not rows:
+        raise ValueError('빈 실행환경 비교 원장')
+    result = {}
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get('url'), str):
+            raise ValueError('실행환경 URL 누락')
+        match = re.fullmatch(
+            re.escape(phase2.MAVEN) + r'org/egovframe/(rte|boot|web)/([a-zA-Z0-9][\w.-]*)/'
+            r'(\d+(?:\.\d+)+)/\2-\3(\.pom|(?:-sources|-javadoc)?\.jar)', row['url'], re.ASCII)
+        if not match:
+            raise ValueError(f"실행환경 URL 좌표 오류: {row['url']}")
+        group, name, version, suffix = match.groups()
+        digest, size = row.get('sha256'), row.get('bytes')
+        metadata_only = row.get('metadata_only', False)
+        if (not isinstance(digest, str) or not re.fullmatch('[a-f0-9]{64}', digest)
+                or type(size) is not int or not 0 < size <= (MAX_POM if suffix == '.pom' else MAX_JAR)
+                or not isinstance(metadata_only, bool) or (metadata_only and suffix != '.jar')):
+            raise ValueError(f"실행환경 관측값 오류: {name}-{version}{suffix}")
+        pin = Pin((f'org.egovframe.{group}', name, version), suffix, digest, size, metadata_only)
+        if pin.relative in result:
+            raise ValueError(f'중복 실행환경 관측: {pin.relative}')
+        result[pin.relative] = pin
+    return list(result.values())
 
 
 def pins(root, gav, include_all):
@@ -89,7 +121,22 @@ def verify_type(stream, pin):
     if pin.suffix == '.pom':
         declarations(stream.read(MAX_POM + 1), pin.gav)
         return
-    extensions = SOURCE if pin.suffix == SOURCE_JAR else ('.class',)
+    if pin.metadata_only:
+        group, name, _ = pin.gav
+        prefix = f'META-INF/maven/{group}/{name}/'
+        expected = {'META-INF/MANIFEST.MF', prefix + 'pom.xml', prefix + 'pom.properties'}
+        with ZipFile(stream) as archive:
+            for entry in archive.infolist():
+                with archive.open(entry):
+                    if entry.is_dir():
+                        continue
+                    if not entry.file_size or entry.filename not in expected:
+                        raise BadZipFile('메타데이터 전용 JAR 구성 불일치')
+                    expected.remove(entry.filename)
+        if expected:
+            raise BadZipFile('배포 메타데이터 누락')
+        return
+    extensions = {SOURCE_JAR: SOURCE, '-javadoc.jar': ('.html',)}.get(pin.suffix, ('.class',))
     found = False
     with ZipFile(stream) as archive:
         for entry in archive.infolist():
@@ -97,7 +144,8 @@ def verify_type(stream, pin):
                 if entry.file_size and entry.filename.lower().endswith(extensions):
                     found = True
     if not found:
-        raise BadZipFile('소스 파일 없음' if pin.suffix == SOURCE_JAR else '클래스 파일 없음')
+        raise BadZipFile({SOURCE_JAR: '소스 파일 없음', '-javadoc.jar': 'Javadoc HTML 없음'}
+                         .get(pin.suffix, '클래스 파일 없음'))
 
 
 def verify(source, pin, output=None, length=None):
@@ -178,10 +226,13 @@ def main():
     parser.add_argument('--repository', type=Path, required=True, help='로컬 Maven 캐시 루트')
     parser.add_argument('gav', nargs='?', help='group:artifact:version (생략 시 전체 좌표)')
     parser.add_argument('--all', action='store_true', help='소스 JAR 외에 POM·바이너리 JAR 포함')
+    parser.add_argument('--runtime', action='store_true', help='센터 포크 대신 실행환경 비교 원장 전체 선택')
     parser.add_argument('--fetch', action='store_true', help='공식 HTTPS 주소에서 누락 파일만 받기')
     args = parser.parse_args()
     try:
-        selected = pins(phase2.ROOT, args.gav, args.all)
+        if args.runtime and (args.gav or args.all):
+            parser.error('--runtime은 좌표·--all과 함께 쓸 수 없습니다.')
+        selected = runtime_pins(phase2.ROOT) if args.runtime else pins(phase2.ROOT, args.gav, args.all)
     except (OSError, ValueError, csv.Error) as exc:
         parser.error(str(exc))
 

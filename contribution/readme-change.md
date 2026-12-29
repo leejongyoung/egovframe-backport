@@ -4,36 +4,56 @@
 
 ## 기준 확인
 
-2026-12-29에 [공식 저장소](https://github.com/eGovFramework/egovframe-runtime)의 `HEAD`와 `refs/heads/main`은 모두 [89b47b26edfc57d2033fe04412ddd9e45960fd31](https://github.com/eGovFramework/egovframe-runtime/commit/89b47b26edfc57d2033fe04412ddd9e45960fd31)이었습니다. [루트 README 원문](https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md)의 SHA-256은 `1f25609aa863bc4afd5a4f7dd173c4cb45b4f0dda236595a22b1d17510714235`입니다.
+**제안 대상은 `eGovFramework/egovframe-runtime:main`입니다.** 2026-12-29 [공식 저장소](https://github.com/eGovFramework/egovframe-runtime)의 공개 참조와 보관한 Git 객체를 대조했습니다. 아직 유지관리자가 지정한 제출 대상은 아닙니다.
 
-**최신 여부는 온라인에서 따로 확인합니다.** 다음 명령의 `ref:`가 `refs/heads/main`이고 두 커밋이 위 기준과 같아야 합니다. 다르면 이전 보관본의 시험 결과를 재사용하지 말고 [새 원문을 별도 경로에 받아](../upstream/runtime.md#별도-디렉터리에-원문-받기) 예시가 이미 있는지, 삽입 위치와 내용이 여전히 맞는지 검토합니다.
+| 참조 | 확인 결과와 용도 |
+| --- | --- |
+| `HEAD` → `refs/heads/main` | 둘 다 [89b47b26edfc57d2033fe04412ddd9e45960fd31](https://github.com/eGovFramework/egovframe-runtime/commit/89b47b26edfc57d2033fe04412ddd9e45960fd31)입니다. 이 커밋에서만 패치를 시험했습니다. |
+| `refs/heads/contribution` | 공식 원격 조회에 해당 행이 없었습니다. [기준 커밋의 CI](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/.github/workflows/ci.yml#L4-L8)는 `contribution` 푸시와 이 브랜치 대상 PR을 지정합니다. 포크에 같은 이름의 브랜치가 있어도 공식 제출 대상으로 삼지 않으며 `main`의 CI 통과로 해석하지 않습니다. |
+| `5.1.x` · `v5.1.0-Beta-2` | 둘 다 [617153f5854ed707b93a3783f2b95743035460b1](https://github.com/eGovFramework/egovframe-runtime/commit/617153f5854ed707b93a3783f2b95743035460b1)입니다. `main`과 [파일 트리](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/trees/e243504ce9e6cde056ee5866a3275cf84ab685c1?recursive=1)는 같지만 커밋은 다릅니다. 태그는 본문에 인용한 POM의 기준이지 분기점이 아닙니다. |
+
+**최신 여부는 온라인에서 따로 확인합니다.** 보관본에는 일부 브랜치만 있어 `contribution` 유무를 판정할 수 없습니다.
 
 ```sh
-git ls-remote --symref https://github.com/eGovFramework/egovframe-runtime.git HEAD refs/heads/main
+git ls-remote --symref https://github.com/eGovFramework/egovframe-runtime.git \
+  HEAD refs/heads/main refs/heads/contribution refs/heads/5.1.x \
+  refs/tags/v5.1.0-Beta-2 'refs/tags/v5.1.0-Beta-2^{}'
 ```
+
+조회에 실패하거나 위 결과와 다르면 제출 준비를 멈춥니다. [새 원문을 별도 경로에 받아](../upstream/runtime.md#별도-디렉터리에-원문-받기) 대상과 기여 안내, 예시 중복 여부, 삽입 위치와 링크를 재검토합니다. 다른 대상에 이전 시험 결과를 그대로 쓰지 않습니다.
 
 ## 오프라인 적용 시험
 
-저장소 루트에서 Python 3.12와 Git으로 실행합니다. [공식 Git 객체 보관본](../upstream/runtime.md#별도-디렉터리에-원문-받기)이 없다면 먼저 온라인에서 준비합니다. 새로 받았다면 `dir`을 그때 출력된 경로로 바꿉니다.
+저장소 루트에서 Python 3.12와 `git ls-tree --format`을 지원하는 Git으로 실행합니다. [공식 Git 객체 보관본](../upstream/runtime.md#별도-디렉터리에-원문-받기)이 없다면 먼저 온라인에서 준비합니다. 새로 받았다면 `dir`을 그때 출력된 경로로 바꿉니다.
 
 ```sh
 dir=build/phase5/runtime
 python3 -m tools.readme_trial --git-dir "$dir/objects.git"
 ```
 
-**2026-12-29 시험 결과:** 루트 `README.md` 한 파일에 ‘요구사항’ 바로 앞 7줄을 추가하고 삭제한 줄은 없었습니다. 기존 Maven 저장소 설정은 한 번만 남았습니다. 변경본 SHA-256은 `2d8627b5212355f914602ceb02857e559bdd1efe79cbcc5b59fc03a3bb725cea`입니다.
+**2026-12-29 시험 결과:** 추적 파일 1,655개 중 루트 `README.md` 한 파일만 바뀌었습니다. ‘요구사항’ 바로 앞에 7줄 추가, 삭제 0줄이며 기존 Maven 저장소 설정은 한 번만 남았습니다. `pom.xml` 34개를 포함한 나머지 1,654개의 경로와 파일 객체 ID가 같고, 전체 파일 모드 변경은 0건입니다.
 
-시험은 보관본의 `refs/heads/main`과 원문 해시, [검토용 ZIP](package.md)에 고정한 패치를 대조하고 임시 사본에만 적용합니다. 기준이 다르거나 이미 예시가 있거나 다른 파일까지 바꾸는 패치라면 실패합니다. 원본·인덱스·작업 트리는 바꾸지 않으며, 네트워크에 접속하지 않으므로 원격 `main`의 이후 변경은 알 수 없습니다.
+| 대조 항목 | 확인값 |
+| --- | --- |
+| [루트 README 원문](https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md) SHA-256 | `1f25609aa863bc4afd5a4f7dd173c4cb45b4f0dda236595a22b1d17510714235` |
+| [검토용 ZIP](package.md)에 고정한 패치 SHA-256 | `75789e4a1e243856ee87693ad725f84f2082504df3b49532e62656d11f4e5c9e` |
+| 변경본 README SHA-256 | `2d8627b5212355f914602ceb02857e559bdd1efe79cbcc5b59fc03a3bb725cea` |
+| 적용 전 → 후 Git 트리 ID | `e243504ce9e6cde056ee5866a3275cf84ab685c1` → `e1549fcd07d7e90aa1b3e9eb149c6c56cd3a0d32` |
+
+시험은 `refs/heads/main`의 커밋과 두 입력 해시를 대조합니다. 전체 트리의 파일 객체 크기를 조회하고 임시 Git 인덱스에 `git read-tree`로 기준을 읽어 `git apply --cached --whitespace=error`로 적용합니다. `git diff-tree -r`로 적용 전후 전체를 비교하고, 변경본이 예시 7줄만 삽입한 원문과 바이트 단위로 같은지 확인합니다. 누락된 객체, 문맥 불일치, 예상 밖의 경로·모드·내용 변경이 있으면 실패합니다.
+
+새 객체와 인덱스는 임시 저장소와 함께 삭제합니다. 위 트리 ID는 파일 상태의 비교값이지 공개 커밋이 아닙니다. 보관본·기존 인덱스·작업 트리를 바꾸거나 네트워크에 접속하지 않습니다. 원격 최신 여부, 화면 표시, 링크 응답, 빌드와 JUnit은 이 시험의 판정 범위가 아닙니다.
 
 화면 비교용 파일이 필요할 때만 아래처럼 두 사본을 새 디렉터리에 저장합니다. `--preview`는 검사를 통과한 변경본만 표준 출력에 씁니다.
 
 ```sh
 (
   set -eu
-  mkdir -p build/phase6/06
-  out=$(mktemp -d build/phase6/06/preview-XXXXXXXX)
+  mkdir -p build/phase7/07
+  out=$(mktemp -d build/phase7/07/preview-XXXXXXXX)
   python3 -m tools.readme_trial --git-dir "$dir/objects.git" --preview > "$out/after.md"
-  git -C "$dir/objects.git" cat-file blob 89b47b26edfc57d2033fe04412ddd9e45960fd31:README.md > "$out/before.md"
+  GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= GIT_NO_REPLACE_OBJECTS=1 \
+    git -C "$dir/objects.git" cat-file blob 89b47b26edfc57d2033fe04412ddd9e45960fd31:README.md > "$out/before.md"
   echo "$out"
 )
 ```
@@ -46,3 +66,9 @@ python3 -m tools.readme_trial --git-dir "$dir/objects.git"
 2. 예시의 루트 POM 링크에서 `spring-framework-bom`의 `scope`가 `import`이고 `version`이 `${spring.framework.version}`인지 확인합니다. 버전 링크의 속성값 `6.2.19-egov.2`와 BOM 링크의 버전을 대조합니다. 예시의 기준은 `v5.1.0-Beta-2`이며 패치 대상인 `main`과 구분합니다.
 3. BOM의 `dependencyManagement`에서 `spring-webmvc`를 찾아 모듈 POM의 `groupId:artifactId:version`과 비교합니다. 두 곳 모두 `org.springframework:spring-webmvc:6.2.19-egov.2`여야 합니다.
 4. 소스 JAR 링크에서 같은 모듈·버전의 `spring-webmvc-6.2.19-egov.2-sources.jar`가 내려받아지는지, 압축 목록에 `.java` 파일이 있는지 확인합니다. 파일명의 `-sources`는 Maven 분류자(classifier)가 `sources`임을 뜻합니다. 이 대조만으로 앱에 포함된 버전이나 빌드에 사용한 커밋을 판정하지 않습니다.
+
+## 제출 담당자에게 넘길 범위
+
+[공식 기여 안내](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#L472-L479)에 따라 [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)에서 소스 위치 예시의 범위·대상·시험 요건을 먼저 협의합니다. 변경 이력 공개까지 해결한 것이 아니므로 `Refs #503`으로만 연결합니다. 문서 변경에 시험 면제가 명시돼 있지 않습니다. [PR 양식](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/.github/pull_request_template.md)에 맞춰 실제 수행한 시험과 브라우저·화면 자료, 미실행 사유를 구분합니다.
+
+`main`으로 합의한 경우 [포크 작업 절차](fork.md)에 따라 `upstream/main`에서 새로 분기한 `docs/503-maven-sources`에 **패치 한 건만** 적용합니다. 별도 사본에서 `git diff --cached --check`를 통과하고 `git write-tree`가 위 적용 후 ID와 일치해야 합니다. 다르면 원인을 확인할 때까지 중단합니다. 비공개 이력·검토 ZIP·로그는 옮기지 않으며 [공개 승인](approval.md) 전에는 댓글·포크 게시·PR·첨부물 공개를 진행하지 않습니다.

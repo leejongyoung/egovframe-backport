@@ -1,3 +1,5 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from tools import catalog, publication, readme_trial
@@ -13,8 +15,32 @@ class ReadmeTrialTests(unittest.TestCase):
                      b'</repository>\n</repositories>\n')
         cls.original = b'# Runtime\n' + context + cls.setup
 
+    def archive(self, readme):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        repo = Path(temp.name) / 'saved objects.git'
+        readme_trial.git('init', '--bare', '--quiet', '--template=', '--object-format=sha1', str(repo))
+
+        def store(kind, content):
+            return readme_trial.git('hash-object', '-w', '-t', kind, '--stdin', cwd=repo, data=content).strip()
+
+        doc = store('blob', readme)
+        pom = store('blob', b'<project/>\n')
+        nested = readme_trial.git('mktree', cwd=repo, data=(
+            b'100644 blob ' + doc + b'\tREADME.md\n'
+            b'100755 blob ' + pom + b'\tpom.xml\n'
+        )).strip()
+        tree = readme_trial.git('mktree', cwd=repo, data=(
+            b'040000 tree ' + nested + b'\tModule\n'
+            b'100644 blob ' + doc + b'\tREADME.md\n'
+        )).strip()
+        return repo, tree.decode(), pom.decode()
+
     def test_only_one_example_before_requirements_and_no_reapplication(self):
-        preview = readme_trial.apply_example(self.original, self.patch)
+        repo, tree, _ = self.archive(self.original)
+        preview, count, _ = readme_trial.apply_tree(repo, tree, self.patch)
+        self.assertEqual(count, 3)
+        self.assertEqual(preview, readme_trial.expected_example(self.original, self.patch))
         before, after = self.original.split('## 요구사항'.encode())
         self.assertTrue(preview.startswith(before + '**eGov 자체 빌드의 소스 JAR 찾기'.encode()))
         self.assertTrue(preview.endswith('## 요구사항'.encode() + after))
@@ -33,15 +59,40 @@ class ReadmeTrialTests(unittest.TestCase):
         other = self.patch.replace(b'README.md', b'pom.xml')
         for patch in (other, self.patch + other):
             with self.subTest(size=len(patch)), self.assertRaisesRegex(ValueError, '루트 README'):
-                readme_trial.apply_example(self.original, patch)
+                readme_trial.expected_example(self.original, patch)
 
     def test_same_file_substituted_link_rejected(self):
         changed = self.patch.replace(b'-sources.jar', b'-tests.jar')
         with self.assertRaisesRegex(ValueError, '패치'):
-            readme_trial.apply_example(self.original, changed)
+            readme_trial.expected_example(self.original, changed)
 
     def test_missing_or_repeated_repository_configuration_rejected(self):
         for copies in (0, 2):
             source = self.original.replace(self.setup, self.setup * copies)
             with self.subTest(copies=copies), self.assertRaisesRegex(ValueError, 'Maven'):
-                readme_trial.apply_example(source, self.patch)
+                readme_trial.expected_example(source, self.patch)
+
+    def test_collateral_change_or_mode_only_diff_rejected_by_tree_comparison(self):
+        repo, tree, _ = self.archive(self.original)
+        for extra in (self.patch.replace(b'README.md', b'Module/README.md'),
+                      b'diff --git a/Module/pom.xml b/Module/pom.xml\nold mode 100755\nnew mode 100644\n'):
+            with self.subTest(extra=extra[:40]), self.assertRaisesRegex(ValueError, '파일 모드'):
+                readme_trial.apply_tree(repo, tree, self.patch + extra)
+
+    def test_missing_unrelated_blob_is_not_a_verified_tree(self):
+        repo, tree, pom = self.archive(self.original)
+        (repo / 'objects' / pom[:2] / pom[2:]).unlink()
+        with self.assertRaisesRegex(ValueError, '파일 객체'):
+            readme_trial.apply_tree(repo, tree, self.patch)
+
+    def test_patch_context_must_apply_even_with_requirements_heading(self):
+        repo, tree, _ = self.archive(self.original.replace(b'Spring Boot', b'Boot'))
+        with self.assertRaises(ValueError):
+            readme_trial.apply_tree(repo, tree, self.patch)
+
+    def test_new_objects_and_index_do_not_leak_into_archive(self):
+        repo, tree, _ = self.archive(self.original)
+        (repo / 'index').write_bytes(b'preserve this index')
+        before = {p: p.read_bytes() for p in repo.rglob('*') if p.is_file()}
+        readme_trial.apply_tree(repo, tree, self.patch)
+        self.assertEqual(before, {p: p.read_bytes() for p in repo.rglob('*') if p.is_file()})

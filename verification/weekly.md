@@ -16,9 +16,11 @@
 
 먼저 예약 기록을 찾는다. 기록이 없거나 실패하면 해당 주는 미확인으로 남긴다. 아래 `wf`는 위 세 작업의 `upstream.yml`, `advisories.yml`, `verification.yml`과 새 [웹 예제 검증](web-sample/weekly.md)의 `web-sample.yml` 중 하나다. 실행한 커밋의 워크플로를 기준으로 다음을 확인한다.
 
+- [점검 결과 요약](health.md)에서 예약과 수동 실행을 구분한다. 상위 프로젝트 관측에는 [Boot 지원표](../contribution/boot-review.md)를 추가했다. Spring 점검은 같은 입력에서 `review.csv`와 [기존 후보 조치 근거](../advisories/evidence.md) `advisory-evidence.json`을 만든다. 변경·제한·누락은 경고로 남기며 검토 상태를 자동으로 바꾸지 않는다.
+
 - 관측에서는 [실행환경 변경](../upstream/releases.md)과 [공지·FAQ 차이](../history/reconciliation.md)의 확인 불가·변경 경고를 성공 여부와 별도로 읽는다.
 - Java는 DB 시험이 포함된 버전부터 [13개 조합과 영수증 2개](summary.md)에 더해 [Maven·Gradle 의존성 5쌍](parity.md)을 확인한다. 이전 버전의 11개 조합으로 대신하지 않는다.
-- 월요일 09:47 KST 웹 예제는 [화면 5장과 WAR 해시](web-sample/report.md)가 들어 있는 `web-sample-board/board.html`만 14일 보관한다. 이 작업을 처음 추가한 브랜치에서는 기본 브랜치에 반영하기 전까지 예약 실행을 확인할 수 없다.
+- 월요일 09:47 KST 웹 예제는 [화면 5장과 WAR 해시](web-sample/report.md)가 들어 있는 `web-sample-board/board.html`만 14일 보관한다. [수동 실행 결과](web-sample/hosted.md)는 예약 실행과 별개다. `line43`은 수동 실행 전용이다.
 
 ```sh
 repo=leejongyoung/egovframe-backport

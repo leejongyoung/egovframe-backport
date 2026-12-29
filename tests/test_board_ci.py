@@ -8,7 +8,7 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
-from tools import board_ci, web_compatibility, web_sample
+from tools import board_ci, web43, web_compatibility, web_sample
 
 
 class BoardCiTest(unittest.TestCase):
@@ -37,6 +37,48 @@ class BoardCiTest(unittest.TestCase):
             war.writestr('WEB-INF/lib/hsqldb-2.7.4.jar', b'driver')
             with self.assertRaisesRegex(ValueError, 'context-datasource.xml'):
                 board_ci.check_sample(war, source)
+
+    def check_legacy(self, *, changes=None, derived=True):
+        prefix = f'egovframe-web-sample-{web_sample.SAMPLES[0].commit}/'
+        pom = (b'<org.egovframe.rte.version>4.3.0</org.egovframe.rte.version>'
+               b'<spring.maven.artifact.version>5.3.37</spring.maven.artifact.version>')
+        files = {'index.jsp': b'forward', 'WEB-INF/web.xml': b'context-*.xml',
+                 'WEB-INF/classes/egovframework/spring/context-datasource.xml': b'embedded HSQL',
+                 'WEB-INF/classes/db/sampledb.sql': b'CREATE MEMORY TABLE SAMPLE'}
+        with ZipFile(BytesIO(), 'w') as source, ZipFile(BytesIO(), 'w') as war:
+            source.writestr(prefix + 'pom.xml', pom)
+            for name, data in files.items():
+                path = (name.replace('WEB-INF/classes/', 'src/main/resources/') if name.startswith('WEB-INF/classes/')
+                        else 'src/main/webapp/' + name)
+                source.writestr(prefix + path, data)
+            files.update({web43.POM: web43.derive(pom) if derived else pom,
+                          web_compatibility.CONTROLLER: b'controller',
+                          'WEB-INF/lib/hsqldb-2.7.3-jdk8.jar': b'driver',
+                          'WEB-INF/lib/javaee-api-8.0.1.jar': b'javaee',
+                          'WEB-INF/lib/servlet-api-2.5.jar': b'servlet'})
+            files.update(changes or {})
+            for name, data in files.items():
+                if data is not None:
+                    war.writestr(name, data)
+            board_ci.check_sample(war, source, 'line43')
+
+    def test_legacy_rejects_unmodified_430_pom(self):
+        with self.assertRaisesRegex(ValueError, '4.3.2'):
+            self.check_legacy(derived=False)
+
+    def test_legacy_checks_datasource_sql_and_additional_spring_configs(self):
+        for name in ('egovframework/spring/context-datasource.xml', 'db/sampledb.sql',
+                     'egovframework/spring/context-other.xml'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                self.check_legacy(changes={'WEB-INF/classes/' + name: b'changed'})
+
+    def test_legacy_missing_api_requires_separate_variant_check(self):
+        with self.assertRaisesRegex(ValueError, 'servlet-api-2.5.jar'):
+            self.check_legacy(changes={'WEB-INF/lib/servlet-api-2.5.jar': None})
+
+    def test_baseline_option_cannot_select_legacy_for_default_line(self):
+        with self.assertRaisesRegex(ValueError, 'line43'):
+            board_ci.run(self.root, self.root / 'variant.war', self.screens, baseline_war=self.root / 'original.war')
 
     def test_failed_preparation_invalidates_old_result_and_all_images(self):
         self.screens.mkdir()
@@ -74,6 +116,15 @@ class BoardCiTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 board_ci.write_result(self.screens, '0' * 64)
             self.assertFalse((self.screens / 'result.json').exists())
+
+    def test_legacy_receipt_identifies_sample_commit_and_deployed_variant(self):
+        self.copy_images()
+        digest = hashlib.sha256(b'without servlet APIs').hexdigest()
+        board_ci.write_result(self.screens, digest, 'line43', variant=True)
+        receipt = json.loads((self.screens / 'result.json').read_text(encoding='utf-8'))
+        self.assertIs(receipt['servlet_api_removed'], True)
+        self.assertEqual(receipt['sample'], web_sample.SAMPLES[0].commit)
+        self.assertEqual(receipt['war_sha256'], digest)
 
     def test_receipt_uses_actual_image_hashes_and_no_machine_paths(self):
         self.copy_images()

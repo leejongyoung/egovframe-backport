@@ -1,0 +1,202 @@
+"""실행환경 4.3.2의 validation 입력과 센터 0.9 배포물을 읽기 전용으로 대조한다."""
+
+import argparse
+import hashlib
+import json
+from collections import Counter
+from io import BytesIO
+from pathlib import Path
+from xml.etree import ElementTree as ET
+from zipfile import BadZipFile, ZipFile
+
+from .cache import runtime_pins
+from .checksums import jar_path
+from .phase2 import ROOT
+from .reproducibility import manifest
+
+GROUP = 'org.egovframe.rte'
+NAME = 'spring-modules-validation'
+MODULE = Path('Presentation') / NAME
+MVC = 'org.egovframe.rte.ptl.mvc'
+CONSUMER = Path('Presentation') / MVC / 'src/main/java/org/egovframe/rte/ptl/mvc/validation/RteFieldChecks.java'
+# v4.3.2-Final: target을 제외한 모듈 전체와 MVC의 직접 소비 지점을 별도 고정한다.
+MODULE_SHA256 = '17ec730bc686b4d4c9c539270a8dea988d84ea87a5eb19256566fde32edf5015'
+CONSUMER_SHA256 = '2ceddf8b43fa7ecedba5d147bbe8ba5e761b4ef4c85916441cf91100d6f2242f'
+BINARY = jar_path(GROUP, NAME, '0.9')
+POM = BINARY.with_suffix('.pom')
+SOURCES = BINARY.with_name(BINARY.stem + '-sources.jar')
+GIT_POMS = {Path('pom.xml'): jar_path(GROUP, GROUP + '.root', '4.3.2').with_suffix('.pom'),
+            Path('Presentation') / MVC / 'pom.xml': jar_path(GROUP, MVC, '4.3.2').with_suffix('.pom')}
+EMBEDDED = f'META-INF/maven/{GROUP}/{NAME}/pom.xml'
+METADATA = {'META-INF/MANIFEST.MF', EMBEDDED, EMBEDDED.replace('.xml', '.properties')}
+FIELD = 'org/springmodules/validation/commons/FieldChecks'
+
+
+def fingerprint(data):
+    return {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+
+
+def pins(root):
+    expected = {POM, BINARY, SOURCES, *GIT_POMS.values()}
+    result = {}
+    for pin in runtime_pins(root):
+        key = pin.relative
+        if key in expected:
+            result[key] = {'bytes': pin.size, 'sha256': pin.sha256}
+    if missing := expected - result.keys():
+        raise ValueError(f'build-inputs.json: 비교 기준 누락: {min(missing).name}')
+    return result
+
+
+def checked(path, pin):
+    data = path.read_bytes()
+    if fingerprint(data) != pin:
+        raise ValueError(f'{path.name}: 크기 또는 SHA-256 불일치')
+    return data
+
+
+def module_files(module):
+    files = {}
+    for root, dirs, names in module.walk():
+        if root == module and 'target' in dirs:
+            dirs.remove('target')
+        for name in names:
+            path = root / name
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f'Git validation 모듈 일반 파일 아님: {name}')
+            files[path.relative_to(module).as_posix()] = path.read_bytes()
+    digest = hashlib.sha256()
+    for name, data in sorted(files.items()):
+        digest.update(f'{hashlib.sha256(data).hexdigest()}  {name}\n'.encode())
+    if digest.hexdigest() != MODULE_SHA256:
+        raise ValueError('Git validation 모듈 파일 목록 또는 SHA-256 불일치')
+    return files
+
+
+def pom_inputs(data):
+    # 이 POM은 루트·MVC POM과 달리 XML 네임스페이스가 없다.
+    project = ET.fromstring(data)
+    return {'gav': ':'.join(project.findtext(k) for k in ('groupId', 'artifactId', 'version')),
+            'encoding': project.findtext('properties/project.build.sourceEncoding'),
+            'parent': project.find('parent') is not None, 'build': project.find('build') is not None,
+            'dependencies': len(project.findall('dependencies/dependency')),
+            'plugins': len(project.findall('build/plugins/plugin')),
+            'profiles': len(project.findall('profiles/profile'))}
+
+
+def unpack(data):
+    files = {}
+    with ZipFile(BytesIO(data)) as archive:
+        for entry in archive.infolist():
+            if entry.is_dir():
+                continue
+            if entry.filename in files:
+                raise ValueError(f'JAR 경로 중복: {entry.filename}')
+            files[entry.filename] = archive.read(entry)
+        attrs = manifest(archive)
+    return files, {k: attrs[k] for k in ('created-by', 'build-jdk-spec', 'archiver-version') if k in attrs}
+
+
+def resources(files):
+    return {path: data for path, data in files.items()
+            if path not in METADATA and not path.endswith(('.java', '.class'))}
+
+
+def compare_resources(reference, other):
+    result = {}
+    for path in sorted(reference.keys() | other.keys()):
+        if path not in reference:
+            status = 'extra'
+        elif path not in other:
+            status = 'missing'
+        elif reference[path] == other[path]:
+            status = 'identical'
+        elif reference[path].replace(b'\r\n', b'\n') == other[path].replace(b'\r\n', b'\n'):
+            status = 'crlf-only'
+        else:
+            status = 'different'
+        result[path] = status
+    return result
+
+
+def inventory(files, entries):
+    majors = Counter()
+    generated = {}
+    for name, data in files.items():
+        if name.endswith('.class'):
+            if len(data) < 8 or not data.startswith(b'\xca\xfe\xba\xbe'):
+                raise ValueError(f'클래스 헤더 오류: {name}')
+            majors[int.from_bytes(data[6:8], 'big')] += 1
+        if name.endswith('.java') and data.startswith((b'/* Generated By:JavaCC:', b'// $ANTLR ')):
+            generated[name] = data.partition(b'\n')[0].decode('ascii').rstrip()
+    result = {'classes': sum(majors.values()), 'class_major': dict(majors),
+              'java': sum(name.endswith('.java') for name in files), 'generated_headers': generated,
+              'resources': len(resources(files)), 'metadata': sorted(METADATA.intersection(files)),
+              'field_checks': {key: fingerprint(files[key]) for key in (FIELD + '.java', FIELD + '.class')
+                               if key in files}}
+    if entries:
+        result['entries'] = {name: fingerprint(data) for name, data in files.items()}
+    return result
+
+
+def counterparts(binary, sources):
+    classes = {name[:-6] for name in binary if name.endswith('.class')}
+    java = {name[:-5] for name in sources if name.endswith('.java')}
+    extra = classes - java
+    nested = {name for name in extra if name.split('$', 1)[0] in java}
+    return {'same_path_stems': len(classes & java), 'dollar_suffix': len(nested),
+            'java_without_class': sorted(java - classes), 'class_without_java': sorted(extra - nested)}
+
+
+def report(source, repository, built_jar=None, entries=False):
+    references = pins(ROOT)
+    git_poms = {}
+    for path, key in GIT_POMS.items():
+        checked(source / path, references[key])
+        git_poms[path.as_posix()] = references[key]
+    consumer = fingerprint((source / CONSUMER).read_bytes())
+    if consumer['sha256'] != CONSUMER_SHA256:
+        raise ValueError('RteFieldChecks.java SHA-256 불일치')
+    module = module_files(source / MODULE)
+    pom = checked(repository / POM, references[POM])
+    if module.pop('pom.xml') != pom:
+        raise ValueError('Git과 센터 validation POM 불일치')
+    git = {path.removeprefix('src/main/resources/'): data for path, data in module.items()}
+    result = {'pom': {**references[POM], **pom_inputs(pom)},
+              'git': {'module_sha256': MODULE_SHA256, 'poms': git_poms, 'consumer': consumer,
+                      **inventory(git, entries)}}
+    archives = {'binary': (repository / BINARY, references[BINARY]),
+                'sources': (repository / SOURCES, references[SOURCES])}
+    if built_jar:
+        archives['local_build'] = (built_jar, None)
+    contents = {}
+    for kind, (path, pin) in archives.items():
+        data = checked(path, pin) if pin else path.read_bytes()
+        files, attrs = unpack(data)
+        contents[kind] = files
+        pom_status = 'absent'
+        if EMBEDDED in files:
+            pom_status = 'identical' if files[EMBEDDED] == pom else 'different'
+        result[kind] = {**(pin or fingerprint(data)), 'pinned': pin is not None, 'manifest': attrs,
+                        'pom': pom_status, 'resources_vs_git': compare_resources(git, resources(files)),
+                        **inventory(files, entries)}
+    result['binary_vs_sources'] = counterparts(contents['binary'], contents['sources'])
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', type=Path, required=True, help='v4.3.2-Final 원본 루트')
+    parser.add_argument('--repository', type=Path, required=True, help='센터 Maven 저장소의 로컬 사본')
+    parser.add_argument('--built-jar', type=Path, help='별도 비교할 로컬 validation 빌드 JAR (고정 대상 아님)')
+    parser.add_argument('--entries', action='store_true', help='개별 파일 경로·크기·SHA-256도 출력')
+    args = parser.parse_args(argv)
+    try:
+        result = report(args.source, args.repository, args.built_jar, args.entries)
+    except (OSError, ValueError, KeyError, BadZipFile, ET.ParseError) as exc:
+        parser.exit(1, f'validation 입력 대조 실패: {exc}\n')
+    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+
+
+if __name__ == '__main__':
+    main()
