@@ -8,6 +8,22 @@ import re
 import xml.etree.ElementTree as ET
 
 from tools import provenance, runtime43_tests as runtime
+from tools.method_inventory import PLATFORM
+from tools.windows_cases import PACKAGE
+from verification.runtime.native.cases import WINDOWS_CLASS, WINDOWS_METHODS
+
+
+# 원본·보충본·서비스 두 번의 method_inventory에서 declared=true인 ID를 정렬해 LF로 연결.
+CASE_IDS = '3285d33bd3b318f789675287f337deecf92ff84d08029b720dd4e9562806169a'
+WINDOWS = frozenset(f'{PACKAGE}:{WINDOWS_CLASS}#{method}' for method in WINDOWS_METHODS)
+
+
+def case_inventory(cases, platform, assumptions):
+    digest = hashlib.sha256('\n'.join(sorted(cases)).encode()).hexdigest()
+    skipped = {key for key, outcome in cases.items() if outcome == 'skipped'}
+    return {'case_ids_sha256': digest, 'full_inventory': len(cases) == 1957 and digest == CASE_IDS,
+            'platform': platform, 'skipped': sorted(skipped),
+            'windows_only_skips': platform['os.name'] == 'Linux' and skipped == WINDOWS == assumptions}
 
 
 def read_json(path):
@@ -36,24 +52,41 @@ def execution(root):
         raise ValueError('조립 기록 불일치')
 
     cases, missing, projects = {}, {}, {}
+    platforms, assumptions = set(), set()
     for module, row in report['projects'].items():
         projects[module] = [row['reactor'], row['classification']]
         if row['missing']:
             missing[module] = row['missing']
         for xml in (paths[module] / 'target/surefire-reports').glob('TEST-*.xml'):
-            if not xml.resolve().is_relative_to(source):
+            if xml.resolve() != xml:
                 raise ValueError('다른 실행의 XML 참조 불가')
-            for case in ET.parse(xml).findall('testcase'):
+            suite = ET.parse(xml).getroot()
+            if suite.get('flakes', '0') != '0':
+                raise ValueError(f'{xml.name}: 재시도 기록')
+            properties = {}
+            for prop in suite.findall('properties/property'):
+                name = prop.get('name')
+                if name in PLATFORM or name == 'basedir':
+                    if name in properties or not prop.get('value'):
+                        raise ValueError(f'{xml.name}: {name} 중복 또는 빈 값')
+                    properties[name] = prop.get('value')
+            platforms.add(tuple(properties[field] for field in PLATFORM))
+            for case in suite.findall('testcase'):
                 key = f"{module}:{case.attrib['classname']}#{case.attrib['name']}"
                 if key in cases:
                     raise ValueError('중복 시험 사례')
                 cases[key] = next((node.tag for node in case if node.tag not in ('system-out', 'system-err')), 'passed')
+                skip = case.find('skipped')
+                if skip is not None and skip.get('message') == 'got: <false>, expected: is <true>':
+                    assumptions.add(key)
     if not cases:
         raise ValueError('비교할 시험 사례 없음')
-    summary = {key: report[key] for key in ('build', 'exit_code', 'complete', 'totals')}
+    if len(platforms) != 1:
+        raise ValueError('XML의 OS·아키텍처·JDK가 서로 다름')
+    summary = {key: report[key] for key in ('build', 'exit_code', 'complete', 'totals', 'inventory')}
     summary.update(finished=finished[0], log_sha256=hashlib.sha256(log).hexdigest(),
                    assembly_sha256=assembly['supplement']['sha256'], missing=missing,
-                   skipped=sorted(key for key, value in cases.items() if value == 'skipped'))
+                   **case_inventory(cases, dict(zip(PLATFORM, platforms.pop())), assumptions))
     return summary, assembly, projects, cases
 
 
@@ -65,7 +98,13 @@ def changes(left, right):
 def compare(first, second):
     if (first / 'input/source43').samefile(second / 'input/source43'):
         raise ValueError('서로 다른 실행 사본 필요')
-    return compare_runs(execution(first.resolve()), execution(second.resolve()))
+    result = compare_runs(execution(first.resolve()), execution(second.resolve()))
+    left, right = result['runs']
+    if left['platform'] != right['platform']:
+        raise ValueError('두 실행의 OS·아키텍처·JDK 불일치')
+    result['both_complete'] &= all(run['full_inventory'] for run in result['runs'])
+    result['reproducible'] &= left['windows_only_skips'] == right['windows_only_skips']
+    return result
 
 
 def compare_runs(first, second):

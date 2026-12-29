@@ -1,8 +1,19 @@
-# CI 소요 시간과 비용 · Phase 12-06
+# CI 소요 시간과 비용
 
-**2026-12-29 KST · 비공개 저장소 · HOLD.** 이전 [원본·대조군·진단](actions.md)의 호스팅 작업 15개는 합계 **157분 10초** 실행됐다. 작업별로 올리면 **165분**, 조회일의 표준 러너 단가로 환산하면 **USD 4.990**이다. **실제 청구액은 미확인**이다. [PR #11](https://github.com/leejongyoung/egovframe-backport/pull/11)의 9개 작업은 러너가 시작되지 않았다. 이 다섯 실행은 월 전체 사용량이나 Phase 12 변경 후의 실측이 아니다.
+**2026-12-29 KST · 비공개 저장소 · HOLD.** [PR #12와 병합 후 main](actions-usage.md)의 Catalog·Java 네 실행은 모두 실패로 종료됐지만 **18개 작업 모두 러너 배정 전 차단**됐다. 워크플로를 재시도하거나 결제 설정을 변경하지 않았다.
 
-## 시도 1의 소요 시간
+## 차단 사유와 비용 판정
+
+GitHub Actions가 PR 9개와 `main` 9개 작업의 체크에 각각 `failure` 주석을 하나씩 남겼다. [PR Catalog](https://github.com/leejongyoung/egovframe-backport/actions/runs/52492937503/job/162395384459)와 [main Java](https://github.com/leejongyoung/egovframe-backport/actions/runs/52493010769/job/162395632581)를 포함해 18개 모두 다음 문구로 시작한다.
+
+> The job was not started because recent account payments have failed or your spending limit needs to be increased.
+
+- **확인:** 최근 결제 실패 **또는** 지출 한도 문제로 GitHub가 시작을 막았다. `runner_id=0`, 단계 0개다. API 시각 차 2~8초씩을 작업별로 올려 18분으로 계산하지 않는다.
+- **미확인:** 둘 중 어느 사유인지, 제한이 해소됐는지, 실제 청구액이 얼마인지는 이 주석으로 알 수 없다. 18개 모두 비용 환산에서 제외했다. 청구액 0이나 무료 사용량 소진을 뜻하지 않는다. 계정·결제 내역은 조회하지 않았다.
+
+## 이전 비교 자료 · 시도 1의 소요 시간
+
+이전 [원본·대조군·진단](actions.md)의 호스팅 작업 15개는 합계 **157분 10초** 실행됐다. 작업별로 올리면 **165분**, 조회일의 표준 러너 단가로 환산하면 **USD 4.990**이다. [PR #11](https://github.com/leejongyoung/egovframe-backport/pull/11)의 9개 작업은 러너가 시작되지 않았다. 이 다섯 실행은 월 전체 사용량이나 PR #12·`main`의 실행 비용이 아니다.
 
 GitHub Actions의 `completed_at − started_at`을 작업별로 구했다. **경과**는 첫 러너 작업 시작부터 마지막 작업 종료까지다. **누적**은 병렬 작업도 각각 더한 시간이다. 둘 다 분:초이며 워크플로 생성부터 배정 전까지의 대기는 제외한다. 러너에서 실행한 실패 작업은 포함한다.
 
@@ -15,7 +26,7 @@ GitHub Actions의 `completed_at − started_at`을 작업별로 구했다. **경
 | [PR #11 Catalog 52481443197](https://github.com/leejongyoung/egovframe-backport/actions/runs/52481443197/attempts/1) | 0 / 1 | — | — | — | — |
 
 - 세 네이티브 실행은 모두 워크플로 실패다. [시험 원장](runtime/native/runs.csv)에서 Maven 성공은 대조군 Linux Beta-2 한 작업뿐이다. 시간은 합쳐도 서로 다른 커밋의 시험 결과를 합쳐 판정하지 않는다.
-- PR 두 실행의 `head_sha`는 `dce38f9e53357c799555befc10f5029e34705707`이다. Ubuntu를 요청한 작업마다 API 시각 차는 2~14초지만 러너 이름이 비어 있고 단계가 0개다. 9개 모두 체크 주석에 결제 실패 **또는** 지출 한도 문제로 시작하지 못했다고 나온다. 어느 쪽인지, 이후 해소됐는지는 알 수 없다. 시험 실패나 청구액 0으로 해석하지 않는다.
+- PR #11 두 실행의 `head_sha`는 `dce38f9e53357c799555befc10f5029e34705707`이다. Ubuntu를 요청한 작업마다 API 시각 차는 2~14초지만 러너 이름이 비어 있고 단계가 0개다. 9개 모두 같은 결제·한도 경고를 받았다.
 
 ## OS별 환산과 한계
 
@@ -38,22 +49,18 @@ GitHub Actions의 `completed_at − started_at`을 작업별로 구했다. **경
 
 ## 읽기 전용 재현
 
-저장소 루트에서 Actions·Checks 읽기 권한이 있는 `gh`로 실행한다. [집계 도구](../tools/actions_usage.py)는 [시도별 작업 목록](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)을 GET 한다. 표의 초·올림 분을 대조하고 위 단가를 적용한다. 종료 0은 분류 완료이지 CI 통과가 아니다. 1은 미확인 작업, 2는 조회·입력 오류다.
+작업 시간은 [사용량 집계 명령](actions-usage.md#재현)으로 두 묶음을 따로 확인한다. 이전 자료에서 실제 러너에 배정된 작업의 올림 분에만 위 단가를 적용한다.
 
-```sh
-mise exec python@3.12.16 -- python -m tools.actions_usage --online \
-  --run 52468091367:1 --run 52474598740:1 --run 52477356831:1 \
-  --run 52481443308:1 --run 52481443197:1
-```
-
-PR의 차단 사유는 작업별 체크 주석에서 확인한다. 로그·아티팩트·계정 정보는 받지 않는다.
+PR #12와 `main`의 차단 사유는 Actions·Checks 읽기 권한이 있는 `gh`로 [작업별 체크 주석](https://docs.github.com/en/rest/checks/runs#list-check-run-annotations)을 GET 한다. 아래 명령은 주석 본문 대신 실행별로 위 문구와 일치하는 실패 주석 수를 작업마다 출력한다. 18개 모두 `1`이다. 로그·아티팩트·결제 API는 사용하지 않는다.
 
 ```sh
 repo=leejongyoung/egovframe-backport
-for run in 52481443308 52481443197; do
-  gh api "repos/$repo/actions/runs/$run/attempts/1/jobs?per_page=100" \
+for run in 52492937503 52492937732 52493010788 52493010769; do
+  gh api --method GET "repos/$repo/actions/runs/$run/attempts/1/jobs?per_page=100" \
     --jq '.jobs[].check_run_url' | while read -r check; do
-    gh api "$check/annotations" --jq '.[] | [.annotation_level, .message] | @tsv'
+    count=$(gh api --method GET "$check/annotations?per_page=100" \
+      --jq '[.[] | select(.annotation_level == "failure" and (.message | startswith("The job was not started because recent account payments have failed or your spending limit needs to be increased.")))] | length') || exit 1
+    printf '%s\t%s\t%s\n' "$run" "${check##*/}" "$count"
   done
 done
 ```

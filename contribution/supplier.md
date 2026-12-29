@@ -1,6 +1,32 @@
 # 공급자에게 확인할 사항과 필요한 근거
 
-2026-12-29 기준 내부 검토용입니다. **1순위는 원본 반입·재빌드 전에, 2순위는 조치 이력·지원 범위를 안내하기 전에, 3순위는 배포 감시 범위를 넓히기 전에** 확인할 질문입니다. 위험 등급이나 발송 순서가 아닙니다. [센터 문의 초안](center-letter.md)은 이 중 MVC 한 사례만 다룹니다.
+**2026-12-29 KST · Phase 13-51 · 내부 검토용 · 미승인·미발송.** `egov.3` 후보와 4.3.2·5.1.0-Beta-2 두 계열 모두 보류(HOLD)입니다. 기술 담당자에게는 **어떻게 만든 어느 게시본인지**, [권리 담당자에게는](rights-request.md) **그 파일을 어떤 조건으로 전달할 수 있는지** 따로 확인합니다.
+
+## 실행환경 기술 문의 본문
+
+**수신: 표준프레임워크센터 실행환경 빌드·배포 담당자님**
+
+**제목: 실행환경 4.3.2의 validation 조립과 5.1.0 MVC 게시 이력 확인 요청**
+
+안녕하세요. 공개된 실행환경 소스로 Maven 배포본을 다시 만들 때 사용할 입력을 확인하고 싶습니다. 아래 두 건은 실행환경 자체 모듈에 관한 질문입니다.
+
+1. **4.3.2** — [실행환경 MVC](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/org.egovframe.rte.ptl.mvc/pom.xml#L38-L41)가 참조하는 `org.egovframe.rte:spring-modules-validation:0.9`의 [게시 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.jar)은 기존 클래스와 직접 컴파일한 클래스를 각각 어디에서 가져와 어떤 순서로 리소스와 합쳤나요? 한 방식만 사용했다면 그 방식만 설명해 주세요. `org.egovframe.rte:org.egovframe.rte.ptl.mvc:4.3.2`의 `RteFieldChecks`를 컴파일할 때 실제로 읽은 `FieldChecks.class`가 이 JAR의 것인지, 다른 입력이라면 어느 파일인지도 확인 부탁드립니다.
+2. **5.1.0** — 첫 Beta와 Beta-2 모두 Maven 버전이 `5.1.0`입니다. `org.egovframe.rte:egovframe-rte-ptl-mvc:5.1.0`의 [POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.pom)·소스 JAR·기본 JAR은 각각 어느 차수에 게시됐나요? 각 차수의 게시 여부와 시각(시간대 포함), 실제 빌드 커밋을 부탁드립니다. 같은 주소에서 파일을 교체했다면 교체 전후 해시와 사유, 그대로 둔 파일을 구분해 주세요.
+
+각 건에 대해 게시 파일별 SHA-256과 해당 입력·조립·컴파일·포장 명령을 연결하는 공개 기록의 고정 주소가 있으면 부탁드립니다. 일부만 공개할 수 있다면 확인 가능한 파일과 인용 범위만 알려 주셔도 됩니다. 감사합니다.
+
+## 기술 회신에서 확인할 것 · 내부용
+
+[12차 후보 검토](candidate.md)의 실행환경 대조와 [복원 실험](phase12.md)을 구분합니다. 아래 수치는 센터 회신이 아니라 질문을 고른 근거입니다.
+
+| 대상 | 12차 관측 | 회신으로 연결할 근거 |
+| --- | --- | --- |
+| 4.3.2 · V43 → M43 | 원본 대상 28개 중 27개 대조, 전체 JAR 일치 0/27. 별도 [Ant와 `javac -g` 대조](../verification/runtime/validation/ant/inputs.md)에서 센터와 다른 209/418개 클래스의 경로가 같았습니다. [디버그 표만 다른 것은 14개](../verification/runtime/validation/options.md)입니다. | 원본 클래스 또는 컴파일 입력·도구 → validation 조립 순서와 결과 해시 → MVC가 선택한 클래스 경로와 해시. 조립 설명만 받으면 MVC 입력은 미확인입니다. |
+| 5.1.0-Beta-2 · M51 | 31개 대조, 전체 JAR 일치 0/31. 버전 문자열로는 첫 Beta와 구별할 수 없습니다. | 게시 시점별 파일 해시 → 빌드 식별자·전체 커밋 → 명령과 포장 설정. 태그나 릴리스 날짜만 받으면 Maven 게시 이력은 미확인입니다. |
+
+[기술 문의 본문](#실행환경-기술-문의-본문)에 Spring 자체 빌드 출처·README 제안([#503](source-review.md)), Boot 유지·전환 정책([#505](boot-review.md)), 고지·허가 질문을 합치지 않습니다. 아래 **기존 센터 문의문**은 #503과 겹치는 Spring MVC 사례로, 위 실행환경 두 건과 다른 문서입니다. 이후의 1–3순위는 반입·재빌드, 조치 이력·지원 안내, 배포 감시 확대 전에 각각 확인할 내부 목록이지 발송 순서가 아닙니다.
+
+[공개 범위 검사](package.md)와 `tools.letter_review`는 위 본문과 권리 문의를 공개 대상으로 검증하지 않습니다. 기존 문의문의 결정이나 해시도 두 본문에 적용되지 않습니다. 최신 공지·문의 이력에서 해결됐거나 답변을 기다리는 항목은 제외합니다. 남은 질문이 없거나 경로를 확인할 수 없으면 중단합니다. 기술·권리 각각 **본문 한 건과 수신처 한 곳**의 공개 범위·최종 해시를 별도로 검토하고 [승인](approval.md)받기 전에는 전달하지 않습니다. 내부 표와 파일은 첨부하지 않습니다.
 
 ## 센터 문의문 사전 점검 · 2026-12-29 KST
 
@@ -110,9 +136,7 @@ Python `http.client`의 비로그인 HTTPS GET에서 네 파일은 모두 리디
 
 ### 별도 고지 확인
 
-| 대상과 관측 근거 | 남은 질문 | 답변과 대조할 자료 |
-| --- | --- | --- |
-| [Spring Data MongoDB 3.4.18-egov.1](https://maven.egovframe.go.kr/maven/org/springframework/data/spring-data-mongodb/3.4.18-egov.1/spring-data-mongodb-3.4.18-egov.1.pom) · [SFTP 5.5.20-egov.1](https://maven.egovframe.go.kr/maven/org/springframework/integration/spring-integration-sftp/5.5.20-egov.1/spring-integration-sftp-5.5.20-egov.1.jar)과 [egov.2](https://maven.egovframe.go.kr/maven/org/springframework/integration/spring-integration-sftp/5.5.20-egov.2/spring-integration-sftp-5.5.20-egov.2.jar) | [고지 본문 조사](../upstream/notices.md)에서 MongoDB 양쪽 JAR에 고지 파일을 찾지 못했습니다. 센터 수정분의 조건과 고지 위치는 어디인가요? SFTP의 `JSCH_LICENSE.txt`는 실제 포함한 어느 파일에 적용되나요? | 버전별 포함 파일·권리자와 라이선스 원문, 수정 표시, 소스 보존·제공 조건, 바이너리 동봉 문구와 NOTICE 위치를 [귀속 점검표](../upstream/attribution.md)에 대조합니다. 부모 선언이나 파일명으로 빈칸을 채우지 않습니다. |
+[MongoDB의 양쪽 고지 미발견](../upstream/notices.md)과 [SFTP의 JSch 사본](../upstream/notice-audit.md)은 [권리 문의 내부 선별표](rights-request.md)의 04·05·06에서만 다룹니다. [귀속 점검표](../upstream/attribution.md)의 빈칸을 빌드 설명이나 파일명으로 채우지 않습니다.
 
 ### 검증 모듈 0.9 — 어떤 입력을 어떤 순서로 합쳤나?
 

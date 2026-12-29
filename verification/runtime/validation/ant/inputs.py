@@ -1,7 +1,8 @@
-"""validation 0.9의 보관 입력과 Ant·javac 실행 기록을 재컴파일 없이 대조한다."""
+"""validation 0.9의 보관 기록을 대조한다. --home 두 경로를 지정하면 새 실험도 실행한다."""
 
 import argparse
 import json
+import subprocess
 from collections import Counter
 from io import BytesIO
 from pathlib import Path
@@ -49,16 +50,13 @@ def tools(directory, archived):
 def batches(historical, levels):
     # 두 조립기가 같은 개수의 서로 다른 파일을 선택하는 경우도 구별한다.
     _, roots = release.release_files(vi.checked(historical / 'tag.zip', recipe.TAG))
-    counts = [0, 0, 0]
-    for name, root in roots.items():
-        if not name.endswith('.java'):
-            continue
-        stage = 2 if name == release.HANDLER else release.ROOTS[:2].index(root)
-        tiger = name.startswith(build.CONF + 'loader/annotation/') or name == build.PARSER
-        if stage != (2 if name == build.HANDLER else int(tiger)):
-            raise ValueError(f'Ant·javac 단계별 소스 경로 불일치: {name}')
-        counts[stage] += 1
-    return [{'source_target': level, 'java': count} for level, count in zip(levels, counts, strict=True)]
+    groups = ant.java_groups(roots)
+    for stage, group in enumerate(groups):
+        for name in group:
+            tiger = name.startswith(build.CONF + 'loader/annotation/') or name == build.PARSER
+            if stage != (2 if name == build.HANDLER else int(tiger)):
+                raise ValueError(f'Ant·javac 단계별 소스 경로 불일치: {name}')
+    return [{'source_target': level, 'java': len(group)} for level, group in zip(levels, groups, strict=True)]
 
 
 def modes(variants, receipt, center, classes, different):
@@ -156,11 +154,19 @@ def main():
     parser.add_argument('--deps', type=Path, default=ROOT / 'build/phase9/03/deps')
     parser.add_argument('--ant-dir', type=Path, default=ant.WORK)
     parser.add_argument('--variants', type=Path, default=options.WORK / 'options.json')
+    parser.add_argument('--home', nargs=2, type=Path, metavar=('BASE', 'OTHER'),
+                        help='같은 업데이트·다른 공급자의 JDK 8 절대 경로 두 개. 로컬 Docker 이미지도 필요')
     args = parser.parse_args()
+    homes = args.home
+    del args.home
     try:
         result = audit(**vars(args))
-    except (OSError, KeyError, ValueError, BadZipFile, ParseError) as exc:
-        parser.exit(1, f'validation 0.9 보관 입력 대조 실패: {exc}\n')
+        if homes:
+            from .pairs import experiment
+            result['paired'] = experiment(result, homes, args.repository, args.historical, args.deps, args.ant_dir)
+            result['recompiled'] = True
+    except (OSError, KeyError, ValueError, BadZipFile, ParseError, subprocess.SubprocessError) as exc:
+        parser.exit(1, f'validation 0.9 입력 대조 실패: {exc}\n')
     print(json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2))
 
 

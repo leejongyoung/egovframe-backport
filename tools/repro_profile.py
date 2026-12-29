@@ -10,7 +10,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile
 
-from . import cache, phase2, repeat_build
+from . import cache, jar_compare, phase2, repeat_build
 
 
 # macOS arm64 원본 전체 빌드용. 시험·파생 빌드나 Linux 재포장 기록과 섞지 않는다.
@@ -21,6 +21,8 @@ MAVEN = '3.9.16'
 JAR_PLUGIN = '3.5.0'
 FIXED = datetime.fromisoformat(repeat_build.TIMESTAMP)
 CENTRAL_TIME = FIXED.timetuple()[:6]
+FILE_MODE, DIR_MODE = 0o644, 0o755
+ORDER_PREFIX = ('META-INF/', 'META-INF/MANIFEST.MF')
 # APPNOTE §4.3.7: 로컬 헤더의 DOS 시각(하위 16비트)과 날짜.
 LOCAL_TIME = ((FIXED.year - 1980) << 25 | FIXED.month << 21 | FIXED.day << 16 |
               FIXED.hour << 11 | FIXED.minute << 5 | FIXED.second // 2)
@@ -75,6 +77,32 @@ def toolchain(line, log, build, rows):
             'jar_plugin': JAR_PLUGIN, 'locale': 'ko_KR', 'encoding': 'UTF-8', 'os': 'macOS arm64', 'exit': build['exit']}
 
 
+def permissions(entry):
+    # APPNOTE §4.3.12: 외부 속성 해석은 생성 호스트에 종속된다.
+    return (entry.external_attr >> 16) & 0o7777 if entry.create_system == 3 else None
+
+
+def zip_delta(left, right):
+    """공통 경로의 상대 순서와 속성만 대조한다. 경로 증감은 별도 집계한다."""
+    if left is None or right is None:
+        return None
+    changes = jar_compare.zip_changes(left, right)
+    counts = changes['changed_counts']
+    common = changes['common_entries']
+    unknown = changed = 0
+    for name, entry in left.entries.items():
+        if name in right.entries:
+            a, b = permissions(entry), permissions(right.entries[name])
+            if a is None or b is None:
+                unknown += 1
+            elif a != b:
+                changed += 1
+    return {'common': common, 'left_only': len(left.entries) - common, 'right_only': len(right.entries) - common,
+            'central_time_changed': counts['date_time'], 'local_time_changed': counts['local_date_time'],
+            'permission_changed': changed, 'permission_unknown': unknown,
+            'central_order_changed': changes['central_order_changed'], 'local_order_changed': changes['local_order_changed']}
+
+
 def observation(line, gav, jar, pin):
     if jar is None:
         return None
@@ -84,8 +112,24 @@ def observation(line, gav, jar, pin):
                    jar.main.get('java-version') == (None if gav == VALIDATION else release))
     central = sum(entry.date_time != CENTRAL_TIME for entry in jar.entries.values())
     local = sum(entry.local_date_time != LOCAL_TIME for entry in jar.local.values())
+    unknown = mismatch = 0
+    order_ok = True
+    previous = -1
+    for entry in jar.entries.values():
+        mode = permissions(entry)
+        if mode is None:
+            unknown += 1
+        elif mode != (DIR_MODE if entry.is_dir() else FILE_MODE):
+            mismatch += 1
+        if entry.header_offset <= previous:
+            order_ok = False
+        previous = entry.header_offset
+    names = iter(jar.entries)
+    order_ok = order_ok and all(next(names, None) == expected for expected in ORDER_PREFIX)
     return {'sha256': jar.summary['sha256'], 'entries': len(jar.entries), 'manifest_match': manifest_ok,
             'central_time_mismatch': central, 'local_time_mismatch': local,
+            'permission_mismatch': mismatch, 'permission_unknown': unknown, 'order_match': order_ok,
+            'zip_defaults_match': order_ok and not (central or local or mismatch or unknown),
             'center_match': (jar.summary['sha256'], jar.summary['bytes']) == (pin.sha256, pin.size)}
 
 
@@ -99,17 +143,23 @@ def summarize(builds, modules):
         summary[key] = {'generated': len(present), 'manifest_match': sum(r['manifest_match'] for r in present),
                         'center_match': sum(r['center_match'] for r in present),
                         **{k: sum(r[k] for r in present) for k in
-                           ('entries', 'central_time_mismatch', 'local_time_mismatch')}}
+                           ('entries', 'central_time_mismatch', 'local_time_mismatch', 'permission_mismatch',
+                            'permission_unknown', 'order_match', 'zip_defaults_match')}}
     summary['local_pass'] = (bool(pairs) and same == len(pairs) and all(b['exit'] == 0 for b in builds) and
                              all(summary[k]['manifest_match'] == len(pairs) and
                                  not summary[k]['central_time_mismatch'] and not summary[k]['local_time_mismatch']
                                  for k in ('a', 'b')))
+    summary['standard_pass'] = summary['local_pass'] and all(
+        summary[k]['zip_defaults_match'] == len(pairs) for k in ('a', 'b'))
     return summary
 
 
 def profile(line, work, repository, pins):
     receipt = json.loads((work / 'result.json').read_text(encoding='utf-8'))
     config = settings(line, work, receipt)
+    config['zip_defaults'] = {'timestamp': repeat_build.TIMESTAMP, 'unix_file': f'{FILE_MODE:04o}',
+                              'unix_directory': f'{DIR_MODE:04o}', 'prefix': ORDER_PREFIX,
+                              'order': 'central-equals-local-and-repeat'}
     rows, builds = [], []
     for arm, build in zip(('a', 'b'), receipt['builds'], strict=True):
         source = work / arm / 'source'
@@ -129,7 +179,9 @@ def profile(line, work, repository, pins):
             raise ValueError(f'{line}: 모듈 좌표 또는 POM 기록 불일치')
         cache.check(repository, pin, None)
         center = repository / pin.relative
+        official = jar_compare.inventory(center)
         pair = {'center_sha256': pin.sha256}
+        jars = {}
         for arm, key, row in (('a', 'left', left), ('b', 'right', right)):
             source = work / arm / 'source'
             if row.target and center.samefile(source / row.path / row.target['path']):
@@ -138,6 +190,11 @@ def profile(line, work, repository, pins):
             if (jar.summary if jar else None) != saved[key]:
                 raise ValueError(f'{gav}: {arm} JAR과 반복 기록 불일치')
             pair[arm] = observation(line, gav, jar, pin)
+            jars[arm] = jar
+        pair['zip_delta'] = {'a_b': zip_delta(jars['a'], jars['b']), 'center_a': zip_delta(official, jars['a'])}
+        pair['zip_delta']['center_b'] = (pair['zip_delta']['center_a']
+                                         if jars['a'] and jars['b'] and pair['a']['sha256'] == pair['b']['sha256']
+                                         else zip_delta(official, jars['b']))
         modules[gav] = pair
     return {'settings': config, 'builds': builds, 'modules': modules, 'summary': summarize(builds, modules)}
 

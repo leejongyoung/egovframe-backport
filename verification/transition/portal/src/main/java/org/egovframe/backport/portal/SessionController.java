@@ -1,0 +1,61 @@
+package org.egovframe.backport.portal;
+
+import java.util.Map;
+import java.util.UUID;
+
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.SpringBootVersion;
+import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class SessionController {
+    private static final Map<String, String> ACCOUNTS = Map.of(
+            "editor", "ROLE_EDITOR", "approver", "ROLE_APPROVER");
+
+    // 격리된 데모 DB에만 등록한다. 비밀번호를 지정하지 않으면 기동마다 새로 생성한다.
+    @Bean
+    ApplicationRunner demoAccounts(JdbcTemplate jdbc, PasswordEncoder encoder, Environment environment) {
+        return args -> {
+            String configured = environment.getProperty("portal.demoPassword");
+            String password = StringUtils.hasText(configured) ? configured : UUID.randomUUID().toString();
+            ACCOUNTS.forEach((username, authority) -> {
+                jdbc.update("insert into users (user_id, password, enabled) values (?, ?, true)",
+                        username, encoder.encode(password));
+                jdbc.update("insert into authorities (user_id, authority) values (?, ?)", username, authority);
+            });
+        };
+    }
+
+    @GetMapping("/public/csrf")
+    Map<String, String> csrf(CsrfToken token) {
+        return Map.of("token", token.getToken());
+    }
+
+    @GetMapping("/api/me")
+    Map<String, String> me(Authentication authentication) {
+        String authority = authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority)
+                .filter(ACCOUNTS::containsValue).findFirst()
+                .orElseThrow(() -> new AccessDeniedException("포털 역할이 없습니다."));
+        return Map.of("username", authentication.getName(), "role", authority.substring("ROLE_".length()),
+                "boot", SpringBootVersion.getVersion());
+    }
+
+    // 스타터가 접근 거부 시 원래 HTTP 메서드로 전달하므로 GET과 POST 모두 여기서 응답을 끝낸다.
+    @RequestMapping({"/accessDenied", "/csrfAccessDenied"})
+    ResponseEntity<Void> denied() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    }
+}

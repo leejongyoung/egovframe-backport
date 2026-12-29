@@ -108,7 +108,26 @@ mise exec python@3.12.16 -- python -m tools.receipt_archive verify \
   --input "$FILE" --run "$RUN" --attempt "$ATTEMPT" --digest "$DIGEST"
 ```
 
-`verify`는 ZIP 없이 외부 해시·정규 JSON·원장·소스 고정값과 프로젝트 수 및 상태의 일관성을 확인한다. 원장에 없는 프로젝트 상태별 수는 별도 해시로 보전하며, XML이나 개별 프로젝트를 재집계할 수는 없다. 두 명령 모두 종료 0은 **자료 대조 완료**, 1은 자료 처리 실패, 2는 인자 오류다. 해시는 서명이나 실행 주체 인증이 아니다. 시험 성공·채택·배포 승인을 뜻하지 않으며 두 계열 모두 **HOLD**다.
+`verify`는 ZIP 없이 외부 해시·정규 JSON·원장·소스 고정값과 프로젝트 수 및 상태의 일관성을 확인한다. 원장에 없는 프로젝트 상태별 수는 별도 해시로 보전하며, XML이나 개별 프로젝트를 재집계할 수는 없다. `archive`·`restore`·`verify` 모두 종료 0은 **자료 대조 완료**, 1은 자료 처리 실패, 2는 인자 오류다. 해시는 서명이나 실행 주체 인증이 아니다. 시험 성공·채택·배포 승인을 뜻하지 않으며 두 계열 모두 **HOLD**다.
+
+### 실행 시도별 복구
+
+`SOURCE`에 장기 보관한 **영수증 파일**을 지정한다. 영수증을 잃었지만 원본 ZIP이 모두 남아 있다면 대신 **해당 시도의 ZIP 폴더**를 지정한다. 두 경우 모두 위와 같은 리비전과 별도로 보관한 **영수증** 해시가 필요하다. ZIP 폴더에서는 원장에 지정된 각 ZIP을 직접 읽어 영수증을 다시 만든다. 옆에 있는 추출본이나 영수증으로 누락분을 채우지 않는다.
+
+```sh
+set -eu
+: "${SOURCE:?}" "${RUN:?}" "${ATTEMPT:?}" "${DIGEST:?}"
+mkdir -p build/phase13/05
+BASE=$(mktemp -d build/phase13/05/recovery.XXXXXXXX)
+DEST="$BASE/$RUN-$ATTEMPT"
+mise exec python@3.12.16 -- python -B -m tools.receipt_archive restore \
+  --input "$SOURCE" --output "$DEST" --run "$RUN" --attempt "$ATTEMPT" --digest "$DIGEST"
+mise exec python@3.12.16 -- python -B -m tools.receipt_archive verify \
+  --input "$DEST" --run "$RUN" --attempt "$ATTEMPT" --digest "$DIGEST"
+cat "$DEST/summary.md"
+```
+
+`restore`는 입력과 해시를 대조한 뒤 **새 폴더**에 `receipt.json`과 OS·계열별 `summary.md`만 쓰고 다시 읽어 확인한다. ZIP을 풀거나 사례별 정보를 복구하지 않는다. 기존 폴더에 합치거나 ZIP 폴더 안에 쓰지 않는다. 사본을 옮긴 뒤에는 `DEST`를 옮긴 위치로 바꿔 마지막 `verify`부터 실행한다. 원래 입력은 필요 없다. 파일 추가·누락, 링크, 영수증이나 재생성한 요약과의 바이트 차이는 거부한다.
 
 ### 이전 호스팅 결과의 오프라인 대조 · 2026-12-29 KST
 
@@ -119,3 +138,5 @@ mise exec python@3.12.16 -- python -m tools.receipt_archive verify \
 | [원본 52468091367](https://github.com/leejongyoung/egovframe-backport/actions/runs/52468091367/attempts/1) | 6 | `08b97c607cedd736435e9bfe8ad26f6d34ff7a114b5272ec65582486b4c4dde0` |
 | [1차 대조군 52474598740](https://github.com/leejongyoung/egovframe-backport/actions/runs/52474598740/attempts/1) | 6 | `10eaf2fe067ffee610dc5eb33b02addbdea0a750f4fc3b0d5a6c4af7069d9327` |
 | [추가 진단 52477356831](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1) | 3 | `2180ddcdba21bc9e2252ccb15e73affde590543a7079b82115944b1fd1c3d288` |
+
+세 시도를 원본 ZIP 15개와 보관 영수증 3개에서 각각 따로 복구했다. 복구본 6개의 오프라인 `verify`는 모두 종료 0이었다. 시도별 두 요약과 영수증은 각각 바이트 단위로 일치했고 입력 파일의 SHA-256은 바뀌지 않았다. [당시 Maven 성공](runtime/native/comparison.md)은 원본 **0/6**, 1차 대조군 **1/6**, 추가 진단 **0/3** 그대로다.

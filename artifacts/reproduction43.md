@@ -1,8 +1,40 @@
-# 4.3.2 원본 JAR의 클래스와 포장 차이 분리
+# 4.3.2 원본 전체 반복 빌드와 JAR 차이
 
-2026-12-29 KST · **Foundation 7개를 새로 컴파일한 두 빌드끼리는 JAR 전체 SHA-256이 7/7 같고, 센터와는 0/7이다.** 센터와 다른 클래스는 [JDK 8 원본](../verification/runtime/line43.md)의 106개에서 0개로, ZIP 외부 속성 차이는 [기존 JDK 17 대조군](jar-comparison.md)의 186개에서 0개로 줄었다. [원본 판정](../contribution/candidate-board.md)의 0/27과 **HOLD**를 유지한다.
+**2026-12-29 KST · 새 원본 빌드 두 번 모두 MVC 컴파일에서 실패했다.** 생성한 기본 JAR끼리는 27개 모두 같지만 전체 대상은 28개다. 센터와의 전체 SHA-256 일치는 0/27이다. [후보 판정](../contribution/candidate-board.md)은 **HOLD**다.
+
+## 13차 · 태그 그대로 전체 모듈 두 번 빌드
+
+[원본 태그](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9)의 루트에서 `clean package`를 두 번 새로 실행했다. 아래 두 쌍은 따로 검증했다. 프로젝트 수에는 POM 전용 3개가 포함되며 센터 비교는 생성한 기본 JAR만 센다.
+
+| 입력 쌍 | Maven 종료 a / b | 각 실행 성공 프로젝트 | a ↔ b 전체 해시 일치 / 대상 | 각 실행 센터 일치 | MVC |
+| --- | --- | ---: | ---: | ---: | --- |
+| 13차 신규 `build/phase13/33/run-6smHz2cP/pair` | 1 / 1 | 30/31 | 27/28 | 0/27 | 양쪽 미생성 |
+| [기존 기록](reproducibility.md) `build/phase9/11/full43` 재대조 | 1 / 1 | 30/31 | 27/28 | 0/27 | 양쪽 미생성 |
+
+- 각 트리에서 Maven 출력 디렉터리를 제외한 파일 **1,416개**의 목록·Git blob·실행 비트가 고정 커밋과 같았다. 모듈별 Java 원본 수와 컴파일 로그도 대조했다. JAR 대상 28개 중 25개에서 `javac` 입력은 총 419개다. **MVC 26개는 시도한 수**이지 성공한 수가 아니다. `psl.data.jpa`, `psl.data.mongodb`, `spring-modules-validation`은 컴파일할 Java가 없고 기본 JAR은 생성됐다. 생성된 27개에 담긴 클래스는 총 460개다.
+- validation 0.9는 클래스 0개로 패키징됐다. 뒤이어 MVC만 [RteFieldChecks.java 21·43행의 `FieldChecks` 누락](../verification/runtime/line43.md)으로 실패했다. `-fae`로 나머지 프로젝트를 계속 빌드했다. `missing-both`는 **미생성**이지 같은 JAR이 아니다. validation을 제외하거나 [클래스를 보충한 파생본](../verification/runtime/repeat.md)은 사용하지 않았다.
+- 매 실행 매니페스트 27/27, 중앙·로컬 DOS 시각 각각 963/963항목이 [고정 조건](reproducibility.md)을 충족했다. 같은 호스트에서 시험을 생략한 결과이며 전체 성공이나 센터 재현을 뜻하지 않는다.
+
+### 전체 반복 및 재대조
+
+저장소 루트에서 macOS arm64, Azul JDK 8u514, Maven 3.9.16, `ko_KR`·UTF-8을 사용했다. [원본 실행기](../tools/repeat_build.py)는 `build/phase5/runtime/objects.git`에서 두 트리를 따로 풀고 `build/phase7/maven43`을 독립된 캐시 두 개로 복사해 초기 지문을 대조한다. 대상 좌표를 미리 넣지 않는다. Maven 오프라인, UTC, `umask 022`, `outputTimestamp=2026-01-01T00:00:00Z`다.
+
+```sh
+mkdir -p build/phase13/33
+out=$(mktemp -d build/phase13/33/run-XXXXXXXX)
+JAVA_HOME=$(mise exec python@3.12.16 -- python -B -m tools.jdks --home 8)
+export JAVA_HOME
+mise exec python@3.12.16 -- python -B -m tools.repeat_build \
+  --line line43 --repository build/phase7/maven43 --work "$out/pair" || test "$?" -eq 1
+# 반복 미충족(1)이어도 두 실행의 근거를 대조한다.
+mise exec python@3.12.16 -- python -B -m verification.runtime.repro43.whole --work "$out/pair"
+```
+
+기존 쌍만 읽을 때는 마지막 명령의 `--work`에 `build/phase9/11/full43`을 지정한다. [대조기](../verification/runtime/repro43/whole.py)는 두 로그의 프로젝트 계획·실행·요약과 실제 JAR 경로, [기록·내장 POM·센터 캐시](../tools/repro_profile.py)를 검사한다. 보관본의 초기 캐시 지문은 기록값이다. 두 쌍의 `result.json` SHA-256은 같아도 실행별 로그 해시는 다르며 `build/phase13/33/whole-*/report.json`에 따로 남긴다. `summary.local_pass` 기준으로 종료 0은 원본 전체 반복 충족, **1은 미충족**(실측), 2는 입력·대조 오류다. 다른 종류의 빌드 오류를 MVC 누락으로 판정하지 않는다.
 
 ## 12차 · 구버전 XSD를 보존한 부분 빌드
+
+2026-12-29 KST · **Foundation 7개를 새로 컴파일한 두 빌드끼리는 JAR 전체 SHA-256이 7/7 같고, 센터와는 0/7이다.** 센터와 다른 클래스는 [JDK 8 원본](../verification/runtime/line43.md)의 106개에서 0개로, ZIP 외부 속성 차이는 [기존 JDK 17 대조군](jar-comparison.md)의 186개에서 0개로 줄었다. [원본 판정](../contribution/candidate-board.md)의 0/27과 **HOLD**를 유지한다.
 
 [태그의 Foundation](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Foundation)에서 추가 XSD가 있는 세 모듈과 내부 의존성 네 개만 골랐다. 태그의 소스·POM·리소스를 수정하지 않았다. 아래 열은 모두 **센터 대비 차이**다. 시각·속성은 공통 ZIP 항목 250개, 순서는 공통 경로의 중앙·로컬 순서가 다른 JAR 수다.
 

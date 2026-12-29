@@ -11,7 +11,7 @@ from tests.test_native_compare import fixture
 from tools import native_compare as native, provenance, receipt_archive as archive
 
 
-class ReceiptArchiveTests(unittest.TestCase):
+class ReceiptFixture(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -49,6 +49,8 @@ class ReceiptArchiveTests(unittest.TestCase):
     def save(self):
         return archive.archive(self.capture, self.output, self.run, self.attempt)
 
+
+class ReceiptArchiveTests(ReceiptFixture):
     def test_expired_capture_retains_failure_and_skip_without_individual_cases(self):
         (self.capture / 'summary.md').write_text('privateLog')
         pin = self.save()

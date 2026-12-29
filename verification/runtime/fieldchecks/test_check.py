@@ -1,6 +1,42 @@
 import unittest
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
+from tools.validation_inputs import fingerprint
+from verification.runtime.fieldchecks.assemble import MEMBERS, package
 from verification.runtime.fieldchecks.check import FIELD, compare, contract, require_missing_parent, require_run
+
+
+class AssemblyTest(unittest.TestCase):
+    @staticmethod
+    def archive(names):
+        stream = BytesIO()
+        with ZipFile(stream, 'w') as jar:
+            jar.writestr('META-INF/MANIFEST.MF', 'Class-Path: unexpected.jar')
+            jar.writestr('Extra.class', b'extra')
+            for name in names:
+                jar.writestr(name, name.encode())
+        return stream.getvalue()
+
+    def test_subset_is_stable_and_does_not_import_manifest_or_unrelated_classes(self):
+        expected = {name: fingerprint(name.encode()) for name in MEMBERS}
+        with TemporaryDirectory() as temp:
+            first, second = Path(temp) / 'a.jar', Path(temp) / 'b.jar'
+            package(self.archive(MEMBERS), first, expected)
+            package(self.archive(reversed(MEMBERS)), second, expected)
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            with ZipFile(first) as jar:
+                self.assertEqual(jar.namelist(), sorted(expected))
+                self.assertTrue(all(entry.date_time == (1980, 1, 1, 0, 0, 0) for entry in jar.infolist()))
+
+    def test_swapped_classes_do_not_pass_by_name_or_count(self):
+        expected = {name: fingerprint(name.encode()) for name in MEMBERS}
+        a, b = MEMBERS[:2]
+        expected[a], expected[b] = expected[b], expected[a]
+        with TemporaryDirectory() as temp, self.assertRaisesRegex(ValueError, '지문 불일치'):
+            package(self.archive(MEMBERS), Path(temp) / 'subset.jar', expected)
 
 
 class FieldChecksTest(unittest.TestCase):

@@ -5,10 +5,8 @@ on:
   schedule:
     - cron: '17 0 * * 1' # 월요일 09:17 KST
   pull_request:
-    paths: ['verification/**', 'tools/sbom*.py', 'tools/spdx.py', 'tests/test_spdx.py', 'tools/matrix.py', 'tools/verification_summary.py', 'tools/classpath_parity.py', 'tools/compatibility_archive.py', 'tests/test_compatibility_archive.py', 'tools/jdks.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', 'compatibility/*.csv', 'upstream/sources.csv', '.github/workflows/verification.yml']
   push:
     branches: [main]
-    paths: ['verification/**', 'tools/sbom*.py', 'tools/spdx.py', 'tests/test_spdx.py', 'tools/matrix.py', 'tools/verification_summary.py', 'tools/classpath_parity.py', 'tools/compatibility_archive.py', 'tests/test_compatibility_archive.py', 'tools/jdks.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', 'compatibility/*.csv', 'upstream/sources.csv', '.github/workflows/verification.yml']
 
 permissions:
   contents: read
@@ -21,7 +19,40 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == 1 }}
 
 jobs:
+  select-java:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      scope: ${{ steps.changes.outputs.scope }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Classify the merge using the base revision's policy
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          scope=full
+          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             git cat-file blob "$BASE_SHA:tools/ci_selection.py" > "$RUNNER_TEMP/ci_selection.py"; then
+            scope=$(python3 -I "$RUNNER_TEMP/ci_selection.py")
+          fi
+          if [[ "$scope" == docs ]]; then
+            echo 'scope=docs' >> "$GITHUB_OUTPUT"
+            echo '문서만 변경: Java 행렬과 집계를 생략합니다. Java 검증 성공이 아닙니다.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'scope=full' >> "$GITHUB_OUTPUT"
+            echo '일반 변경 또는 변경 범위 미확인: Java 행렬 전체와 집계를 실행합니다.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   spring:
+    needs: select-java
+    if: ${{ !cancelled() && (needs.select-java.result != 'success' || needs.select-java.outputs.scope != 'docs') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -157,7 +188,7 @@ jobs:
 
   matrix-report:
     needs: spring
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.spring.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -81,7 +81,7 @@ def fetch_jobs(run):
     return {'total_count': len(rows), 'jobs': rows}
 
 
-def job_evidence(run, payload, required):
+def job_evidence(workflow, run, payload, required):
     jobs = {}
     ids = set()
     problems = []
@@ -91,7 +91,8 @@ def job_evidence(run, payload, required):
                 or job['head_sha'] != run['head_sha'] or job['head_branch'] != run['head_branch']):
             raise ValueError('작업 출처 불일치')
         name = job['name']
-        if name not in required or name in jobs or job['id'] in ids:
+        if (name in jobs or job['id'] in ids
+                or (name not in required and not actions.valid_selector(workflow, run['event'], job))):
             problems.append('예상 외 또는 중복 작업')
             continue
         jobs[name] = job
@@ -135,7 +136,7 @@ def report(commit, branch, expected, *, fixture=None, save_input=None):
         try:
             if online:
                 fixture['jobs'][str(number)] = fetch_jobs(run)
-            count, evidence, ok = job_evidence(run, fixture['jobs'][str(number)], required)
+            count, evidence, ok = job_evidence(workflow, run, fixture['jobs'][str(number)], required)
         except actions.READ_ERRORS:
             count, evidence, ok = f'—/{len(required)}', '작업 목록 미확인: 출처·시도·응답 확인', False
         passed += ok and not issue

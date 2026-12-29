@@ -214,6 +214,15 @@ def require_run(status, stdout, stderr, missing):
         raise ValueError(f'MVC 호출 실패:\n{stdout}{stderr}')
 
 
+def run_caller(bin_dir, work, caller, paths, missing=None):
+    result = subprocess.run(
+        [bin_dir / 'java', '-Xverify:all', '-Djava.ext.dirs=' + str(work / 'empty'),
+         '-Djava.endorsed.dirs=' + str(work / 'empty'), '-classpath',
+         os.pathsep.join(map(str, [caller, *paths])), 'MvcCaller'],
+        cwd=work, env={'JAVA_HOME': str(bin_dir.parent)}, capture_output=True, text=True)
+    require_run(result.returncode, result.stdout, result.stderr, missing)
+
+
 def link_mvc(bin_dir, work, rebuilt, jars, mvc, outputs):
     # 센터 JAR·단독 컴파일 경로를 배제하고 조립본의 실제 클래스만 별도로 연결한다.
     subset = work / 'assembled-classes'
@@ -241,24 +250,17 @@ def link_mvc(bin_dir, work, rebuilt, jars, mvc, outputs):
     caller = work / 'caller'
     compile_java(bin_dir, work, caller, [source], [output, subset, *caller_deps.values()])
 
-    def run(paths, missing=None):
-        result = subprocess.run(
-            [bin_dir / 'java', '-Xverify:all', '-Djava.ext.dirs=' + str(work / 'empty'),
-             '-Djava.endorsed.dirs=' + str(work / 'empty'), '-classpath',
-             os.pathsep.join(map(str, [caller, *paths])), 'MvcCaller'],
-            cwd=work, env={'JAVA_HOME': str(bin_dir.parent)}, capture_output=True, text=True)
-        require_run(result.returncode, result.stdout, result.stderr, missing)
-
     caller_deps['antlr'] = jars[ANTLR]
-    run([work / 'mvc-rebuilt', rebuilt, *caller_deps.values()])
-    run([output, subset, *caller_deps.values()])
+    run_caller(bin_dir, work, caller, [work / 'mvc-rebuilt', rebuilt, *caller_deps.values()])
+    run_caller(bin_dir, work, caller, [output, subset, *caller_deps.values()])
     controls = {'antlr': 'antlr/TokenStream',
                 'spring-jcl': 'org/apache/commons/logging/LogFactory',
                 'slf4j-api': 'org/slf4j/LoggerFactory'}
     for key, missing in controls.items():
-        run([output, subset, *(path for name, path in caller_deps.items() if name != key)], missing)
+        run_caller(bin_dir, work, caller,
+                   [output, subset, *(path for name, path in caller_deps.items() if name != key)], missing)
     (subset / (FIELD + '.class')).unlink()
-    run([output, subset, *caller_deps.values()], FIELD)
+    run_caller(bin_dir, work, caller, [output, subset, *caller_deps.values()], FIELD)
     return {'assembly_members': members, 'source': inputs.fingerprint(source.read_bytes()),
             'caller': inputs.fingerprint((caller / 'MvcCaller.class').read_bytes()),
             'compile_dependencies': {':'.join(pin.gav): pin.sha256 for pin in jars if pin != ANTLR},

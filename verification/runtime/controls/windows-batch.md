@@ -29,12 +29,29 @@
 
 **설정 통과만으로는 파일 대상이 맞는지 알 수 없다.** 별도로 실제 `FileSystemResource(String).getFile()`의 경로를 비교했다. Linux에서 `file:.`은 경로의 첫 요소로 남는다. 파일 생성·쓰기 시험은 아니다. 두 입력에서 `PureWindowsPath`가 식별한 드라이브 접두사를 제외하고 `:` 위치를 계산했다. 이는 [Windows 이름 규칙](https://learn.microsoft.com/windows/win32/fileio/naming-a-file#naming-conventions) 중 해당 조건만 보는 것으로, Windows JVM 재실행이나 전체 경로 검증이 아니다. **일반 경로 예시를 검토하되 Windows에서의 통과는 미확인**이다. 재시도 시험 결과와 합산하지 않는다.
 
+당시는 `build/phase11/hosted-NO5kPZz7/52477356831`의 진단 ZIP, `build/phase8/05`의 `source51`·Surefire 클래스 경로·`repo`, `build/phase9/12/line51-arm64.iid`를 사용했다. 이전 Batch 클래스는 쓰지 않고 네트워크 없이 JDK 17로 실행한 뒤 `build/phase12/15` 아래 임시 사본을 정리했다.
+
+## Phase 13 · 14 — 실제 쓰기와 Windows 재현 조건
+
+**HOLD · Windows 신규 실행 없음.** 앞의 Phase 12 표는 당시의 경로 비교 기록이다. 현재 [대조기](batch-path/run.py)의 `--history-only`로 Windows x64의 원본·대조군·추가 진단 ZIP 3개를 [원장](../native/runs.csv)과 대조했다. 실행·시도·커밋, ZIP SHA-256, 프로젝트별 합계, 수정안과 사례가 있는 작업의 예외·행을 확인했다. `previous_windows`의 Batch 통과 수는 각각 169·169·170/171이다. 원본 `issues: null`은 사례명 미보존이며 오류가 없다는 뜻이 아니다. 이 모드의 `local`은 `null`이다.
+
+저장소 루트에서 실행한다. `build/phase10/hosted-M3p5dBem/52468091367`과 `build/phase11/hosted-NO5kPZz7/{52474598740,52477356831}` 아래 각 `*-windows-line51-1.zip`이 필요하다. 실행 대조에는 앞서 적은 `build/phase8/05`의 자료도 **같은 상대 위치에 원본 바이트 그대로** 둔다. Linux 대조만 로컬 Docker Unix 소켓과 앞서 적은 기존 이미지가 필요하다.
+
 ```bash
-# 저장소 루트 · 로컬 Docker Unix 소켓, 기존 line51-arm64 이미지와 보존 자료 필요
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-path.run --history-only
 mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-path.run
 ```
 
-`build/phase11/hosted-NO5kPZz7/52477356831`의 진단 ZIP, `build/phase8/05`의 `source51`·Surefire 클래스 경로·`repo`, `build/phase9/12/line51-arm64.iid`를 사용한다. 이전 Batch 클래스는 쓰지 않는다. 네트워크 없이 JDK 17로 실행하며 `build/phase12/15` 아래 임시 사본은 실행 후 정리한다. 종료 0은 두 사본의 동일 메서드 전부 통과와 위 경로 차이 확인, 1은 시험·대조 실패, 2는 입력·컴파일·실행 환경 오류다.
+Windows x64 격리 환경에서는 로컬 드라이브의 짧은 경로, JDK 17 x64 `JAVA_HOME`, Python 3.12.16을 준비하고 PowerShell에서 아래 명령을 쓴다. 다른 OS에서 Windows로 위장하거나 Docker로 대체하지 않는다.
+
+```powershell
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-path.run --native-windows
+```
+
+- `local`은 두 사본의 JUnit 결과와 별도 쓰기 검사를 구분한다. Windows 원문은 **105행 단언 실패 1건**과 나머지 5건 통과를 기대하며 파일을 열지 않는다. 일반 경로 사본은 6/6이어야 한다. Linux는 두 사본 모두 6/6이어도 원문이 `file:./inputs/csvData.csv`라는 다른 대상에 쓰여야 한다.
+- `readback`은 새 격리 폴더에서 [실제 writer](batch-path/Guidance.java)에 직접 전달한 경로별로 `open → write → close` 뒤 독립적으로 정한 파일에서 `sample,17` 한 줄과 플랫폼 줄바꿈을 확인한 항목이다. `plain`은 `inputs/csvData.csv`, `backslash`는 Windows의 하위 폴더와 Linux의 역슬래시 포함 파일명, `space`는 한글·공백 경로다. 공백은 안내문 키 추출 정규식이 아닌 직접 설정을 시험한다.
+- `path_matrix`는 일반 경로 사본에서만 수행한다. 드라이브 절대·상대 경로, UNC, 상위 경로는 파싱만 한다. 원문·`file:///C:/inputs/x.csv`·드라이브 뒤 추가 콜론은 설정 단계에서 Windows의 `InvalidPathException`과 위치를 확인한다. UNC 접근이나 외부 파일 쓰기는 없다.
+- 임시 사본은 `build/phase13/14` 아래에 만들고 정리한다. Linux 쓰기는 각 컨테이너의 `/tmp`, Windows 쓰기는 사본별 임시 디렉터리에만 둔다. 종료 0은 **선택한 대조 조건 일치**(예상 실패 포함), 1은 시험·파일 대조 실패, 2는 플랫폼·입력·컴파일·실행 환경 오류다. Windows 전체 171건의 해결 근거가 아니다.
 
 ## 같은 작업의 근거만 읽기
 

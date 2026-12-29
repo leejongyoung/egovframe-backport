@@ -38,13 +38,17 @@ class ValidationDeltaTest(unittest.TestCase):
         self.assertEqual('debug_only', change['group'])
         self.assertEqual({'removed': 1, 'added': 1}, change['detail']['tables']['LineNumberTable']['f()I'])
         self.assertEqual({'group': 'metadata', 'changes': ['attribute:LineNumberTable', 'attribute:Vendor'],
-                          'detail': {'kind': 'metadata:Vendor'}}, delta.difference(original, unknown))
+                          'detail': {'kind': 'metadata:Vendor'},
+                          'review': {'cause': 'metadata:Vendor', 'methods': {'f()I': ['LineNumberTable']}}},
+                         delta.difference(original, unknown))
 
     def test_reordered_pool_and_changed_constant_at_same_index_are_not_conflated(self):
         original = fixture()
         reordered = fixture(constants=(8, 7), code=b'\x12\x0b\xac')
         self.assertEqual({'group': 'pool_layout', 'changes': ['code_bytes', 'pool'],
-                          'detail': {'kind': 'pool_layout'}}, delta.difference(original, reordered))
+                          'detail': {'kind': 'pool_layout'},
+                          'review': {'cause': 'pool_layout', 'methods': {'f()I': ['pool_reindex']}}},
+                         delta.difference(original, reordered))
         changed = delta.difference(original, fixture(constants=(9, 8)))
         self.assertEqual('instructions', changed['group'])
         self.assertEqual(['instructions', 'pool', 'pool_entries'], changed['changes'])
@@ -83,6 +87,45 @@ class ValidationDeltaTest(unittest.TestCase):
         for value, kind in ((b'abcd', 'string_join'), (b'cdab', 'operations')):
             rebuilt = fixture(constants=(value,), code=b'\x12\x0b\x57\x03\xac')
             self.assertEqual(kind, delta.difference(original, rebuilt)['detail']['methods']['f()I']['kind'])
+
+    def test_pool_cause_requires_matching_class_name_and_local_reference(self):
+        name, local, empty = (1, b'C'), (1, b'i'), (1, b'')
+        old = {'pool_entries': delta.Counter([local, empty]),
+               'attribute:LocalVariableTable': {'owner': [((b'', local, (1, b'I'), 1),)]}}
+        new = {'pool_entries': delta.Counter([(7, name), name])}
+        self.assertEqual('class_utf8_added+empty_utf8_removed+local_utf8_removed', delta.pool_cause(old, new))
+        del old['attribute:LocalVariableTable']
+        new['pool_entries'][name] += 1
+        self.assertEqual('empty_utf8_removed+other_added+other_removed', delta.pool_cause(old, new))
+
+    def test_inner_class_reordering_preserves_multiplicity(self):
+        def cause(rows):
+            def side(values):
+                return {'attribute:InnerClasses': {('class',): [values]}, 'instructions': {}}
+            return delta.review('metadata', {'attribute:InnerClasses'}, {'kind': 'metadata:InnerClasses'},
+                                side(('A', 'B', 'B')), side(rows))['cause']
+        self.assertEqual('metadata:InnerClasses_order', cause(('B', 'A', 'B')))
+        self.assertEqual('metadata:InnerClasses', cause(('B', 'A', 'A')))
+
+    def test_decrement_pattern_checks_slot_and_signed_increment(self):
+        old = fixture(code=b'\x1b\x59\x04\x64\x3c\xac')
+        for slot, increment, signal in ((1, 255, 'decrement_to_iinc'), (2, 255, 'operations'), (1, 1, 'operations')):
+            new = fixture(code=bytes([0x1b, 0x84, slot, increment, 0xac]), line=11)
+            review = delta.difference(old, new)['review']
+            self.assertEqual([signal, 'LineNumberTable'], review['methods']['f()I'])
+            if signal == 'decrement_to_iinc':
+                self.assertEqual({'pc': [1, 1], 'slot': 1}, review['decrement_sites']['f()I'])
+
+    def test_review_counts_overloads_and_overlapping_signals_once_per_class(self):
+        result = delta.review_summary({
+            'C.class': {'cause': 'pool_layout', 'methods': {
+                'f()I': ['pool_reindex', 'LineNumberTable'], 'f(I)I': ['pool_reindex']}},
+            'D.class': {'cause': 'pool_layout', 'methods': {'f()I': ['pool_reindex']}},
+            'E.class': {'cause': 'declarations:class', 'methods': {}},
+        })
+        self.assertEqual(3, result['distinct_methods'])
+        self.assertEqual({'methods': 3, 'classes': 2}, result['signals']['pool_reindex'])
+        self.assertEqual({'pool_layout': 2, 'declarations:class': 1}, result['causes'])
 
     def test_history_rejects_reassigned_classes_even_with_equal_totals(self):
         debug = {'group': 'debug_only', 'changes': ['attribute:LineNumberTable']}

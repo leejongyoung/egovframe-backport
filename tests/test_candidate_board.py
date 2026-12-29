@@ -10,7 +10,7 @@ from tools import candidate, candidate_board, catalog, reactor43, runtime43_test
 
 class CandidateBoardTests(unittest.TestCase):
     def setUp(self):
-        scratch = catalog.ROOT / 'build/phase12/50'
+        scratch = catalog.ROOT / 'build/phase13/54'
         scratch.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(tmp.cleanup)
@@ -34,6 +34,7 @@ class CandidateBoardTests(unittest.TestCase):
         self.assertIn('--original</code> 입력 없음', page)
         self.assertIn('--native-control</code> 입력 없음', page)
         self.assertIn('--starters</code> 입력 없음', page)
+        self.assertIn('--portal</code> 입력 없음', page)
         self.assertNotIn('기록 증감', page)
         self.assertNotIn('시험 통과</span>', page)
         self.assertNotIn('private log', page)
@@ -107,6 +108,39 @@ class CandidateBoardTests(unittest.TestCase):
         self.assertNotIn('private log', page)
         self.assertIn('후보 보류', page)
 
+    def test_portal_keeps_phase_counts_and_war_digests_separate_from_starters(self):
+        data = candidate.assess(self.source)
+        data.portal = dict(revision='abc', starters=str(self.source), runs=[
+            dict(phase='migrated', boot='4.1.4', passed=False, war_sha256='b' * 64,
+                 counts=dict(tests=7, failures=1, errors=2, skipped=1), log='private log'),
+            dict(phase='baseline', boot='3.5.16', passed=True, war_sha256='a' * 64,
+                 counts=dict(tests=5, failures=0, errors=0, skipped=0)),
+        ])
+        page = candidate_board.dashboard(data)
+        section = page.split('<section id="portal"', 1)[1].split('</section>', 1)[0]
+        baseline, migrated = section.split('<article>')[1:]
+        self.assertIn('기준 · Boot 3.5.16', baseline)
+        self.assertIn('시험 통과</span>', baseline)
+        self.assertIn('포털 시험 통과 / 기록</dt><dd>5/5', baseline)
+        self.assertIn('a' * 64, baseline)
+        self.assertIn('이행 후 · Boot 4.1.4', migrated)
+        self.assertIn('시험 미통과</span>', migrated)
+        self.assertIn('포털 시험 통과 / 기록</dt><dd>3/7', migrated)
+        self.assertIn('실패 / 오류</dt><dd>1 / 2', migrated)
+        self.assertIn('건너뜀</dt><dd>1', migrated)
+        self.assertIn('b' * 64, migrated)
+        self.assertIn('--starters</code> 입력 없음', page)
+        self.assertNotIn(str(self.source), page)
+        self.assertNotIn('private log', page)
+        self.assertIn('후보 보류', page)
+
+    def test_portal_without_cases_is_not_a_pass_even_if_no_failures(self):
+        run = dict(boot='4.1.4', passed=True, war_sha256='a' * 64,
+                   counts=dict(tests=0, failures=0, errors=0, skipped=0))
+        card = candidate_board.portal_panel('이행 후', run)
+        self.assertIn('기록 없음', card)
+        self.assertIn('시험 미통과</span>', card)
+
     def test_starter_metadata_cannot_inject_markup(self):
         text = '</code><script>run()</script>'
         runs = [dict(module=text, phase=phase, boot=text, exit=0, passed=True, jar_sha256=text,
@@ -161,7 +195,7 @@ class CandidateBoardTests(unittest.TestCase):
     def test_summary_without_trial_tree_and_log_cannot_replace_previous_report(self):
         self.output.write_bytes(b'previous')
         (self.source / 'results.json').write_text('{"complete":true}', encoding='utf-8')
-        for option in ('--original', '--derived', '--services', '--starters'):
+        for option in ('--original', '--derived', '--services', '--starters', '--portal'):
             with self.subTest(option=option), self.assertRaises(SystemExit) as error:
                 self.generate(option, str(self.source))
             self.assertEqual(error.exception.code, 2)

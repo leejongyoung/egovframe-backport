@@ -91,6 +91,25 @@ class ActionsSummaryTests(unittest.TestCase):
         self.assertIn('실패(skipped)', text)
         self.assertIn('모두 성공: 1/2', text)
 
+    def test_selector_is_not_a_java_result_and_must_match_the_event(self):
+        required = summary.required_jobs()['verification.yml']
+        for event in ('pull_request', 'push', 'workflow_dispatch', 'schedule'):
+            with self.subTest(event=event):
+                java = ('verification.yml', event)
+                self.runs = [run(2, *java)]
+                self.jobs['2'] = jobs(self.runs[0], 'select-java', *required)
+                selector = self.jobs['2']['jobs'][0]
+                selector['conclusion'] = 'success' if event == 'pull_request' else 'skipped'
+                self.assertIn('8/8', self.check(java, ok=True))
+                selector['conclusion'] = 'skipped' if event == 'pull_request' else 'success'
+                self.assertIn('예상 외', self.check(java))
+        java = ('verification.yml', 'pull_request')
+        self.runs = [run(2, *java)]
+        self.jobs['2'] = jobs(self.runs[0], 'select-java', 'spring', 'matrix-report')
+        for job in self.jobs['2']['jobs'][1:]:
+            job['conclusion'] = 'skipped'
+        self.assertIn('0/8', self.check(java))
+
     def test_platform_matrix_is_order_independent_but_requires_unique_jobs(self):
         platform = ('platform.yml', 'workflow_dispatch')
         self.runs = [run(5, *platform)]

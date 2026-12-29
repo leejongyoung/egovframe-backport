@@ -15,8 +15,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .catalog import ROOT
+from .phase2 import CURRENT
 
-BUILD = ROOT / 'build/phase12/02'
+BUILD = ROOT / 'build/phase13/02'
+WORKFLOW = Path('.github/workflows/catalog.yml')
 # 워크플로 변경 시 실행 목록과 필수 산출물을 함께 검토한다. YAML은 실행 입력이 아니다.
 WORKFLOW_SHA256 = '19f06347ae1e2318412ab0ea8474059757c5a2aa761a097d9fdaa16f03ead707'
 
@@ -59,6 +61,50 @@ CATALOG = (
 JAVA = Step('-m tools.run_matrix --integrations', ('build/verification/run-*/summary.md',))
 
 
+def catalog_parity(workflow, steps):
+    # 고정한 Catalog의 단일 행, | 블록, 셸 줄 이음만 읽는다. 셸이나 YAML을 실행하지 않는다.
+    text = workflow.replace('\r\n', '\n')
+    joined = re.sub(r' \\\n +', ' ', text)
+    commands = []
+    for match in re.finditer(r'^(?:      - |        )run: (.*)$', joined, re.MULTILINE):
+        value = match[1]
+        if value == '|':
+            block = re.match(r'(?:\n          [^\n]+)+', joined[match.end():])
+            if not block:
+                raise ValueError('Catalog run 블록 형식 오류')
+            commands.extend(line.strip() for line in block[0].splitlines()[1:])
+        else:
+            commands.append(value)
+    if len(commands) != len(steps):
+        raise ValueError(f'Catalog 명령 수 불일치: Actions {len(commands)}, 로컬 {len(steps)}')
+
+    uploads = []
+    for index, (command, step) in enumerate(zip(commands, steps, strict=True), 1):
+        redirect = ' >> "$GITHUB_STEP_SUMMARY"' if step.summary else ''
+        if command != f'python3 {step.command}{redirect}':
+            raise ValueError(f'Catalog 명령 불일치 ({index}): Actions {command}, 로컬 {step.command}{redirect}')
+        args = command.split()
+        outputs = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg in ('--output', '--scope-output')]
+        if args[1:3] == ['-m', 'tools.sbom']:
+            directory, = outputs
+            uploads.append(f'{directory}/managed-*.cdx.json')
+            outputs = [f'{directory}/managed-{line}.cdx.json' for line in CURRENT]
+        elif args[1:3] != ['-m', 'tools.submission']:  # 미제출 ZIP은 업로드하지 않는다.
+            uploads.extend(outputs)
+        if step.summary:
+            outputs.append('catalog.md')
+        if tuple(outputs) != step.outputs:
+            raise ValueError(f'Catalog 산출물 불일치 ({index}): Actions 대응 {outputs}, 로컬 {step.outputs}')
+
+    paths = re.findall(r'^          path: \|\n((?:            [^\n]+\n?)+)', text, re.MULTILINE)
+    if len(paths) != 1 or sorted(paths[0].split()) != sorted(uploads):
+        raise ValueError(f'Catalog 업로드 경로 불일치: 로컬 대응 {sorted(uploads)}')
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    if digest != WORKFLOW_SHA256:
+        raise ValueError('Catalog 변경: 실행 환경·권한·보관 정책을 다시 대조하세요.')
+    return {'workflow_sha256': digest, 'commands': len(commands), 'upload_patterns': paths[0].split()}
+
+
 def snapshot(work):
     names = subprocess.check_output(['git', '--no-optional-locks', 'ls-files', '-z', '--cached', '--others',
                                      '--exclude-standard', '--deduplicate', '--', '.', ':(exclude)build'], cwd=ROOT)
@@ -76,9 +122,6 @@ def snapshot(work):
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open('xb') as stream:
             stream.write(data)
-    workflow = (work / '.github/workflows/catalog.yml').read_bytes().replace(b'\r\n', b'\n')
-    if hashlib.sha256(workflow).hexdigest() != WORKFLOW_SHA256:
-        raise ValueError('Catalog 변경: 로컬 검사 명령과 산출물을 다시 대조하세요.')
     return digest.hexdigest()
 
 
@@ -146,6 +189,7 @@ def run(integrations):
     work = output / 'work'
     try:
         summary['inputs_sha256'] = snapshot(work)
+        summary['catalog_parity'] = catalog_parity((work / WORKFLOW).read_text(encoding='utf-8'), CATALOG)
         execute(work, CATALOG + ((JAVA,) if integrations else ()), summary['steps'])
         summary['status'] = 'passed'
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
@@ -160,12 +204,17 @@ def run(integrations):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--integrations', action='store_true', help='Catalog 통과 후 Java 조합·통합 시험 추가')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--integrations', action='store_true', help='Catalog 통과 후 Java 조합·통합 시험 추가')
+    mode.add_argument('--check-parity', action='store_true', help='실행 없이 Catalog 명령·산출물 대응만 대조')
     args = parser.parse_args()
     if sys.version_info[:2] != (3, 12):
         parser.error('Catalog와 같은 Python 3.12가 필요합니다.')
     try:
-        run(args.integrations)
+        if args.check_parity:
+            print(json.dumps(catalog_parity((ROOT / WORKFLOW).read_text(encoding='utf-8'), CATALOG), indent=2))
+        else:
+            run(args.integrations)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f'로컬 CI 실패: {exc}\n')
 

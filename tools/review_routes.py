@@ -1,13 +1,17 @@
-"""기존 계열별 검토 단위에 센터·구독 유지와 공개 Boot 전환 근거를 붙인다 (오프라인)."""
+"""기존 계열별 검토 단위에 센터·구독 유지와 공개 Boot 전환 근거를 붙인다."""
 
 import argparse
 import csv
+import json
+import re
 from collections import Counter
 from datetime import date
+from http.client import HTTPException
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import catalog, provenance, review_coverage, review_queue, support_calendar, upgrade_compatibility as upgrade
+from . import catalog, phase2, provenance, review_coverage, review_queue, support_calendar, upgrade_compatibility as upgrade
+from .release_history import fetch
 
 AS_OF = date.fromisoformat(support_calendar.REVIEWED)
 ORIGIN = ('cve', 'line', 'project', 'severity', 'coordinates', 'bom_source', 'advisory', 'fix_evidence',
@@ -19,6 +23,99 @@ FIELDS = (*ORIGIN, 'as_of', 'center_family_end', 'center_calendar', 'upstream_os
           'enterprise_source_access', 'maintenance_needs',
           *(f'boot_{boot}_{field}' for boot in BOOTS for field in TARGET_FIELDS),
           'public_exact_routes', 'remediation')
+VENDOR_FIELDS = ('vendor_source', 'vendor_schedule', 'enterprise_documentation', 'center_release', 'center_mention',
+                 'oss_mentions', 'oss_not_mentioned', *(f'boot_{boot}_product_mention' for boot in upgrade.TARGETS))
+
+
+def release_url(project, version):
+    slug = project.lower().replace(' ', '-')
+    tag = version if project == 'Spring Security' else f'v{version}'
+    return f'https://github.com/spring-projects/{slug}/releases/tag/{tag}'
+
+
+def release_record(url, raw, scope):
+    data = json.loads(raw, object_pairs_hook=provenance.unique_object)
+    catalog.require(isinstance(data, dict) and data.get('html_url') == url and data.get('draft') is False
+                    and data.get('tag_name') == url.rsplit('/', 1)[1]
+                    and isinstance(data.get('body'), str) and data['body'].strip(),
+                    url, '공개 릴리스 태그 또는 본문 확인 필요')
+    # 링크의 소문자 ID도 포함하되 다른 번호의 일부나 원장 밖 번호는 보관하지 않는다.
+    mentioned = {m[0].upper() for m in re.finditer(r'\bCVE-[0-9]{4}-[0-9]{4,}\b', data['body'], re.I)}
+    return {'published_at': data['published_at'], 'mentions': sorted(scope & mentioned)}
+
+
+def project_record(project, raw):
+    generations = support_calendar.published(project, raw)
+    docs = json.loads(raw)['result']['data']['page']['fields'].get('documentation')
+    catalog.require(isinstance(docs, list) and docs and all(
+        isinstance(doc, dict) and isinstance(doc.get('version'), str) and doc['version'] for doc in docs),
+        project, 'Enterprise 문서 버전 목록 확인 필요')
+    return {'generations': generations, 'versions': [doc['version'] for doc in docs]}
+
+
+def vendor_sources(rows, public, path, online):
+    scope = {row['cve'] for row, _ in rows}
+    if not online:
+        data = json.loads(path.read_bytes(), object_pairs_hook=provenance.unique_object)
+        catalog.require(data['scope'] == sorted(scope) and isinstance(data['sources'], dict),
+                        path, '릴리스 대조 대상 번호 또는 자료 형식 불일치')
+        for link, record in data['sources'].items():
+            if link.startswith('https://github.com/'):
+                ids = record['mentions']
+                catalog.require(isinstance(ids, list) and all(i in scope for i in ids),
+                                link, '릴리스 언급 목록 확인 필요')
+            else:
+                versions = record['versions']
+                catalog.require(isinstance(versions, list) and versions and all(isinstance(v, str) and v for v in versions),
+                                link, 'Enterprise 문서 버전 목록 확인 필요')
+        return data['sources']
+
+    sources = {}
+    releases = set()
+    for row, _ in rows:
+        project = row['project']
+        url = vendor_url(project)
+        if url not in sources:
+            sources[url] = project_record(project, fetch(url, 'application/json'))
+        releases.add(center_url(row['line']))
+        releases.update(release_url(project, fix) for fix in row['oss_fixes'].split(' / '))
+    releases.update(release_url(project, version) for (_, project), (version, _) in public.items())
+    for url in sorted(releases):
+        api = url.replace('github.com/', 'api.github.com/repos/').replace('/releases/tag/', '/releases/tags/')
+        sources[url] = release_record(url, fetch(api, 'application/json'), scope)
+    provenance.save(path, {'scope': sorted(scope), 'sources': sources})
+    return sources
+
+
+def vendor_url(project):
+    return support_calendar.source(project).replace('https://spring.io/', 'https://enterprise.spring.io/')
+
+
+def center_url(line):
+    return f'https://github.com/eGovFramework/egovframe-runtime/releases/tag/{phase2.CURRENT[line]}'
+
+
+def vendor_evidence(row, public, schedules, sources):
+    cve, project = row['cve'], row['project']
+    url = vendor_url(project)
+    record = sources[url]
+    fix = row['fixes'].split(' ')[0]
+    series = support_calendar.generation(fix)
+    schedule = schedules[project, series]
+    observed = record['generations'][series]
+    same = all(schedule[field] == observed[key] for field, key in support_calendar.MONTHS.items())
+
+    def mention(link):
+        return 'mentioned' if cve in sources[link]['mentions'] else 'not-mentioned'
+
+    center = center_url(row['line'])
+    notes = [release_url(project, v) for v in row['oss_fixes'].split(' / ')]
+    present, absent = [], []
+    for link in notes:
+        (present if mention(link) == 'mentioned' else absent).append(link)
+    return (url, 'same' if same else 'changed', 'listed' if fix in record['versions'] else 'not-listed',
+            center, mention(center), ', '.join(present), ', '.join(absent),
+            *(mention(release_url(project, public[boot, project][0])) for boot in upgrade.TARGETS))
 
 
 def load_boms(repositories, versions):
@@ -132,7 +229,7 @@ def classify(row, center, public, schedules):
     return ', '.join(routes), (*maintenance, *comparisons)
 
 
-def export(output, source, repositories):
+def export(output, source, repositories, *, vendor_data=None, online=False):
     root = catalog.ROOT
     catalog.require(output.resolve() != source.resolve(), output, '입력과 출력 경로는 달라야 합니다.')
     provenance.check(root)
@@ -141,16 +238,24 @@ def export(output, source, repositories):
     states = {line: Counter() for line in catalog.LINES}
     counts = {line: Counter() for line in catalog.LINES}
 
-    def rows():
+    def classified():
         fields = review_coverage.FIELDS + review_coverage.REFRESH_FIELDS
         for values in review_coverage.coverage_rows(root, states, source=source, detailed=True):
             row = dict(zip(fields, values, strict=True))
             routes, details = classify(row, center, public, schedules)
             counts[row['line']][routes] += 1
-            yield (*(row[name] for name in ORIGIN), *details, routes, 'unverified')
+            yield row, (*(row[name] for name in ORIGIN), *details, routes, 'unverified')
 
     with support_calendar.pending_output(output, '.csv', root) as pending:
-        review_queue.write_csv(pending, FIELDS, rows())
+        if vendor_data is None:
+            review_queue.write_csv(pending, FIELDS, (values for _, values in classified()))
+        else:
+            catalog.require(vendor_data.resolve() not in {source.resolve(), output.resolve()},
+                            vendor_data, '공급자 자료와 입출력 경로는 달라야 합니다.')
+            rows = list(classified())
+            sources = vendor_sources(rows, public, vendor_data, online)
+            review_queue.write_csv(pending, FIELDS + VENDOR_FIELDS, (
+                (*values, *vendor_evidence(row, public, schedules, sources)) for row, values in rows))
     return counts
 
 
@@ -159,10 +264,14 @@ def main():
     parser.add_argument('--input', type=Path, required=True, help='보관한 tools.sync 정규화 JSON')
     parser.add_argument('--repository', type=Path, action='append', required=True, help='읽기 전용 Maven 저장소 (반복 가능)')
     parser.add_argument('--output', type=Path, required=True, help='저장소 build/ 아래의 경로 비교 CSV')
+    parser.add_argument('--vendor-data', type=Path, help='공급자 공개 문서 대조용 JSON (기본: 저장본 읽기)')
+    parser.add_argument('--online', action='store_true', help='공개 지원표·릴리스 자료를 조회해 --vendor-data에 저장')
     args = parser.parse_args()
+    if args.online and not args.vendor_data:
+        parser.error('--online에는 --vendor-data가 필요합니다.')
     try:
-        counts = export(args.output, args.input, args.repository)
-    except (OSError, ValueError, KeyError, ET.ParseError, csv.Error) as exc:
+        counts = export(args.output, args.input, args.repository, vendor_data=args.vendor_data, online=args.online)
+    except (OSError, HTTPException, ValueError, KeyError, TypeError, ET.ParseError, csv.Error) as exc:
         parser.exit(1, f'검토 경로 대조 중단: {exc}\n')
     for line, totals in counts.items():
         matches = ' · '.join(f'{boots or "없음"}={count}' for boots, count in sorted(totals.items()))

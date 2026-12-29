@@ -16,7 +16,7 @@ from verification.maven.run import VERSION
 
 class CandidateTests(unittest.TestCase):
     def setUp(self):
-        scratch = catalog.ROOT / 'build/phase12/51'
+        scratch = catalog.ROOT / 'build/phase13/55'
         scratch.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(tmp.cleanup)
@@ -89,6 +89,57 @@ class CandidateTests(unittest.TestCase):
         self.assertIn('게시 시점별 수정 커밋', new)
         self.assertNotIn('스타터', old)
         self.assertIn('미대조(`--starters`)', new)
+        self.assertNotIn('포털', old)
+        self.assertIn('미대조(`--portal`)', new)
+
+    def portal(self):
+        return dict(revision=candidate.starter_run.REVISION, starters='run-a', runs=[
+            dict(phase=phase, boot=boot, passed=True, war_sha256=digit * 64,
+                 counts=dict(tests=2, failures=0, errors=0, skipped=0))
+            for phase, boot, digit in [('baseline', '3.5.16', 'a'), ('migrated', '4.1.4', 'b')]])
+
+    def test_migrated_portal_does_not_cover_skipped_baseline_or_missing_starters(self):
+        self.complete_run()
+        evidence = self.portal()
+        baseline = evidence['runs'][0]
+        baseline['passed'] = False
+        baseline['counts']['skipped'] = 1
+        with patch.object(candidate.portal_run, 'verify', return_value=evidence):
+            text, complete, verified = candidate.evaluate(self.source, portal=self.source.parent / 'portal')
+        self.assertTrue(verified)
+        self.assertFalse(complete)
+        old, new = text.split('## 5.1.0-Beta-2')
+        self.assertNotIn('포털', old)
+        self.assertIn('미대조(`--starters`)', new)
+        self.assertIn('Boot 3.5.16 기준 업무 시험 미통과', new)
+        self.assertIn('| Boot 3.5.16 기준 | 2 | 0 / 0 / 1 |', new)
+        self.assertIn('| Boot 4.1.4 이행 후 | 2 | 0 / 0 / 0 |', new)
+        self.assertNotIn('이행 후 업무 시험 미통과', new)
+
+    def test_portal_requires_matching_pair_revision_and_starter_run(self):
+        evidence = self.portal()
+        baseline, migrated = evidence['runs']
+        for changed, starters in [
+            (dict(runs=[baseline]), None),
+            (dict(runs=[migrated, migrated]), None),
+            (dict(runs=[baseline, dict(migrated, boot=baseline['boot'])]), None),
+            (dict(revision='wrong'), None),
+            ({}, candidate.starter_run.BASE / 'run-b'),
+        ]:
+            with self.subTest(changed=changed, starters=starters), \
+                    patch.object(candidate.portal_run, 'verify', return_value=evidence | changed), \
+                    self.assertRaises(ValueError):
+                candidate.portal_evidence(self.source, starters, evidence['revision'])
+
+    def test_portal_summary_alone_cannot_replace_report(self):
+        folder = self.source.parent / 'portal'
+        folder.mkdir()
+        (folder / 'results.json').write_text(json.dumps(self.portal()), encoding='utf-8')
+        self.output.write_bytes(b'previous')
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            candidate.main(['--input', str(self.source), '--portal', str(folder), '--output', str(self.output)])
+        self.assertEqual(error.exception.code, 2)
+        self.assertEqual(self.output.read_bytes(), b'previous')
 
     def test_starter_migration_cannot_replace_partial_or_failed_steps(self):
         self.complete_run()
@@ -101,12 +152,16 @@ class CandidateTests(unittest.TestCase):
                 counts = dict(tests=0 if compile_only else 2, failures=0, errors=0, skipped=skipped)
                 evidence['runs'].append(dict(module=module, phase=phase, boot=boot, exit=code, counts=counts,
                                              passed=not (code or skipped), jar_sha256=None if compile_only else 'a' * 64))
-        with patch.object(candidate.starter_run, 'verify', return_value=evidence):
-            text, complete, verified = candidate.evaluate(self.source, starters=self.source.parent / 'starters')
+        with patch.object(candidate.starter_run, 'verify', return_value=evidence), \
+                patch.object(candidate.portal_run, 'verify', return_value=self.portal()):
+            text, complete, verified = candidate.evaluate(self.source, starters=candidate.starter_run.BASE / 'run-a',
+                                                          portal=self.source.parent / 'portal')
         self.assertFalse(complete)
         self.assertTrue(verified)
         old, new = text.split('## 5.1.0-Beta-2')
         self.assertNotIn('스타터', old)
+        self.assertNotIn('미대조(`--portal`)', new)
+        self.assertIn('### Beta-2 포털 · 업무 시험', new)
         self.assertIn('Boot 3.5.16 기준 패키징·시험 미통과 — logging', new)
         self.assertIn('Boot 4.1.4 무수정 컴파일 미통과 — access', new)
         self.assertNotIn('이행 후 패키징·시험 미통과', new)

@@ -3,6 +3,7 @@
 import argparse
 import json
 import subprocess
+import sys
 from http.client import HTTPException
 from io import BytesIO
 from pathlib import Path
@@ -26,8 +27,7 @@ TOOLS = (
 )
 
 
-def stage_tools(stage, fetch):
-    tools = WORK / 'tools'
+def stage_tools(stage, fetch, tools=WORK / 'tools'):
     result = {}
     for pin in TOOLS:
         name = pin.relative.name
@@ -44,25 +44,42 @@ def stage_tools(stage, fetch):
     return result
 
 
-def stage_java(stage, tag):
-    files, roots = release.release_files(tag)
-    counts = [0, 0, 0]
-    for name, data in files.items():
-        if not name.endswith('.java'):
-            continue
-        root = roots[name]
-        path = stage / root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        counts[2 if name == release.HANDLER else release.ROOTS[:2].index(root)] += 1
-    if counts != [246, 67, 1]:
+def java_groups(roots):
+    groups = [[], [], []]
+    for name, root in sorted(roots.items()):
+        if name.endswith('.java'):
+            stage = 2 if name == release.HANDLER else release.ROOTS[:2].index(root)
+            groups[stage].append(name)
+    if (counts := list(map(len, groups))) != [246, 67, 1]:
         raise ValueError(f'Ant 일반·tiger·Handler 소스 수 불일치: {counts}')
-    return counts
+    return groups
 
 
-def compile_classes(stage, ant):
-    levels = dict(zip(('main.level', 'tiger.level', 'handler.level'), ant['source_target'], strict=True))
-    options = {**ant['compiler_defaults'], **levels}
+def stage_java(stage, files, roots, groups):
+    for group in groups:
+        for name in group:
+            path = stage / roots[name] / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(files[name])
+
+
+def stage_deps(stage, deps, dependencies):
+    (stage / 'deps').mkdir()
+    for gav, pin in dependencies.items():
+        relative = cache.Pin(tuple(gav.split(':')), '.jar', pin['sha256'], pin['bytes']).relative
+        data = vi.checked(deps / relative, {'bytes': pin['bytes'], 'sha256': pin['sha256']})
+        (stage / 'deps' / relative.name).write_bytes(data)
+
+
+def ant_command(defaults, targets):
+    levels = dict(zip(('main.level', 'tiger.level', 'handler.level'), targets, strict=True))
+    options = {**defaults, **levels}
+    return ('java -Xmx384m -Duser.home=/tmp -cp "/in/*:$JAVA_HOME/lib/tools.jar" '
+            'org.apache.tools.ant.Main -f build.xml "$@" compile',
+            'ant', *(f'-D{k}={v}' for k, v in options.items()))
+
+
+def compile_classes(stage, script, *args):
     # 이 디렉터리만 읽기 전용으로 노출한다. 결과는 임시 파일 시스템에서 표준 출력으로 회수한다.
     for item in stage.rglob('*'):
         item.chmod(0o755 if item.is_dir() else 0o644)
@@ -72,16 +89,22 @@ def compile_classes(stage, ant):
         '--security-opt=no-new-privileges', '--user=65534:65534', '--pids-limit=128', '--memory=768m',
         '--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=96m,mode=1777', '--env=HOME=/tmp',
         '--mount', f'type=bind,src={stage},dst=/in,readonly', '--workdir=/in', '--entrypoint=/bin/sh', IMAGE,
-        '-ec', 'java -Xmx384m -Duser.home=/tmp -cp "/in/*:$JAVA_HOME/lib/tools.jar" '
-        'org.apache.tools.ant.Main -f build.xml "$@" compile >&2; cat /tmp/classes.zip',
-        'ant', *(f'-D{k}={v}' for k, v in options.items()),
+        '-ec', f'{{ {script}; }} >&2; cat /tmp/classes.zip', *args,
     ]
-    output = subprocess.run(command, check=True, stdout=subprocess.PIPE, timeout=90).stdout
-    with ZipFile(BytesIO(output)) as archive:
-        classes = {item.filename: archive.read(item) for item in archive.infolist()}
-        if len(classes) != len(archive.infolist()):
-            raise ValueError('Ant 클래스 경로 중복')
-    return classes
+    output = subprocess.run(command, capture_output=True, timeout=90)
+    log = output.stderr.decode(errors='replace')
+    if output.returncode:
+        sys.stderr.write(log)
+        output.check_returncode()
+    classes = {}
+    with ZipFile(BytesIO(output.stdout)) as archive:
+        for item in archive.infolist():
+            if item.is_dir():
+                continue
+            if item.filename in classes:
+                raise ValueError(f'클래스 경로 중복: {item.filename}')
+            classes[item.filename] = archive.read(item)
+    return classes, log
 
 
 def reconstruct(source, repository, historical, deps, fetch_tools):
@@ -93,14 +116,13 @@ def reconstruct(source, repository, historical, deps, fetch_tools):
     with TemporaryDirectory(dir=WORK) as folder:
         stage = Path(folder)
         tools = stage_tools(stage, fetch_tools)
-        counts = stage_java(stage, tag)
+        files, roots = release.release_files(tag)
+        groups = java_groups(roots)
+        stage_java(stage, files, roots, groups)
         (stage / 'build.xml').write_bytes(script)
-        (stage / 'deps').mkdir()
-        for gav, pin in evidence['reconstruction']['dependencies'].items():
-            relative = cache.Pin(tuple(gav.split(':')), '.jar', pin['sha256'], pin['bytes']).relative
-            data = vi.checked(deps / relative, {'bytes': pin['bytes'], 'sha256': pin['sha256']})
-            (stage / 'deps' / relative.name).write_bytes(data)
-        classes = compile_classes(stage, ant)
+        stage_deps(stage, deps, evidence['reconstruction']['dependencies'])
+        classes, log = compile_classes(stage, *ant_command(ant['compiler_defaults'], ant['source_target']))
+        sys.stderr.write(log)
     reference = vi.pins(ROOT)[vi.BINARY]
     center, _ = vi.unpack(vi.checked(repository / vi.BINARY, reference))
     comparison = build.compare(classes, center, {})
@@ -108,7 +130,8 @@ def reconstruct(source, repository, historical, deps, fetch_tools):
     return {'kind': 'ant-reconstruction', 'original_center_command_verified': False,
             'archive': {'commit': release.COMMIT, **recipe.TAG}, 'pavlab': recipe.PAVLAB, 'center': reference,
             'ant_tools': tools, 'image': IMAGE, 'build_xml': vi.fingerprint(script),
-            'recipe': evidence, 'source_counts': counts, 'comparison': comparison, 'different_classes': different}
+            'recipe': evidence, 'source_counts': list(map(len, groups)), 'comparison': comparison,
+            'different_classes': different}
 
 
 def main():

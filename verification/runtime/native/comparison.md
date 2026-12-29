@@ -1,8 +1,21 @@
-# 원본과 시험 전용 대조군의 OS별 차이
+# 3개 OS의 원본·시험 전용 대조군·별도 진단
+
+**보관본 15건, 신규 호스팅 실행 0건.** 각 칸은 해당 작업의 Maven 결과다. 진단은 세 작업만 편성됐다. ‘대상 아님’은 실패나 프로젝트 생략이 아니다.
+
+| OS · 계열 | 원본 | 대조군 | 별도 진단 | 진단 프로젝트 성공/실패/생략 | 진단 사례 통과/전체 |
+| --- | --- | --- | --- | --- | --- |
+| Linux · 4.3.2 | 실패 | 실패 | 대상 아님 | — | — |
+| Linux · Beta-2 | 실패 | 성공 | 대상 아님 | — | — |
+| macOS · 4.3.2 | 실패 | 실패 | 대상 아님 | — | — |
+| macOS · Beta-2 | 실패 | 실패 | 실패 | 31/1/2 | 2,981/2,987 |
+| Windows · 4.3.2 | 실패 | 실패 | 실패 | 20/8/3 | 1,826/1,846 |
+| Windows · Beta-2 | 실패 | 실패 | 실패 | 33/1/0 | 3,095/3,104 |
+
+macOS Beta-2 진단은 [AI core 실패](../controls/macos-ai.md)로 연동 두 프로젝트가 생략됐다. 대조군의 117건으로 채우지 않는다. Windows 4.3.2도 Excel·배치·JPA가 생략됐고, Windows Beta-2에는 [배치 오류](../controls/windows-batch.md) 1건이 남았다.
+
+## 원본과 대조군의 차이
 
 **두 계열 모두 보류(HOLD).** [원본 실행 52468091367](https://github.com/leejongyoung/egovframe-backport/actions/runs/52468091367/attempts/1)은 Maven 성공 0/6, [대조군 실행 52474598740](https://github.com/leejongyoung/egovframe-backport/actions/runs/52474598740/attempts/1)은 **Linux Beta-2만 성공**했다. 모두 `stage=report`까지 도달했다. 나머지 11건은 `maven-failure`이고 실행기 오류가 아니다. 별도 진단 실행은 포함하지 않았다.
-
-## 같은 OS·계열끼리 비교
 
 [실행 조건](README.md)은 x64 호스팅 러너에서 외부 통신을 막고 루트의 `-o -fae clean test`를 한 번씩 실행하는 것이다. 원본 캐시 준비 뒤 시험 사본에서만 4.3.2는 XSD·홈 경로·외부 조회, Beta-2는 외부 조회를 바꿨다. validation 클래스나 별도 서버는 넣지 않았다. 여러 시험을 함께 바꾼 결과에서 개별 수정의 효과를 분리할 수 없다.
 
@@ -44,11 +57,12 @@ mise exec python@3.12.16 -- python -m tools.native_compare \
 `--diagnostic`을 지정하면 **세 실행 모두** 다음 자료가 필요하다. 각 실행 폴더에 내려받을 당시의 산출물 목록 `artifacts.json`, 산출물별 원본 `<이름>.zip`과 추출 폴더 `<이름>/`를 나란히 둔다. `gh run download`로 얻은 추출본만 있거나 다시 압축했다면 이 검증을 대신할 수 없다. `base`는 보관 위치에 맞춘다.
 
 ```bash
-base=build/phase12/49/capture
-mise exec python@3.12.16 -- python -m tools.native_compare \
-  --original "$base/52468091367" --control "$base/52474598740" \
-  --diagnostic "$base/52477356831" --output build/phase12/49/comparison.json
+base=build/phase11/hosted-NO5kPZz7
+mise exec python@3.12.16 -- python -B -m tools.native_compare \
+  --original build/phase10/hosted-M3p5dBem/52468091367 --control "$base/52474598740" \
+  --diagnostic "$base/52477356831" --output build/phase13/52/comparison.json
 ```
 
 - 원장의 실행·시도·커밋과 산출물 목록의 ID·이름·크기·다이제스트를 확인하고, [ZIP 판독기](../../../tools/receipt_archive.py)로 원본 해시와 항목, `revision.json`, Maven 종료 코드·사례·XML 합계를 대조한다. 대조군과 진단은 `work/cases.json`도 확인한다. 진단은 OS별 추가 수정안과 미통과 사례의 진단 분류를 구분한다.
-- 결과의 `archives`에 실행별 원장 정보와 프로젝트 집계를 남긴다. `pairs`는 기존 여섯 쌍만 담는다. 출력은 입력 폴더 밖의 **새 JSON**이어야 한다. 누락·불일치나 기존 출력 경로는 종료 2다. 종료 0은 보관본 사이의 일치를 뜻하며, 서명된 출처 증명이나 원본 XML 재검증이 아니다. **HOLD 유지.**
+- `matrix`의 OS·계열별 `jobs`에서 `original`, `control`, `diagnostic` 산출물 이름으로 `archives[실행 구분].jobs[이름]`을 찾는다. 작업마다 출처 `origin=retained`(보관본), Maven `status`, 실패·생략 프로젝트 목록 `failed_projects`·`skipped_projects`, 집계와 원장 정보가 있다. 진단 대상 밖만 `null`이다. 예정된 작업이 빠지면 보고서를 만들지 않는다. `pairs`에는 원본·대조군 여섯 쌍만 들어간다.
+- 출력은 입력 폴더 밖의 **새 JSON**이어야 한다. 누락·불일치나 기존 출력 경로는 종료 2다. 종료 0은 보관본 사이의 일치를 뜻하며, 서명된 출처 증명이나 원본 XML 재검증이 아니다. **HOLD 유지.**

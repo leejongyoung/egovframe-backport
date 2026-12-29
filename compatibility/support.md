@@ -53,3 +53,9 @@ python3 -m tools.support_calendar --as-of 2026-12-29 --output build/phase8/16/su
 
 - 오프라인으로 [지원 일정 원장](support.csv)과 실행환경·BOM을 대조한다. `--as-of`는 일정 비교용이지 과거 시점의 핀·배포판·계약을 복원하는 옵션이 아니다. 명시한 종료일 또는 OSS 종료 발표일(`oss_date`)이 있으면 이를 우선하고, 없으면 `oss_end`로 비교한다. 월만 있으면 해당 월 내내 ‘종료 월’로 표시한다. `-`는 해당 일자·공지나 예시를 기록하지 않았다는 뜻이다.
 - [공개 지원표 갱신안](calendar-update.md)은 계열별 최초 공개 월과 두 종료 월을 대조한다. 종료 공지와 표가 다르면 양쪽을 남긴다. Enterprise 예시는 공개 `documentation[].version`에서만 확인한다. 새 센터 태그나 Spring 공개판이 나오면 원본 BOM 세 속성·센터 공지·확인일도 별도로 검토하고 기준일 표를 다시 생성한다.
+
+### 2026-12-29 KST 재확인 범위
+
+- **Spring:** [네 제품의 공개 지원표](calendar-update.md)에서 실행환경과 비교용 Boot BOM이 참조하는 20개 계열의 최초 공개·OSS 종료·Enterprise 종료 월(60개 값)이 모두 원장과 일치했다. 원장의 종료 공지 5건과 위 표의 Enterprise 문서 예시 8개도 확인해 원장은 변경하지 않았다. 비교 후보 중 Boot 4.0.x는 12월 17일 종료가 명시됐지만 Security·Integration 7.0.x는 **종료 월**까지만 확인된다. 같은 BOM의 Framework 7.0.x는 OSS 종료 월이 2027-07이다.
+- **센터:** 위 EOS 공지 1·2절과 배포 공지 원문에서 4.x·5.x 종료 월, 종료 후에도 계속되는 기술 문의·전환 안내와 두 계열의 지원 버전을 확인했다. [4.3.2-Final](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v4.3.2-Final)과 [5.1.0-Beta-2](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)의 Boot 지원 버전은 각각 2.7.18과 3.5.16이다. [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)는 열린 상태로 답글이 없었다.
+- **후속 안내:** [공지 목록](https://www.egovframe.go.kr/home/ntt/nttList.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6)의 [11월 26일 5.1 베타 안내](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1975) 1절은 11월 17일 공개된 실행환경과 Boot 3.5.16을 명시한다. 이를 별도의 정식판 배포나 Boot 4 지원 공지로 계산하지 않는다.

@@ -91,18 +91,65 @@ class BetaCoverageTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             beta.coverage(data, expected)
 
+    def test_same_counts_do_not_authorize_a_substitute_baseline(self):
+        projects = {name: dict(exceptions=[]) for name in beta.DEFAULT_TESTS}
+        projects[FILES]['exceptions'] = [dict(case=f'replaced#{i}', outcome='skipped') for i in range(5)]
+        data = dict(projects=projects, totals=dict(tests=3104, xml=374, skipped=5))
+        observed = {FILES: [f'replaced#{i}' for i in range(3104)]}
+        with self.assertRaisesRegex(ValueError, '원본 기본 시험'):
+            beta.default_identity(observed, data, 'original')
+        control = beta.default_identity(observed, data, 'default')
+        self.assertFalse(control['baseline_ids_match'])
+        self.assertFalse(control['baseline_skips_match'])
+
+    def test_xml_rejects_mixed_runs_retries_and_duplicate_ids(self):
+        with TemporaryDirectory() as directory:
+            module = Path(directory) / 'Foundation' / FILES
+            reports = module / 'target/surefire-reports'
+            reports.mkdir(parents=True)
+            path = reports / 'TEST-Suite.xml'
+            xml = f'''<testsuite name="Suite"><properties>
+              <property name="basedir" value="/source/Foundation/{FILES}"/>
+              <property name="os.name" value="Linux"/><property name="os.arch" value="aarch64"/>
+              </properties><testcase classname="Suite" name="one"/>%s</testsuite>'''
+            for extra in ('<testcase classname="Suite" name="one"/>',
+                          '<testcase classname="Other" name="two"/>',
+                          '<testcase classname="Suite" name="two"><flakyFailure/></testcase>'):
+                path.write_text(xml % extra, encoding='utf-8')
+                with self.subTest(extra=extra), self.assertRaises(ValueError):
+                    beta.case_ids(module, 'default')
+            path.write_text(xml % '', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'XML 실행 환경'):
+                beta.case_ids(module, 'original')
+
     def test_services_exclude_prerequisites_and_report_case_substitution(self):
         projects = {name: row(1, 1) for name in beta.SERVICES}
-        projects[FILES] = row(8, 2)
+        projects[beta.reactor51.ROOT] = row(0, 0, 'pom')
+        projects['org.egovframe.rte.fdl.logging'] = row(40, 13)
+        projects['org.egovframe.rte.fdl.cmmn'] = row(123, 26)
         cases = {name: [f'{name}#original'] for name in beta.SERVICES}
         observed = {name: Counter(ids) for name, ids in cases.items()}
+        data = dict(build='SUCCESS', projects=projects)
+        result = beta.service_coverage(data, cases, observed)
+        self.assertTrue(result['all_passed'])
+        self.assertEqual(result['totals']['passed'], len(cases))
+        self.assertEqual(result['reactor_totals']['passed'], len(cases) + 163)
+        self.assertEqual(sum(result['excluded_prerequisites'].values()), 163)
         service = min(beta.SERVICES)
         observed[service] = Counter(['unexpected'])
-        result = beta.service_coverage(dict(build='SUCCESS', projects=projects), cases, observed)
-        self.assertEqual(result['totals']['passed'], len(cases))
-        self.assertEqual(result['excluded_prerequisites'], {FILES: 8})
+        result = beta.service_coverage(data, cases, observed)
+        self.assertFalse(result['all_passed'])
         self.assertEqual(result['case_differences'], {
             service: dict(missing=cases[service], unexpected=['unexpected'])})
+        projects[FILES] = row(191, 17)
+        with self.assertRaises(ValueError):
+            beta.service_coverage(data, cases, observed)
+
+    def test_service_receipt_cannot_set_its_own_denominator(self):
+        cases = {name: [f'{name}#substitute{i}' for i in range(count)]
+                 for name, count in zip(sorted(beta.SERVICES), (3, 5, 1, 28), strict=True)}
+        with self.assertRaisesRegex(ValueError, '원본 시험 ID'):
+            beta.service_report({}, {}, cases, [])
 
     def test_stale_xml_and_inconsistent_totals_are_invalid(self):
         data = report(row(65, 15, 'reactor-skipped', 'SKIPPED'), row(191, 17, 'test-issues', 'FAILURE', errors=1))

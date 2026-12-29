@@ -128,6 +128,19 @@ class WeeklyHealthTests(unittest.TestCase):
         self.assertIn('실패(cancelled)', text)
         self.assertIn('`matrix-report` 실패(skipped)', text)
 
+    def test_only_one_skipped_pr_selector_is_allowed_alongside_the_scheduled_matrix(self):
+        selector = dict(self.java['jobs'][0], name='select-java', conclusion='skipped')
+        self.java['jobs'].append(selector)
+        self.java['total_count'] += 1
+        self.assertIn('작업 8개 완료', self.check(ok=True))
+        selector['conclusion'] = 'success'
+        self.assertIn('예상 외', self.check())
+        selector['conclusion'] = 'skipped'
+        self.java['jobs'][-2] = selector.copy()
+        text = self.check()
+        self.assertIn('중복 작업', text)
+        self.assertIn('`matrix-report` 누락', text)
+
     def test_replaced_matrix_job_and_raw_api_text_are_not_trusted(self):
         self.java['jobs'][0]['name'] = '| <b>untrusted</b>\n::notice::'
         self.java['jobs'][1]['conclusion'] = 'untrusted'

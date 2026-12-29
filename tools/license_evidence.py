@@ -16,8 +16,9 @@ from zipfile import BadZipFile, ZipFile
 from tools import (attribution, cache, integration_origins, inventory, jar_compare, notice_audit,
                    notices, phase2, rights)
 
-OUTPUT = phase2.ROOT / 'build/phase12/41/license-evidence.csv'
-OUTPUT_ROOTS = (OUTPUT.parent, phase2.ROOT / 'build/phase11/39', phase2.ROOT / 'build/phase10/29',
+OUTPUT = phase2.ROOT / 'build/phase13/41/license-evidence.csv'
+OUTPUT_ROOTS = (OUTPUT.parent, phase2.ROOT / 'build/phase12/41', phase2.ROOT / 'build/phase11/39',
+                phase2.ROOT / 'build/phase10/29',
                 phase2.ROOT / 'build/phase8/11', phase2.ROOT / 'build/phase9/16')
 HEADER = (*phase2.GAV, 'declared_spdx', 'parent_spdx', 'binary_apache_text', 'sources_apache_text',
           'review_reasons', 'follow_up', *(key for key in attribution.HEADER if key not in phase2.GAV),
@@ -38,6 +39,13 @@ GROUP_FIELDS = ('active_lines', 'tag_check', 'triage', 'review_routes', 'evidenc
                 'public_notice', 'public_notice_copyright', 'public_notice_texts')
 GROUP_HEADER = ('modules', 'priority', *GROUP_FIELDS, 'source_findings', 'source_tasks', 'members')
 PRIORITIES = ('recover', 'reconcile', 'scope', 'copies', 'attribution')
+PRIORITY_FIELDS = (*phase2.GAV, 'active_lines', 'tags', 'pom_sha256', 'binary_sha256', 'sources_sha256',
+                   'declared_spdx', 'parent_spdx', 'parent_chain', 'parent_check', 'license_pair', 'notice_pair',
+                   'binary_apache_text', 'binary_notice', 'binary_texts', 'sources_apache_text', 'sources_notice',
+                   'sources_texts', 'public_gav', 'public_binary_sha256', 'public_notice_texts', 'public_notice',
+                   'public_notice_copyright', 'component_hints', 'third_party_terms', 'evidence_gaps', 'review_routes')
+PRIORITY_HEADER = (*PRIORITY_FIELDS, 'source_counts', 'source_tasks', 'file_requests',
+                   'binary_actions', 'sources_actions', 'disposition')
 # 직접 읽은 첫 주석과 바이트가 같은 경우에만 구체적인 확인 항목을 연결한다.
 HEADER_REQUESTS = {
     'bc7733295d206b9fc8f5caee3db21e563a3176f60af97153cce588cd1ad9f97d': 'check-asm-terms',
@@ -105,8 +113,8 @@ def source_finding(raw):
     return finding, hashlib.sha256(header).hexdigest()
 
 
-def source_headers(repository, gav, digest, *, file_reviews=None):
-    """원장에 맞는 소스 JAR에서 GAV·단서·주석 원문별 파일 수와 대표 위치만 남긴다."""
+def source_headers(repository, gav, digest, *, file_reviews=None, on_no_clue=None):
+    """단서별 집계와 대표 위치를 남기며, 요청 시 단서 없는 파일을 각각 전달한다."""
     pin = cache.Pin(gav, cache.SOURCE_JAR, digest)
     counts = Counter()
     examples = {}
@@ -144,11 +152,14 @@ def source_headers(repository, gav, digest, *, file_reviews=None):
                     raise BadZipFile('소스 크기 불일치')
                 key = source_finding(raw)
                 review = file_reviews is not None and key[0] in ('other-clues', 'spdx-review', 'unreadable')
-                if key not in examples or review:
+                unclassified = on_no_clue is not None and key[0] == 'no-clue'
+                if key not in examples or review or unclassified:
                     file_sha = hashlib.sha256(raw).hexdigest()
                     examples.setdefault(key, (path, file_sha))
                     if review:
                         file_reviews[path] = (file_sha, *key, HEADER_REQUESTS.get(key[1], SOURCE_TASKS[key[0]]))
+                    if unclassified:
+                        on_no_clue(path, file_sha, raw)
                 counts[key] += 1
     if not counts:
         yield 'no-jvm-source', '', 0, '', ''
@@ -261,6 +272,57 @@ def review_group(row, findings, requests=()):
     tasks.update(requests)
     return (priority(row, tasks), *(row[field] for field in GROUP_FIELDS),
             ';'.join(sorted(findings)), ';'.join(sorted(tasks)))
+
+
+def jar_actions(row, jar, counts, exceptions):
+    """한쪽 JAR의 미발견·불일치를 다른 쪽에 전가하지 않는다."""
+    gaps = row['evidence_gaps'].split(';')
+    terms = row['third_party_terms'].split(';')
+    routes = row['review_routes'].split(';')
+    actions = []
+    if jar == 'sources':
+        if any(request == 'resolve-apache-url' for *_, request in exceptions.values()):
+            actions.append('첫 주석의 https// 주소와 공식 원문 대조·공급자 적용 근거 요청')
+        if counts.get('no-clue'):
+            actions.append('첫 주석 단서 없는 파일의 별도 적용 근거 요청')
+    if row['declaration_issue']:
+        actions.append('선언 원문·주소 대조')
+    if row['parent_chain']:
+        actions.append('부모 선언의 수정분 적용 근거 요청')
+    if row[f'{jar}_apache_text'] in ('absent', 'insufficient'):
+        actions.append('주 LICENSE 사본 제공 위치 요청')
+    if row[f'{jar}_notice'] == 'absent':
+        actions.append('해당 버전 NOTICE 원문·제공 위치 요청')
+    if f'{jar}-notice:check-jpa-2.7-M2' in gaps:
+        actions.append(f"NOTICE 제목 2.7 M2와 {row['version']} 불일치 해명·해당 버전 원문 요청")
+    if jar == 'binary' and 'compare-public-notice' in routes:
+        actions.append('공개판 대비 NOTICE 본문·저작권 행 변경 근거 요청')
+    if 'compare-texts' in routes:
+        actions.append('양쪽 JAR의 공통·상이 본문별 적용 대상 대조')
+    for gap in gaps:
+        if gap.startswith(f'{jar}-license:unidentified:'):
+            actions.append(f"{gap.split(':', 2)[2]} 적용 코드·버전 확인")
+    for term in terms:
+        if not term or (term == 'retain-source-terms' and jar == 'binary') or (
+                term == 'reproduce-binary-terms' and jar == 'sources'):
+            continue
+        actions.append(rights.TERMS[term])
+    actions.append('빌드 입력·산출물 대응 및 수정 표시·고지 유지 위치 확인')
+    return ';'.join(actions)
+
+
+def priority_review(row, group, counts, exceptions):
+    if not row['active_lines']:
+        return None
+    if group[0] == 'recover':
+        raise ValueError(f"{row['artifact']}: 우선 검토 분류 전 현행 입력 복구 필요")
+    if group[0] != 'reconcile':
+        return None
+    requests = ';'.join(f'{request}:{path}:{digest}:{header}'
+                        for path, (digest, _, header, request) in sorted(exceptions.items()))
+    return (*(row[key] for key in PRIORITY_FIELDS),
+            ';'.join(f'{key}:{n}' for key, n in sorted(counts.items())), group[-1], requests,
+            *(jar_actions(row, jar, counts, exceptions) for jar in ('binary', 'sources')), 'hold')
 
 
 def write_groups(groups, path):
@@ -462,7 +524,8 @@ def assess(row, repository=None, parent_repositories=(), *, index=None, assigned
                   triage=triage(routes, issue, row['evidence_gaps']), tags=';'.join(sorted(assigned)),
                   active_lines=';'.join(line for line, tag in phase2.CURRENT.items() if tag in assigned),
                   tag_check='replayed' if replayed else 'recorded',
-                  public_notice='', public_notice_copyright='', public_notice_texts='')
+                  public_gav='', public_binary_sha256='', public_notice='', public_notice_copyright='',
+                  public_notice_texts='')
     compare_public_notice(result, repository, tuple(row[key] for key in phase2.GAV), public)
     return result
 
@@ -487,7 +550,7 @@ def module_tags(release_poms):
 
 
 def export(repository, output, parent_repositories=(), text_index=None, *, source_index=None, review_groups=None,
-           file_review=None, release_poms=None, central=None):
+           file_review=None, release_poms=None, central=None, priority_report=None):
     repository = repository.resolve()
     parent_repositories = tuple(dict.fromkeys(path.resolve() for path in parent_repositories))
     inputs = (repository, *parent_repositories, *(p.resolve() for p in (release_poms, central) if p is not None))
@@ -496,9 +559,9 @@ def export(repository, output, parent_repositories=(), text_index=None, *, sourc
         raise ValueError('기존 로컬 저장소·원본 POM 디렉터리를 지정하세요.')
     if (output.is_symlink() or target.is_dir() or not any(target.is_relative_to(root) for root in OUTPUT_ROOTS)
             or target.suffix != '.csv' or any(target.is_relative_to(path) for path in inputs)):
-        raise ValueError('캐시와 분리된 build/phase12/41/ 아래의 CSV를 지정하세요.')
+        raise ValueError('캐시와 분리된 build/phase13/41/ 아래의 CSV를 지정하세요.')
     outputs = {target.name.casefold()}
-    reports = (text_index, source_index, review_groups, file_review)
+    reports = (text_index, source_index, review_groups, file_review, priority_report)
     for path in reports:
         if path is None:
             continue
@@ -508,6 +571,8 @@ def export(repository, output, parent_repositories=(), text_index=None, *, sourc
                 or any(destination.is_relative_to(root) for root in inputs)):
             raise ValueError('각 색인·요청표는 검토표와 같은 디렉터리의 별도 CSV를 지정하세요.')
         outputs.add(destination.name.casefold())
+    if priority_report is not None and (not parent_repositories or release_poms is None or central is None):
+        raise ValueError('현행 우선 검토에는 --parent-repository, --release-poms, --central이 모두 필요합니다.')
     coordinates = module_tags(release_poms)
     public = public_binaries(central, coordinates) if central is not None else None
     index = {}
@@ -518,7 +583,8 @@ def export(repository, output, parent_repositories=(), text_index=None, *, sourc
     header_texts = set()
     source_files = Counter()
     source_modules = Counter()
-    scan_sources = source_index is not None or review_groups is not None or file_review is not None
+    scan_sources = any(path is not None for path in (source_index, review_groups, file_review, priority_report))
+    priority_lines = Counter()
     target.parent.mkdir(parents=True, exist_ok=True)
     total = declared = parents = verified = gaps = 0
     with TemporaryDirectory(dir=target.parent) as tmp:
@@ -534,6 +600,11 @@ def export(repository, output, parent_repositories=(), text_index=None, *, sourc
                     'w', encoding='utf-8', newline=''))
                 files_writer = csv.writer(file_stream, lineterminator='\n')
                 files_writer.writerow(FILE_HEADER)
+            if priority_report is not None:
+                priority_stream = stack.enter_context((Path(tmp) / priority_report.name).open(
+                    'w', encoding='utf-8', newline=''))
+                priority_writer = csv.writer(priority_stream, lineterminator='\n')
+                priority_writer.writerow(PRIORITY_HEADER)
             writer = csv.DictWriter(stream, HEADER, lineterminator='\n')
             writer.writeheader()
             for evidence in attribution.records(repository):
@@ -546,12 +617,13 @@ def export(repository, output, parent_repositories=(), text_index=None, *, sourc
                 missing.update(role for role in ROLES if row[role] == 'absent')
                 unavailable.update(role for role in ROLES if row[role] == 'unknown')
                 if scan_sources:
-                    findings = set()
+                    findings = Counter()
                     requests = set()
-                    exceptions = {} if file_review is not None else None
+                    current = priority_report is not None and row['active_lines']
+                    exceptions = {} if file_review is not None or current else None
                     for item in source_headers(repository, gav, row['sources_sha256'], file_reviews=exceptions):
                         finding, digest, files, _, _ = item
-                        findings.add(finding)
+                        findings[finding] += files
                         source_files[finding] += files
                         if digest:
                             header_texts.add(digest)
@@ -559,9 +631,13 @@ def export(repository, output, parent_repositories=(), text_index=None, *, sourc
                                 requests.add(HEADER_REQUESTS[digest])
                         if source_index is not None:
                             sources.writerow((*gav, row['sources_sha256'], *item))
-                    source_modules.update(findings)
-                    groups[review_group(row, findings, requests)].append(':'.join(gav))
-                    if exceptions:
+                    source_modules.update(findings.keys())
+                    group = review_group(row, findings, requests)
+                    groups[group].append(':'.join(gav))
+                    if priority_report is not None and (item := priority_review(row, group, findings, exceptions)):
+                        priority_writer.writerow(item)
+                        priority_lines[row['active_lines']] += 1
+                    if file_review is not None and exceptions:
                         files_writer.writerows(file_rows(repository, gav, row, exceptions))
                 writer.writerow(row)
                 total += 1
@@ -586,6 +662,9 @@ def export(repository, output, parent_repositories=(), text_index=None, *, sourc
     print('triage:', ' '.join(f'{key}={count}' for key, count in sorted(priorities.items())))
     for status, counts in (('absent', missing), ('unknown', unavailable)):
         print(f'{status}:', ' '.join(f'{role}={counts[role]}' for role in ROLES))
+    if priority_report is not None:
+        print(f'current_reconcile={priority_lines.total()} hold={priority_lines.total()}',
+              ' '.join(f'{line}={n}' for line, n in sorted(priority_lines.items())))
     if scan_sources:
         print(f'source_files={source_files.total()} unique_headers={len(header_texts)} review_groups={len(groups)}')
         for label, counts in (('files', source_files), ('modules', source_modules)):
@@ -602,13 +681,14 @@ def main():
     parser.add_argument('--source-index', type=Path, help='소스 JAR의 첫 주석 단서·해시별 색인 CSV')
     parser.add_argument('--review-groups', type=Path, help='현행 계열·우선순위·배포 근거별 요청 묶음 CSV')
     parser.add_argument('--file-review', type=Path, help='별도 검토할 첫 주석과 같은 경로의 클래스 대조 CSV')
+    parser.add_argument('--priority-review', type=Path, help='현행 reconcile 좌표별 기본·소스 JAR 검토 요청 CSV')
     parser.add_argument('--release-poms', type=Path, help='태그 원본 XML과 BOM POM 대조 디렉터리')
     parser.add_argument('--central', type=Path, help='공개 Integration 기본 JAR 고지를 대조할 기존 캐시')
     args = parser.parse_args()
     try:
         export(args.repository, args.output, args.parent_repository, args.text_index,
                source_index=args.source_index, review_groups=args.review_groups, file_review=args.file_review,
-               release_poms=args.release_poms, central=args.central)
+               release_poms=args.release_poms, central=args.central, priority_report=args.priority_review)
     except (OSError, ValueError, RuntimeError, KeyError, ET.ParseError, csv.Error, BadZipFile, EOFError, zlib.error) as exc:
         parser.error(str(exc))
 

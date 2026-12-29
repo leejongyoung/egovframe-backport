@@ -1,21 +1,33 @@
 # 센터 수정 모듈의 고지·소스·재배포 근거 요청안
 
-**2026-12-29 KST · Phase 12-48 · 내부 검토용 · 미승인·미발송 · HOLD.** 먼저 한 좌표의 고지에 한정합니다. 아래 표는 추가 문의를 선별할 내부 자료이지 발송 목록이나 첨부물이 아닙니다.
+**2026-12-29 KST · Phase 13-51 · 내부 검토용 · 미승인·미발송 · HOLD.** 12차 48번에서 선별한 Spring Data JPA 한 좌표만 묻습니다. 아래 표는 내부 대조용이지 발송 목록이나 첨부물이 아닙니다.
 
-- 저장소·소스 위치, 기준 커밋·패치·실제 빌드 입력과 명령, README 제안은 [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)·[기술 문의 검토](supplier.md)에 남깁니다. 여기서 묻는 소스 제공은 **재배포 시 어떤 부분을 어떤 조건으로 제공해야 하는지**입니다. [센터 문의문](center-letter.md)이나 공개 이슈에 이 문안을 덧붙이지 않습니다.
-- [기존 답변](source-review.md)·[공지](https://egovframe.go.kr/home/ntt/nttList.do?menuNo=74&bbsId=6)·[FAQ](https://www.egovframe.go.kr/home/sub.do?menuNo=68)와 문의 이력에서 같은 파일·질문이 해결됐거나 대기 중이면 제외합니다. MongoDB·SFTP도 [기술 문의의 고지 항목](supplier.md#별도-고지-확인)과 한 번만 다룹니다. 남은 질문이 없으면 중단합니다. 수신처 한 곳과 공개 범위·최종 문안의 해시를 정해 [별도 승인](approval.md)받기 전에는 전달하지 않습니다.
+- [실행환경 기술 문의](supplier.md)는 실제 빌드 입력과 게시 이력, [#503](source-review.md)은 Spring 수정 이력·소스 위치와 README 제안, [#505](boot-review.md)는 Boot 지원 범위를 다룹니다. 여기서 묻는 소스 제공은 **재배포할 때 누구에게 무엇을 제공해야 하는지**입니다. [기존 센터 문의문](center-letter.md)이나 공개 이슈에 이 문안을 덧붙이지 않습니다.
+- [공지](https://egovframe.go.kr/home/ntt/nttList.do?menuNo=74&bbsId=6)·[FAQ](https://www.egovframe.go.kr/home/sub.do?menuNo=68)와 문의 이력에서 같은 파일·질문이 해결됐거나 대기 중이면 제외합니다. 남은 질문이 없으면 중단합니다. 이 본문은 [공개 범위 검사](package.md) 대상이 아닙니다. 수신처 한 곳과 공개 범위·최종 문안의 해시를 정해 [별도 승인](approval.md)받기 전에는 전달하지 않습니다.
 
 ## 문의 본문
 
 **수신: 표준프레임워크센터 실행환경 배포·라이선스 담당자님**
-**제목: Spring Data JPA 3.5.13-egov.2 고지와 센터 수정 모듈의 배포 근거 확인 요청**
+
+**제목: Spring Data JPA 3.5.13-egov.2의 고지 원문과 재배포 조건 확인 요청**
 
 안녕하세요. `org.springframework.data:spring-data-jpa:3.5.13-egov.2`의 [기본 JAR](https://maven.egovframe.go.kr/maven/org/springframework/data/spring-data-jpa/3.5.13-egov.2/spring-data-jpa-3.5.13-egov.2.jar)과 [소스 JAR](https://maven.egovframe.go.kr/maven/org/springframework/data/spring-data-jpa/3.5.13-egov.2/spring-data-jpa-3.5.13-egov.2-sources.jar)에서 루트 `notice.txt` 첫 행이 모두 `Spring Data JPA 2.7 M2 (2021.2.0)`입니다. 두 고지 원문의 SHA-256은 `fcd558a5cc07c4536c46bb383405ec5d8c9cfd71d6ddbc7e40230bb82ef1c069`입니다.
 
-1. 이 제목이 어느 코드에 해당하나요? **소스와 바이너리 각각**에 유지할 고지 원문과 센터 수정분 표시 위치를 안내해 주실 수 있을까요? 정정하셨다면 공지와 교체 전후 좌표·파일 해시·게시일도 부탁드립니다.
-2. [모듈 POM](https://maven.egovframe.go.kr/maven/org/springframework/data/spring-data-jpa/3.5.13-egov.2/spring-data-jpa-3.5.13-egov.2.pom)의 상위 POM에서 확인한 선언은 센터 수정분 어디까지 적용되나요? LICENSE에 기재된 소스 제공 관련 조건이 적용되는 구성 요소와 버전, 원본 그대로 또는 수정·재포장해 전달할 때 형태별로 필요한 자료와 별도 허가 범위를 알려 주세요.
+1. **고지 원문** — 이 제목은 어느 코드에 해당하나요? 소스와 바이너리 각각에 유지할 고지 원문과 센터 수정분 표시 위치를 부탁드립니다. 정정하셨다면 공지와 교체 전후 좌표·파일 해시·게시일도 알려 주세요.
+2. **권리자와 적용 범위** — [모듈 POM](https://maven.egovframe.go.kr/maven/org/springframework/data/spring-data-jpa/3.5.13-egov.2/spring-data-jpa-3.5.13-egov.2.pom)의 상위 [spring-data-parent 3.5.13](https://repo.maven.apache.org/maven2/org/springframework/data/build/spring-data-parent/3.5.13/spring-data-parent-3.5.13.pom)에 있는 Apache License 2.0 선언은 센터 수정분 어디까지 적용되나요? 원본과 수정분의 권리자, 별도 조건이 적용되는 구성 요소·버전과 근거 조항을 알려 주세요.
+3. **재배포 조건** — 제3자에게 원본 그대로 전달할 때와 수정·재포장할 때를 나눠, 소스와 바이너리별로 필요한 라이선스 사본·귀속·변경 표시와 별도 허가 범위를 알려 주세요. `license.txt`의 소스 제공 조건이 적용된다면 대상 파일·수신자·제공 방식도 부탁드립니다. 해당 사항이 없다면 그 근거를 안내해 주세요.
 
-회신 근거로 게시일, POM·기본 JAR·소스 JAR 각각의 SHA-256, 인용 가능한 공식 문서의 고정 주소와 적용 범위를 부탁드립니다. 일부만 확인 가능하다면 고지부터 안내 부탁드립니다. 감사합니다.
+어느 게시본에 대한 설명인지 확인할 수 있도록 게시일과 POM·기본 JAR·소스 JAR 각각의 SHA-256, 인용 가능한 공식 문서의 고정 주소를 부탁드립니다. 일부만 확인 가능하다면 고지부터 안내 부탁드립니다. 감사합니다.
+
+## JPA 회신에서 확인할 것 · 내부용
+
+12차 `license-evidence.csv`에서 [세 파일과 고지 원문 해시](../upstream/notice-audit.md) 및 [중간 부모와 공통 부모](../upstream/notices.md)를 각각 대조합니다. 같은 좌표라도 **JAR 전체 해시와 내부 문서 해시는 대체할 수 없습니다.**
+
+| 질문 | 12차 관측 | 필요한 답변 |
+| --- | --- | --- |
+| 1 · 고지 | 양쪽 `notice.txt`가 바이트까지 같지만 제목은 배포 버전과 다릅니다. | 해당 제목을 유지할 대상과 이유 또는 대체 원문·적용 게시본. 제목만으로 실제 코드 버전을 추정하거나 임의로 고치지 않습니다. |
+| 2 · 권리자 | 모듈과 `spring-data-jpa-parent:3.5.13-egov.2`에는 직접 선언이 없습니다. `source-headers.csv`에서 첫 주석에 조사 문구가 없는 파일은 36개이며 `org/springframework/data/jpa/mapping/package-info.java`는 그중 한 예입니다. | 수정분과 예외 파일별 권리자·조건의 근거. 부모 선언이나 예시 한 파일에 대한 설명을 36개 전체에 적용하지 않습니다. |
+| 3 · 재배포 | 두 JAR의 `license.txt` SHA-256은 모두 `90aa4a23c24e6120e00ced9b3a8a3b15524c07ac522c03e92a755a709f93c1f7`입니다. | 원본·수정본 각각의 소스·바이너리별 의무와 예외를 기록합니다. 같은 문구가 있다고 특정 구성 요소가 포함됐거나 소스 제공 의무가 생겼다고 보지 않습니다. |
 
 ## 현행 계열에서 먼저 대조할 39개
 

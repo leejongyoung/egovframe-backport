@@ -1,18 +1,13 @@
 --- a/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/FilehandlingServiceTest.java
 +++ b/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/FilehandlingServiceTest.java
-@@ -474,6 +474,14 @@
+@@ -474,6 +474,9 @@
          FileSystemManager manager = VFS.getManager();
          FileObject baseDir = manager.resolveFile(System.getProperty("user.dir"));
          FileObject file = manager.resolveFile(baseDir, "testfolder/file1.txt");
 -        FileObject fo = manager.resolveFile(file.getName().getPath(), opts);
-+        FileObject fo = manager.resolveFile(file.getName().getURI(), opts);
-+        assertEquals(file.getName().getRootURI(), fo.getName().getRootURI());
-+        assertEquals(file.getName().getURI(), fo.getName().getURI());
++        String input = VfsControl.input(file.getName());
++        FileObject fo = manager.resolveFile(input, opts);
++        VfsControl.beforeCreate(file, fo);
          fo.createFile();
-+        assertTrue(fo.isFile());
-+        assertTrue(new File("testfolder/file1.txt").isFile());
-+        UserAuthenticator resolved = DefaultFileSystemConfigBuilder.getInstance()
-+                .getUserAuthenticator(fo.getFileSystem().getFileSystemOptions());
-+        assertNotNull("missing authenticator", resolved);
-+        assertSame(auth, resolved);
++        VfsControl.afterCreate(fo, auth);
      }

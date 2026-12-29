@@ -26,6 +26,17 @@ python3 -m tools.run_matrix --offline --integrations
 - 통합 모드는 `verification/sample/target/<프로필>/`의 `*.java.download` 중 [예제 POM](sample/pom.xml)이 지정한 원본만 새 작업 폴더에 가져온다. 두 계열 모두 SHA-256을 먼저 확인하므로 GitHub에서 다시 받지 않는다. 예제에만 `clean` 대신 새 폴더에서 `test`를 실행한다. POM의 원본·MVC JAR 검사도 그대로 적용한다. 이전 클래스·시험 XML과 Gradle 작업 결과는 재사용하지 않는다.
 - 필수 캐시가 없거나 해시가 다르면 실패한다. 온라인으로 재시도하거나 다른 버전으로 대체하지 않는다. 해시 불일치는 기존 근거를 보존한 채 조사한다. 오프라인 옵션은 의존성 해석을 제어하며 네트워크 차단 장치가 아니다. Tomcat의 루프백 통신은 필요하다.
 
+개인 Maven 저장소나 기존 프로젝트의 `target/`과 분리하려면 첫 실행부터 같은 `--cache-dir`을 지정한다. 다음 예에서 온라인 준비는 한 번만 필요하다.
+
+```sh
+python3 -m tools.run_matrix --cache-dir build/matrix-cache --integrations
+python3 -m tools.run_matrix --cache-dir build/matrix-cache --integrations --offline
+```
+
+두 명령 모두 임시 프로젝트에서 시험한다. 지정 폴더의 `repository/`는 Maven 저장소, `gradle/`은 온라인 준비용 Gradle 홈이다. 오프라인에서는 이 홈의 `caches/`만 읽는다. `samples/<프로필>/`에는 통합 시험에서 해시를 확인한 예제 원본만 남겨 프로젝트를 `clean`해도 재사용한다. 공통 시험만 할 때는 두 명령에서 `--integrations`를 뺀다. 캐시를 동시에 갱신하거나 게시하지 않는다.
+
+오프라인에서는 JVM을 찾기 전에 두 도구의 계열별 Servlet API JAR과 Gradle 메타데이터 유무부터 확인한다. 지정한 폴더에서 빠진 입력을 기본 캐시로 보충하지 않는다. 전체 의존성과 플러그인은 각 도구가 실행 중에 확인하므로 사전 확인만으로 통과를 판정하지 않는다.
+
 ## 실행
 
 `verification/`에서 **한 번에 한 계열만** 선택한다. Maven 3.9.16과 Gradle 9.9.4를 기준으로 하며 래퍼는 포함하지 않는다. 두 도구를 같은 JDK에서 먼저 비교하려면 JDK 17을 사용한다.

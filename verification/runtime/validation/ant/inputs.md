@@ -1,6 +1,38 @@
 # Validation 0.9 · 보관 입력과 도구 버전 대조
 
-**2026-12-29 KST · 4.3.2 원본 판정 보류(HOLD).** Ant 재구성 기록과 `javac -g` 조립 JAR의 클래스 트리 SHA-256이 같고, 센터와 다른 **209개 경로도 전부 같다**. 두 실험의 JDK 업데이트와 소스 줄바꿈은 달랐다. 이 조합을 바꿔도 결과가 같았다는 관측이지, 개별 요인의 효과나 센터 컴파일러를 식별한 결과는 아니다.
+**2026-12-29 KST · 4.3.2 원본 판정 보류(HOLD).** 새 대조에서 소스 줄바꿈, Ant와 직접 `javac` 호출, 같은 업데이트의 JDK 배포판을 각각 바꿔도 클래스 바이트는 418개 모두 같았다. 디버그 옵션을 줄이면 센터 일치가 **209 → 84 → 0개**로 줄어든다. 이 범위에서는 `-g`를 유지한다. 센터 컴파일러나 원본 명령을 식별한 것은 아니다.
+
+## 한 조건씩 바꿔 다시 컴파일하기
+
+아래 [보관 입력](#오프라인-실행)과 [고정 Docker 이미지](../README.md), 같은 `java.version`에 공급자가 다른 JDK 8 두 개가 필요하다. 예시는 macOS의 [Zulu와 Corretto](../../../jdk-vendors.md)다. `tools.jdks`가 이미 Corretto를 골랐다면 첫 경로에 다른 공급자의 JDK를 직접 지정한다. 다운로드하지 않는다.
+
+```sh
+mkdir -p build/phase13/08 &&
+out=$(mktemp -d build/phase13/08/run-XXXXXX) &&
+base=$(mise exec python@3.12.16 -- python -B -m tools.jdks --home 8) &&
+mise exec python@3.12.16 -- python -B -m verification.runtime.validation.ant.inputs \
+  --home "$base" "$PWD/build/phase7/corretto8/Contents/Home" >"$out/paired.json" &&
+jq '.paired | {jdks, matches: (.runs | map_values(.identical_classes)),
+    changed: (.comparisons | map_values(.changed))}' "$out/paired.json"
+```
+
+[대조기](pairs.py)는 보관 기록을 검산한 뒤 새로 여덟 번 컴파일했다. 아래 첫 여섯 쌍은 네트워크가 없는 동일 이미지의 Temurin `1.8.0_504-b01`, 마지막 쌍은 macOS arm64의 Zulu와 Corretto `1.8.0_514-b01`이다. 태그와 센터의 Java 원문은 정규화하지 않았다. 매번 같은 3단계·12개 의존성과 빈 출력 경로를 쓰고, 센터 기본 JAR은 컴파일에 넣지 않았다.
+
+| `paired.comparisons` | 왼쪽 → 오른쪽 (첫 행 외에는 센터 소스) | 두 출력 간 바뀐 클래스 / 418 | 센터 일치 수 |
+| --- | --- | ---: | ---: |
+| `source` | Ant `debug=true`에서 태그 → 센터 (314개 줄바꿈 차이) | 0 | 209 → 209 |
+| `ant_debug` | Ant `debug=true` → `false` | 418 | 209 → 0 |
+| `driver_full` | Ant `debug=true` → 직접 `javac -g` | 0 | 209 → 209 |
+| `driver_none` | Ant `debug=false` → 직접 `javac -g:none` | 0 | 0 → 0 |
+| `javac_default` | `javac -g` → 옵션 생략 | 333 | 209 → 84 |
+| `javac_none` | `javac -g` → `-g:none` | 418 | 209 → 0 |
+| `jdk_distribution` | 호스트 `javac -g`에서 Zulu → Corretto | 0 | 209 → 209 |
+
+여덟 조건 모두 경로·major는 센터와 418/418개 일치했고, 클래스 트리 해시는 각각 대응하는 과거 `javac` 조건과 같았다. `FieldChecks.class`는 어느 조건에서도 센터와 다르다. `-g`에서 옵션을 생략할 때 바뀐 333개 중 125개는 센터 일치를 잃었고, 208개는 전후 모두 센터와 다르다. 어느 쌍에서도 새 센터 일치는 없었다.
+
+- `paired.jdks`는 이번 실행에서 읽은 값이다. 이미지에서 `java`·`javac` 버전과 Ant의 실제 공급자·런타임 출력을 대조한다. 호스트 두 배포판은 VM 빌드와 부트 클래스 경로도 달라질 수 있다. 호스트와 이미지를 비교해 업데이트 하나의 효과로 해석하지 않는다.
+- `runs`의 `identical_classes`는 **센터**와 일치한 수, `comparisons`의 `changed`는 **두 재컴파일본끼리** 바뀐 수다. `changed_paths`에는 센터 일치로 바뀐 `gained_vs_center`, 일치를 잃은 `lost_vs_center`와 두 번 다 센터와 다르지만 서로도 다른 경로(`changed_both_unmatched`개)가 포함된다. `field_checks_changed`도 두 출력 사이의 차이다.
+- `same_tree_as_historical_mode`는 지정한 과거 `javac` 조건과 트리 해시만 대조한다. 기존 JSON의 JDK 누락을 이번 실행값으로 메우지 않는다. `recompiled=true`여도 원본 명령·공식 재현성·배포 승인을 뜻하지 않는다. 클래스 경로나 major, 입력, JDK 대조 또는 컴파일 실패는 종료 1이고, 바이트 차이는 측정값으로 남긴다.
 
 ## 서로 다른 버전 표기의 출처
 
@@ -30,9 +62,7 @@ Ant 기록과 `-g` 조립본의 클래스 트리 해시는 `d599968c103153f3604c
 저장소 루트에서 [읽기 전용 대조 입력](../README.md)과 이전 실행 기록이 필요하다. [검사기](inputs.py)는 도구 실행·다운로드·재컴파일 없이 결과를 표준 출력으로 보낸다.
 
 ```sh
-mkdir -p build/phase12/07
-mise exec python@3.12.16 -- python -B -m verification.runtime.validation.ant.inputs \
-  > build/phase12/07/inputs.json
+mise exec python@3.12.16 -- python -B -m verification.runtime.validation.ant.inputs
 ```
 
 - 기본 경로: `--source build/phase9/12/pristine43`, `--repository build/phase7/center`, `--historical build/phase9/01`, `--assembly build/phase9/03`, `--deps build/phase9/03/deps`, `--ant-dir build/phase11/01`(`tools/`·`report.json`), `--variants build/phase10/02/options.json`.

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>로그인 · 모아 업무포털</title>
+  <link rel="stylesheet" href="portal.css">
+  <script defer src="portal.js"></script>
+</head>
+<body class="login">
+  <main class="login-card">
+    <div class="cover">
+      <div class="brand"><span class="logo" aria-hidden="true"></span>모아 <span>업무포털</span></div>
+      <p>시민과 만나는 일,<br>신청부터 승인까지.</p>
+      <svg viewBox="0 0 360 155" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true">
+        <circle cx="261" cy="57" r="42" fill="currentColor" opacity=".22" stroke="none"/>
+        <path d="M0 120h41V86l45-23 44 23v34h28V50h56v70h24V98l40-22 40 22v22h42M0 129h360M0 137h145m15 0h57m8 0h97M53 118V92m14 26V92m18 26V92m18 26V92m14 26V92M158 49l28-17 28 17M186 32V9l24 6-24 6M173 60v57m13-57v57m13-57v57m56-13v13m14-13v13m15-13v13m15-13v13"/>
+      </svg>
+    </div>
+    <form id="login" method="post" action="../loginProcess">
+      <p class="eyebrow">전자정부 표준프레임워크 · 통합 시험용</p>
+      <h1>로그인</h1>
+      <label>시험 계정<select name="username"><option value="editor">신청 담당자 · editor</option><option value="approver">승인 담당자 · approver</option></select></label>
+      <label>비밀번호<input type="password" name="password" autocomplete="current-password" required></label>
+      <input type="hidden" name="_csrf">
+      <p role="alert" id="feedback"></p>
+      <button class="primary" disabled>로그인</button>
+      <p class="hint">실행할 때 설정한 시험용 비밀번호를 사용하세요. 실제 업무 자료는 입력하지 마세요.</p>
+    </form>
+  </main>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import json
 import unittest
 from collections import Counter
 
@@ -72,6 +73,42 @@ class ReviewRouteTests(unittest.TestCase):
                 self.schedules[key] = schedule
         with self.assertRaisesRegex(ValueError, '공개 목록'):
             self.classify(dict(row, comparison='limited'))
+
+    def test_release_body_mentions_are_scoped_exact_ids_even_in_links(self):
+        link = review_routes.release_url(self.project, '7.0.12')
+        release = {'html_url': link, 'tag_name': 'v7.0.12', 'draft': False, 'published_at': '2026-12-17T18:01:07Z',
+                   'body': 'https://spring.io/security/cve-2026-59451/ CVE-2026-594510 CVE-2026-59495'}
+        scope = {'CVE-2026-59451', 'CVE-2026-5945'}
+        parsed = review_routes.release_record(link, json.dumps(release), scope)
+        self.assertEqual(parsed['mentions'], ['CVE-2026-59451'])
+        for changes in ({'body': ' '}, {'tag_name': 'v7.1.1'}, {'draft': True}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, '릴리스'):
+                review_routes.release_record(link, json.dumps(release | changes), scope)
+
+    def test_one_products_release_mention_cannot_fill_another_release_or_the_center(self):
+        row = self.rows['4.3.2']
+        vendor = review_routes.vendor_url(self.project)
+        note = review_routes.release_url(self.project, '7.1.1')
+        other = review_routes.release_url(self.project, '7.0.12')
+        sources = {
+            vendor: {'versions': ['6.2.22'], 'generations': {'5.3.x': {
+                'initialRelease': '2020-10', 'ossSupportEnd': '2024-08', 'enterpriseSupportEnd': '2029-07'}}},
+            review_routes.center_url('4.3.2'): {'mentions': []},
+            review_routes.release_url(self.project, '7.0.11'): {'mentions': []},
+            note: {'mentions': [row['cve']]},
+            other: {'mentions': []},
+        }
+        values = review_routes.vendor_evidence(row, self.public, self.schedules, sources)
+        details = dict(zip(review_routes.VENDOR_FIELDS, values, strict=True))
+        self.assertEqual(details['vendor_schedule'], 'changed')
+        self.assertEqual(details['enterprise_documentation'], 'not-listed')
+        self.assertEqual(details['oss_mentions'], note)
+        self.assertEqual(details['oss_not_mentioned'], other)
+        self.assertEqual(details['boot_4.1.4_product_mention'], 'not-mentioned')
+        self.assertEqual(details['center_mention'], 'not-mentioned')
+        del sources[other]
+        with self.assertRaises(KeyError):
+            review_routes.vendor_evidence(row, self.public, self.schedules, sources)
 
     def test_patch_order_is_numeric_and_only_within_listed_minor(self):
         compare = review_routes.compare_public

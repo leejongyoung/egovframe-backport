@@ -34,23 +34,34 @@
 
 링크 메서드는 최소 0.479초·중앙 0.518초·최대 0.550초였다. 호스트 부하와 OS 캐시는 통제하지 않았다. 이 표본으로 Intel 호스팅 실패의 원인이나 재발률을 추정하지 않는다. 별도 준비 시도(Maven 3.9.12)는 오프라인 캐시에 resources 플러그인 3.3.1이 없어 시험 전에 중단됐다. **HOLD**다.
 
-저장소 루트에서 `MVN`을 Maven 3.9.16의 `bin/mvn` 경로로 지정한다. [실행기](ai-timing/run.py)는 `build/phase5/runtime/objects.git`에서 고정 커밋의 부모 POM·모듈 POM·소스를 매회 새로 풀고 원본 시험 해시를 대조한다. `build/phase7/maven51`은 읽기 전용이며 매회 별도 홈·임시 폴더·JVM에서 [macOS 통신·쓰기 제한](../native/macos.md)과 Maven `-o`를 적용한다.
+## 13단계 17 · 같은 환경의 회차끼리 비교
+
+12단계의 arm64 원본 3회(회당 XML 22개·134건)를 다시 판독했다. 네 메서드 모두 세 번 통과했고 중앙값은 위 표 순서대로 **0.518·0.064·0.039·0.001초**였다. 별도로 [원장](../native/runs.csv)의 Intel ZIP 세 개를 해시·실행 ID·커밋·집계와 대조했다. `archived_intel`의 원본은 `issues: null`(메서드 미상), 대조군은 `{}`(AI core 미통과 없음), 추가 진단만 링크 55행의 시간 초과 신호가 있다. Intel에는 메서드 시간이 없어 로컬 통계에 합산하지 않는다. **세 ZIP과 기존 XML의 재판독이지 새 Intel 실행이 아니다.**
+
+저장소 루트에서 `BASE`는 `build/phase12/18` 아래 완료한 한 묶음(`summary.json`과 `1/`부터 시작하는 회차 폴더), `ORIGINAL`·`CONTROL`·`DIAGNOSTIC`은 각각 위 세 실행의 `*-macos-line51-1.zip`이 있는 폴더로 지정한다. 첫 명령은 기존 자료만 읽어 JSON을 출력한다. 두 번째는 `MVN`에 Maven 3.9.16의 `bin/mvn` 경로를 지정하고 **새로** 세 번 실행한다. 보존 자료 없이 로컬 반복만 하려면 `--baseline`·`--intel`을 생략한다.
 
 ```bash
-MVN="${MVN:?}" mise exec python@3.12.16 -- python -m verification.runtime.controls.ai-timing.run --runs 3
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.ai-timing.run \
+  --replay "${BASE:?}" --intel "${ORIGINAL:?}" "${CONTROL:?}" "${DIAGNOSTIC:?}"
+MVN="${MVN:?}" mise exec python@3.12.16 -- python -B -m verification.runtime.controls.ai-timing.run \
+  --runs 3 --baseline "$BASE" --intel "$ORIGINAL" "$CONTROL" "$DIAGNOSTIC"
 ```
 
-2–5회 중 미리 정한 횟수만 실행한다. 실패한 시험을 재시도하거나 통과로 덮지 않는다. `build/phase12/18` 아래 새 디렉터리의 `summary.json`에 회차별 결과와 네 메서드의 최소·중앙·최대를 남긴다. 원시 로그와 XML은 공개하지 않는다. 종료 0은 전부 통과, 1은 미통과 또는 Maven 실패, 2는 인자 오류·수집 불완전·회차당 프로세스 120초 초과다. 불완전하거나 프로세스 제한에 걸리면 중단하며 JUnit 시간 초과로 세지 않는다.
+[실행기](ai-timing/run.py)는 `build/phase5/runtime/objects.git`에서 고정 커밋의 부모 POM·모듈 POM·소스를 매회 새로 풀고 원본 시험 해시를 대조한다. `build/phase7/maven51`은 읽기 전용이며 매회 별도 홈·임시 폴더·JVM에서 [macOS 통신·쓰기 제한](../native/macos.md)과 Maven `-o`를 적용한다. 모델 호출 없이 AI core만 사전에 정한 2–5회 직렬 실행한다. 제한 시간 변경이나 실패 재시도는 없다. 새 결과는 `build/phase13/17` 아래 별도 폴더의 `summary.json`에 남긴다. 원시 로그와 XML은 공개하지 않는다.
+
+- `--baseline`은 별도 묶음의 회차별 XML을 다시 읽어 집계와 대조한다. 커밋·macOS·아키텍처·CPU 모델/논리 수·Java/javac가 같고 각 XML의 OS·JVM 공급사/빌드·인코딩·언어가 일치해야 한다. **측정 당시 부하와 캐시까지 같다는 뜻은 아니다.**
+- `runs[].evidence`는 미통과의 종류·예외·원인·시험 행을 남긴다. `case_seconds`는 원본 제한 행·호출당 초와 결과별 회차(`outcomes`)를 표시한다. 최소·중앙·최대는 통과한 메서드 전체 시간만 사용하며, 양쪽 모두 전 회차 통과한 메서드에만 `baseline.median_delta_seconds`(현재 − 기준, 초)가 있다. 메서드 시간에서 제한 시간을 빼서 시간 초과 여부를 추정하지 않는다.
+- 종료 0은 현재 로컬 묶음 전부 통과, 1은 해당 묶음의 미통과 또는 Maven 실패, 2는 인자·근거·환경 불일치 또는 회차당 프로세스 120초 초과다. 수집 불완전이나 프로세스 시간 초과는 중단하고 JUnit 시간 초과로 세지 않는다. 과거 Intel 실패와 배포 **HOLD**는 종료 0이어도 바뀌지 않는다.
 
 ## 보존 자료 판독
 
-저장소 루트에서 기존 자료만 읽는다. 새 Maven 실행·모델 호출·서비스 기동은 없다. 두 번째 명령의 `CONTROL`은 [호스팅 대조군](../native/README.md)의 검증된 `control-macos-line51-<시도>` 압축 해제 디렉터리다.
+저장소 루트에서 기존 자료만 읽는다. 새 Maven 실행·모델 호출·서비스 기동은 없다. 두 번째 명령의 `EXTRACTED`는 [호스팅 대조군](../native/README.md)의 검증된 `control-macos-line51-<시도>` 압축 해제 디렉터리다.
 
 ```bash
-mise exec python@3.12.16 -- python -m verification.runtime.controls.macos_ai \
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.macos_ai \
   --source build/phase8/05/source51 --reference
-mise exec python@3.12.16 -- python -m verification.runtime.controls.macos_ai \
-  --source build/phase7/source51 --control "${CONTROL:?}"
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.macos_ai \
+  --source build/phase7/source51 --control "${EXTRACTED:?}"
 ```
 
 원본 시험 파일의 상대 경로와 바이트를 SHA-256으로 확인하고 134개 메서드를 식별한다. `--reference`는 보존된 22개 XML의 전체 사례와 JVM을 대조한다. `--control`은 `revision.json`, `work/result.json`, `work/cases.json`에서 원본 커밋·Intel·[파일 처리 패치](beta-offline-io.md) 해시·집계와 미통과 목록을 대조한다. 대조군에는 통과 메서드별 시간은 없다. 종료 2는 판독 불가, 1은 AI 미통과 또는 전체 Maven 실패, 0은 선택 자료의 대조 성공이다. 대조군의 실패 식별자를 과거 원본에 소급하지 않는다. 제한 완화·생략·재시도 없이 **HOLD**를 유지한다.

@@ -1,5 +1,7 @@
-"""Beta-2 writer의 재시도와 예외 종료 후 핸들을 Linux에서 독립 대조한다."""
+"""Beta-2 writer의 Linux 자원 수명 또는 이전 Windows 두 실행의 재시도 사례를 대조한다."""
 
+import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -8,8 +10,10 @@ import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from zipfile import BadZipFile
 
-from verification.runtime.controls.windows_batch import BATCH, inventory
+from tools import native_compare, receipt_archive
+from verification.runtime.controls.windows_batch import BATCH, MODULE, inventory
 
 HERE = Path(__file__).resolve().parent
 BUILD = HERE.parents[3] / 'build'
@@ -19,6 +23,46 @@ PACKAGE = 'org.egovframe.rte.bat.core.item.file'
 WRITER = 'EgovSafeFlatFileItemWriter'
 TEST = WRITER + 'ChunkRetryTest'
 RELATIVE = BATCH / 'src/test/java' / PACKAGE.replace('.', '/') / (TEST + '.java')
+METHOD = 'testRetriedChunkAfterRollbackIsNotRejectedWhenActualFileSizeIsWithinLimit'
+
+
+def retry_issue(project, issues, diagnostic):
+    retries = [item for item in issues if item['module'] == MODULE and item['classname'] == PACKAGE + '.' + TEST]
+    counts = (project['xml'], project['tests'], project['passed'], project['skipped'])
+    if counts != (48, 171, 170 if diagnostic else 169, 0):
+        raise ValueError('Windows Batch 실행 범위 불일치')
+    if diagnostic:
+        if retries:
+            raise ValueError('Windows 추가 진단에 재시도 시험 미통과 기록이 남음')
+        return None
+    issue, = retries
+    if (issue['name'], issue['status'], issue['type'], issue['cause']) != (
+            METHOD, 'error', 'org.junit.platform.commons.JUnitException', 'java.io.IOException'):
+        raise ValueError('Windows 재시도 시험 오류·원인 불일치')
+    return issue
+
+
+def windows_history(root):
+    pins = native_compare.sources()
+    results = []
+    for variant, pin in [('control', native_compare.RUNS['control']), ('diagnostic', native_compare.DIAGNOSTIC)]:
+        record = receipt_archive.approved(pin['id'], pin['attempt'], pins)
+        if record['variant'] != variant or record['commit'] != pin['sha']:
+            raise ValueError('Windows 실행 구분·커밋 불일치')
+        name = f"{variant}-windows-line51-{pin['attempt']}"
+        job = record['jobs'][name]
+        path = root / pin['id'] / f'{name}.zip'
+        result, cases = receipt_archive.read_job(path, record, job, pins['line51'])
+        diagnostic = variant == 'diagnostic'
+        if diagnostic:
+            cases.pop('diagnostic')
+        patches = native_compare.patches('line51', diagnostic='windows' if diagnostic else None)
+        native_compare.check_cases(cases, result['projects'], 'windows', 'line51', patches)
+        project = result['projects'][MODULE]
+        issue = retry_issue(project, cases['issues'], diagnostic)
+        results.append(dict(run=pin['id'], attempt=pin['attempt'], zip_sha256=job['zip_sha256'],
+                            batch=project, retry_issue=issue))
+    return dict(evidence='archived-windows-x64', method=METHOD, runs=results)
 
 
 def classpath():
@@ -48,6 +92,10 @@ def prepare(work):
         clean = work / arm / 'junit'
         clean.mkdir(parents=True)
         shutil.copyfile(trial, clean / trial.name)
+        if arm == 'original':
+            step_test = SOURCE / RELATIVE.parent / (WRITER + 'Test.java')
+            shutil.copyfile(step_test, clean / step_test.name)
+            shutil.copyfile(HERE / 'StepLifecycleTest.java', clean / 'StepLifecycleTest.java')
         probe = clean.parent / 'probe'
         probe.mkdir()
         text = trial.read_text(encoding='utf-8')
@@ -92,14 +140,20 @@ def run(work):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--windows-history', type=Path, metavar='DIR', help='로컬 실행 대신 두 실행 ID 폴더의 ZIP 대조')
+    args = parser.parse_args()
     try:
-        out = BUILD / 'phase12/16'
+        if args.windows_history:
+            print(json.dumps(windows_history(args.windows_history), indent=2))
+            return 0
+        out = BUILD / 'phase13/15'
         out.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=out) as tmp:
             prepare(Path(tmp))
             status = run(Path(tmp))
             return status if status in (0, 1) else 2
-    except (OSError, ValueError, KeyError, ET.ParseError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, ET.ParseError, BadZipFile, subprocess.CalledProcessError) as error:
         print(f'입력·실행 환경 확인 필요: {error}', file=sys.stderr)
         return 2
 

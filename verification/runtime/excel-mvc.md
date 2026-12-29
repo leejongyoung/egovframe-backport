@@ -10,6 +10,10 @@
 - MVC의 [EgovMultipartFilesTest](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Presentation/org.egovframe.rte.ptl.mvc/src/test/java/org/egovframe/rte/ptl/mvc/upload/EgovMultipartFilesTest.java#L71-L183) XML 하나에는 외부 클래스 자체가 아니라 `$FileName` 4건·`$MultipleFiles` 6건·`$Resolver` 6건이 들어 있다. XML 수를 클래스 수로 보거나 표시 이름으로 비교하지 않는다.
 - [macOS 원본](line51.md#전체-프로젝트의-기본-시험)은 JDK 17.0.21.1 `clean verify`, [Linux 기본 사본](beta-services/README.md)은 JDK 17.0.20.1 `clean test`이며 외부 URL 시험에만 로컬 입력을 썼다. 둘 다 Maven 3.9.16, 전체 34개 프로젝트 성공, XML 374개, **3,099/3,104**다. Windows 조건부 파일 시험 5건은 XML에 있으나 건너뛰었다. POM에서 시험을 끈 네 프로젝트와 별도 서비스 실행은 분모에 넣지 않는다.
 
+## Phase 13 · 선별 실행에서의 생략과 복원
+
+위 전체 실행과 별도로 [통합 판독 명령과 실행별 결과](ai-integrations/README.md)를 참고한다. `selected-D91cfZ5r`에서는 AI 세 모듈이 통과했지만 파일 시험의 외부 호스트 조회 오류 뒤 Excel·MVC가 reactor `SKIPPED`였다. XML은 각각 0개이고 미기록 ID는 각각 65개·212개다. `selected-a6uCvdqG`에서는 파일 시험의 입력을 로컬 스트림으로 바꿨고 Excel 15개 XML·65건, MVC 33개 XML·212건이 모두 원본 선언과 일치해 통과했다. 후자의 결과를 전자에 넣지 않으며 서비스 실행도 별도다.
+
 ## 이전 호스팅 기록 · x64 · 시도 1
 
 [원본](https://github.com/leejongyoung/egovframe-backport/actions/runs/52468091367/attempts/1) → [외부 입력 대조](https://github.com/leejongyoung/egovframe-backport/actions/runs/52474598740/attempts/1) → [추가 진단](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1)을 실행별로 읽었다. [원장](native/runs.csv)의 Beta-2 ZIP 8개에서 전체 집계와 프로젝트 상태를 확인했다. 원본에는 사례 목록이 없고 대조·진단에도 **미통과 ID만** 있다. 통과 건수가 같아도 전체 메서드 일치는 미확인이다.

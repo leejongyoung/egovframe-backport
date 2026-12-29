@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 
 import org.junit.platform.engine.discovery.DiscoverySelectors;
@@ -21,10 +22,17 @@ public final class Lifecycle {
     private static Path output;
     private static boolean overflow;
 
-    private static boolean hasHandle() throws IOException {
+    // 이름이 바뀌거나 삭제돼도 Linux의 같은 장치·inode를 가리키는 핸들을 추적한다.
+    static Object fileKey(Path path) throws IOException {
+        Object key = Files.readAttributes(path, BasicFileAttributes.class).fileKey();
+        assertNotNull(key, "파일 식별자 없음");
+        return key;
+    }
+
+    static boolean hasHandle(Object key) throws IOException {
         try (var entries = Files.newDirectoryStream(Path.of("/proc/self/fd"))) {
             for (var entry : entries) {
-                if (Files.readSymbolicLink(entry).equals(output)) return true;
+                if (key.equals(fileKey(entry))) return true;
             }
         }
         return false;
@@ -33,7 +41,7 @@ public final class Lifecycle {
     // 별도 관측 사본에서만 롤백 직후 호출한다. 예외는 시험 바깥까지 전파돼야 한다.
     static void afterRollback(EgovSafeFlatFileItemWriter<String> writer) throws Exception {
         opened = writer;
-        assertTrue(hasHandle(), "롤백 직후 핸들 미검출");
+        assertTrue(hasHandle(fileKey(output)), "롤백 직후 핸들 미검출");
         assertEquals(0, Files.size(output));
         if (overflow) {
             writer.write(new Chunk<>(List.of("LINE-12")));
@@ -55,7 +63,7 @@ public final class Lifecycle {
             assertNotNull(opened);
             assertEquals(exceptional ? "" : "LINE-1\n", Files.readString(output));
             assertFalse(Files.exists(test.tempDir.resolve("retry.dat")));
-            boolean held = hasHandle();
+            boolean held = hasHandle(fileKey(output));
             assertEquals(!patched, held, "메서드 종료 뒤 핸들 상태");
             System.out.printf("%s %s rollback=0B exit=%dB handle=%s%n",
                     patched ? "finally" : "original", exceptional ? "WriteFailedException" : "retry",
@@ -63,24 +71,32 @@ public final class Lifecycle {
         } finally {
             if (opened != null && !patched) opened.close();
         }
-        assertFalse(hasHandle());
+        assertFalse(hasHandle(fileKey(output)));
         Files.delete(output);
         Files.delete(test.tempDir);
+    }
+
+    private static void junit(String arm, String name, int count) {
+        var request = LauncherDiscoveryRequestBuilder.request().selectors(
+                DiscoverySelectors.selectClass(Lifecycle.class.getPackageName() + "." + name)).build();
+        var listener = new SummaryGeneratingListener();
+        LauncherFactory.create().execute(request, listener);
+        var summary = listener.getSummary();
+        summary.printFailuresTo(new PrintWriter(System.err, true));
+        assertEquals(0, summary.getTotalFailureCount());
+        assertEquals(count, summary.getTestsFoundCount());
+        assertEquals(count, summary.getTestsSucceededCount());
+        System.out.printf("%s %s JUnit %d/%d PASS%n", arm, name, summary.getTestsSucceededCount(), count);
     }
 
     public static void main(String[] args) throws Exception {
         if (Runtime.version().feature() != 17) throw new IllegalStateException("JDK 17 필요");
         if (args[0].equals("junit")) {
-            var request = LauncherDiscoveryRequestBuilder.request().selectors(
-                    DiscoverySelectors.selectClass(EgovSafeFlatFileItemWriterChunkRetryTest.class)).build();
-            var listener = new SummaryGeneratingListener();
-            LauncherFactory.create().execute(request, listener);
-            var summary = listener.getSummary();
-            summary.printFailuresTo(new PrintWriter(System.err, true));
-            assertEquals(0, summary.getTotalFailureCount());
-            assertEquals(1, summary.getTestsFoundCount());
-            assertEquals(1, summary.getTestsSucceededCount());
-            System.out.println(args[1] + " JUnit PASS");
+            junit(args[1], "EgovSafeFlatFileItemWriterChunkRetryTest", 1);
+            if (args[1].equals("original")) {
+                junit("original", "EgovSafeFlatFileItemWriterTest", 5);
+                junit("independent", "StepLifecycleTest", 6);
+            }
         } else {
             boolean patched = args[1].equals("finally");
             observe(patched, false);

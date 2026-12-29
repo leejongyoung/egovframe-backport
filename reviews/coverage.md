@@ -10,6 +10,34 @@
 
 같은 권고라도 두 계열의 근거를 합치지 않는다. 공통 31건은 두 번, 두 번째 계열만 대상인 7건은 한 번 센다. [Boot](boot.md), [이전 권고](../advisories/prior.csv), [공식 조치 이력](../history/official.csv)은 이 집계에 포함하지 않는다.
 
+## 13차 · 공급자 릴리스에서 번호를 찾을 수 있는가
+
+**2026-12-29 · 기존 38개 번호, 69행 한정.** Spring 권고에 적힌 공개 수정판 중 한 판 이상에서 해당 번호를 언급한 릴리스 본문은 **53행**에 연결됐다. 센터 [4.3.2-Final](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v4.3.2-Final)과 [5.1.0-Beta-2](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)의 릴리스 본문에는 **0행**이었다. 두 센터 릴리스의 게시일은 11월 17일(UTC)로 [권고 공개일](../advisories/evidence.md)보다 이르다. **번호가 없어도 미반영으로 판정하지 않는다. 언급이 있어도 센터판이나 실제 배포물의 수정 반영은 입증되지 않는다.** 69행 모두 `remediation=unverified`이며 두 계열과 `egov.3`은 HOLD다.
+
+| 실행환경 | 권고에 기재된 모든 OSS 판에서 언급 | 일부 판에서만 언급 | 어느 판에도 언급 없음 | 합계 |
+| --- | ---: | ---: | ---: | ---: |
+| 4.3.2 | 22 | 1 | 8 | 31 |
+| 5.1.0-Beta-2 | 29 | 1 | 8 | 38 |
+| 합계 | **51** | **2** | **16** | **69** |
+
+- **일부 언급 2행** — [Integration 59494](https://spring.io/security/cve-2026-59494/)는 [7.2.1](https://github.com/spring-projects/spring-integration/releases/tag/v7.2.1)·[7.1.4](https://github.com/spring-projects/spring-integration/releases/tag/v7.1.4)에 있고 [7.0.9](https://github.com/spring-projects/spring-integration/releases/tag/v7.0.9)에는 없다. 같은 제품의 다른 판으로 근거를 옮기지 않는다.
+- **언급 없음 16행** — 양쪽 공통 8개 번호다. Framework [7.0.11](https://github.com/spring-projects/spring-framework/releases/tag/v7.0.11)은 `123897`, [7.1.1](https://github.com/spring-projects/spring-framework/releases/tag/v7.1.1)·[7.0.12](https://github.com/spring-projects/spring-framework/releases/tag/v7.0.12)는 `123889·123896·59451·59495·59496`, Security [7.1.3](https://github.com/spring-projects/spring-security/releases/tag/7.1.3)·[7.0.9](https://github.com/spring-projects/spring-security/releases/tag/7.0.9)는 `59273·59400`이다. 번호는 `CVE-2026-` 뒤의 값이다. 릴리스 본문에 없다는 이유로 권고의 수정판 표기를 지우지 않는다.
+- **전환 조합** — 아래 12차 대조에서 판 번호가 일치한 54행 중 48행(4.1.3), 15행 중 5행(4.1.4)에서 해당 **제품** 릴리스 본문에도 번호가 있었다. 4.1.4의 `later` 54행은 언급 0행이다. 후속판의 포함 여부와 실제 배포 좌표·사용 조건은 별도 근거가 필요하다.
+- **같은 계열 유지** — [Framework](https://enterprise.spring.io/page-data/projects/spring-framework/page-data.json)·[Security](https://enterprise.spring.io/page-data/projects/spring-security/page-data.json)·[Integration](https://enterprise.spring.io/page-data/projects/spring-integration/page-data.json)의 공개 자료에서 관리 계열 6개의 최초 공개·OSS 종료·Enterprise 종료 월이 [지원표](../compatibility/support.csv)와 일치했다. 권고에 기재된 구독 수정판 10개(제품과 버전의 쌍) 모두 해당 제품 `documentation[].version`에 있었다. 문서 목록은 그 번호에 대한 조치 내역이나 구독 권한이 아니다.
+
+저장소 루트에서 아래처럼 실행한다. 처음 수집할 때만 `--online`을 추가한다. 이때 공개된 Spring Enterprise 제품 자료 3개와 공식 GitHub 릴리스 13개(권고의 OSS 판 10개, 추가 비교용 [Security 7.1.4](https://github.com/spring-projects/spring-security/releases/tag/7.1.4), 센터 2개)를 읽는다. Spring 권고 원장은 기존 정규화본과 대조한다. 상용 문서 본문·소스·바이너리나 연결된 이슈는 조회하지 않는다.
+
+```sh
+python3 -m tools.review_routes --input build/phase9/38/public-spring.json \
+  --repository build/phase3/maven --repository build/phase10/24 \
+  --vendor-data build/phase13/45/vendor.json --output build/phase13/45/routes.csv
+```
+
+`--vendor-data`는 공개 일정·문서 버전, 릴리스별 게시 시각과 기존 번호 중 언급 목록을 보관한다. 이번 정규화본의 SHA-256은 `7e46c0e065b26e20b02082359991c7368546037eed261763c143d032124ce03a`다. 다시 수집할 때는 새 경로를 사용한다. 저장본으로 재실행하면 네트워크 없이 다음 열을 붙인다.
+
+- `vendor_source`에서 `vendor_schedule`(세 월 값 `same`/`changed`)과 `enterprise_documentation`(같은 제품의 해당 수정판 `listed`/`not-listed`)을 확인한다. `changed`이면 지원표를 다시 확인한다. 기존 일정과 전환 경로는 자동 수정하지 않는다.
+- `oss_mentions`·`oss_not_mentioned`는 `oss_fixes`의 제품 릴리스 링크를 언급 유무로 나눈다. `center_release`·`center_mention`은 센터 태그, `boot_<판>_product_mention`은 Boot 4.1.3·4.1.4가 관리하는 제품판의 결과다. `mentioned`는 GitHub 릴리스 `body`에서 해당 번호 전체가 발견됐다는 뜻이다(대소문자 무시, 링크 포함). 본문 누락·태그 불일치·조회 실패는 `not-mentioned`로 세지 않고 중단한다.
+
 ## 12차 · 같은 계열 유지와 공개 전환 대조
 
 **2026-12-29 기준 · 두 계열 모두 HOLD.** 기존 69건에는 각각 같은 계열의 구독 수정판과 다른 계열의 공개 수정판이 있다. 아래는 공개 수정판 번호가 [Boot 원본 BOM이 가져오는 제품 버전](../compatibility/upgrade.md)과 **정확히 같고**, 해당 검토 단위의 모듈이 모두 그 제품 BOM에 있으며 Boot와 제품의 OSS 지원이 종료 전인 경우다. **수정 반영 건수가 아니다.**

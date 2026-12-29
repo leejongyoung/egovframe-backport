@@ -2,6 +2,39 @@
 
 [문서 PR 초안](readme-pr.md)의 [패치](runtime-readme.patch)는 [실행환경 README의 ‘주요 라이브러리 버전’](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#주요-라이브러리-버전)에 `spring-webmvc` 소스 JAR을 찾는 예시 한 건만 추가합니다. [기존 Maven 저장소 설정](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#L202-L215)과 코드·POM은 바꾸지 않습니다. 업스트림에 제출한 변경이 아닙니다.
 
+## 13차 · 패치와 PR 입력 문안 (2026-12-29 KST)
+
+**패치는 그대로 사용합니다. 제출은 보류(HOLD)입니다.** 공식 `main`과 [기여 안내](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#L472-L479), [PR 양식](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/.github/pull_request_template.md)을 대조했습니다. [#503](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)은 열림·잠금 없음, [댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/comments)은 0건입니다. 대상 브랜치나 문서 시험 방법에 대한 합의는 확인되지 않았습니다.
+
+- **파일 변경:** [패치](runtime-readme.patch)를 적용한 루트 `README.md`만 `+7/-0`입니다. 공식 원격과 원문, 열린 PR 3건의 head·diff, 로컬·센터 Maven 파일과 렌더링을 다시 대조해 아래와 같은 결과를 얻었습니다. 실제 제출 사본·커밋은 만들지 않았습니다.
+- **제목:** `[문서] README에 Spring Framework BOM에서 spring-webmvc 소스 JAR을 찾는 예시 추가`
+- **본문:** [별도 문안의 ‘수정 사유’부터 끝까지](readme-pr.md#수정-사유-reason-for-modification)입니다. 기타(문서)·수동 시험·기타(WebKit)만 선택합니다. 실행환경 빌드·JUnit은 이 변경으로 실행하지 않았습니다. 이번에 로컬 GFM 변환본을 WebKit **900×780**에서 나란히 대조했습니다. Spring Boot 인용문과 ‘요구사항’ 사이에 제목·두 단계(HTTPS 링크 3개와 2개)·주의 문단이 보였습니다. GitHub 미리보기나 Safari 결과가 아닙니다. 화면 자료는 내부 비교용이며 첨부하지 않습니다. 양식이 요청하는 전후 자료와 시험 범위는 제출 전 협의합니다.
+- **이슈 연결:** 원문은 `관련 이슈:` 뒤에 #503 링크를 둡니다. 자동 종료 지시가 없고 `Refs #503`이라는 문자열도 없습니다. [포크 절차](fork.md)에 맞춘 표기 변경안은 **해당 한 줄만 `Refs #503`으로 교체**하는 것입니다. 아래 출력은 교체 전 고정 원문입니다. 입력창에서 임의로 바꾸지 말고 표기를 확정한 뒤 변경 시 [원문·인계 기준과 결정](reviews.md)을 다시 검토합니다.
+
+[패치](runtime-readme.patch)와 [PR 문안](readme-pr.md)은 각각 `pending`입니다. PR 문안 전체 SHA-256은 `7e900e72b8ed01b3ad11f8b2980cac1775f16bb4fbe3c2009ce3bef6bf975a0f`이며 패치 해시는 아래 적용 표에 있습니다. 두 건의 [내부 동의](reviews.md)와 [별도 공개 승인](approval.md) 없이 게시하지 않습니다.
+
+### 입력란별로 오프라인 대조하기
+
+패치 적용 시험을 통과하고 PR 문안이 [인계 기준](../tools/review_packet.py)과 [공개 범위](../tools/publication.py)에 맞을 때만 `--pr-field`가 해당 입력값을 UTF-8로 출력합니다. `# PR 제목`과 `# PR 본문`은 구분자입니다. 제목에는 줄바꿈이 없고 본문은 마지막 줄바꿈까지 보존합니다. 두 출력은 검토용이며 새 승인 원문이 아닙니다.
+
+```sh
+(
+  set -eu
+  mkdir -p build/phase13/50
+  out=$(mktemp -d "$PWD/build/phase13/50/fields-XXXXXXXX")
+  for field in title body; do
+    TMPDIR="$out" mise exec python@3.12.16 -- python -B -m tools.readme_trial \
+      --git-dir build/phase5/runtime/objects.git --pr-field "$field" > "$out/$field.txt"
+  done
+  shasum -a 256 "$out/title.txt" "$out/body.txt"
+)
+```
+
+| 검토용 입력 | 바이트 | SHA-256 |
+| --- | ---: | --- |
+| 제목 | 94 | `25657348cdb694b0beb9efe8a686c8c0c66dd9b7e9cbb1e89a69f00c726084fc` |
+| 본문 | 2,778 | `b91304e3c331a7372d074196ba6e2bf04338b23100aa1ce49d6d3846c74b9c84` |
+
 ## 기준 확인
 
 **제안 대상은 `eGovFramework/egovframe-runtime:main`입니다.** 2026-12-29 [공식 저장소](https://github.com/eGovFramework/egovframe-runtime)의 공개 참조와 보관한 Git 객체를 대조했습니다. 아직 유지관리자가 지정한 제출 대상은 아닙니다.
@@ -30,14 +63,14 @@
 
 ## 원격과 커밋 전 변경을 함께 확인하기
 
-보관본에는 일부 브랜치만 있어 `contribution` 유무를 판정할 수 없습니다. `--preflight`는 로컬 적용·렌더링 검사 후 [공식 원격](https://github.com/eGovFramework/egovframe-runtime)에 `git ls-remote --symref`로 직접 질의하고, GitHub 공개 원문·PR과 예시의 네 주소를 HTTPS GET으로 확인합니다. 원문이나 패치를 렌더링 서비스에 보내지 않습니다. `--staged`를 함께 쓰면 **지정한 사본의 실제 인덱스**도 대조합니다.
+보관본에는 일부 브랜치만 있어 `contribution` 유무를 판정할 수 없습니다. `--preflight`는 로컬 적용·렌더링과 별도 PR 문안의 해시·공개 범위를 검사한 후 [공식 원격](https://github.com/eGovFramework/egovframe-runtime)에 `git ls-remote --symref`로 직접 질의하고, GitHub 공개 원문·PR과 예시의 네 주소를 HTTPS GET으로 확인합니다. 원문이나 패치를 렌더링 서비스에 보내지 않습니다. `--staged`를 함께 쓰면 **지정한 사본의 실제 인덱스**도 대조합니다.
 
 아래는 이번에 사용한 로컬 보관 경로입니다. `--preflight`를 `--render`로 바꾸면 원격 조회 없이 같은 패치와 로컬 Maven 파일 세 건을 확인합니다. Maven을 실행하거나 캐시에 쓰지 않습니다. 렌더러가 없다면 다음 예시처럼 별도 경로에 설치해 `PYTHONPATH`를 바꿉니다.
 
 ```sh
-mkdir -p build/phase12/46
-TMPDIR="$PWD/build/phase12/46" PYTHONPATH="$PWD/build/phase9/31/check-pfxDs3jF/renderer" \
-  PYTHONDONTWRITEBYTECODE=1 mise exec python@3.12.16 -- python -m tools.readme_trial \
+mkdir -p build/phase13/50
+TMPDIR="$PWD/build/phase13/50" PYTHONPATH="$PWD/build/phase9/31/check-pfxDs3jF/renderer" \
+  mise exec python@3.12.16 -- python -B -m tools.readme_trial \
   --git-dir build/phase5/runtime/objects.git --maven-dir build/phase3/maven --preflight
 ```
 
@@ -46,8 +79,8 @@ TMPDIR="$PWD/build/phase12/46" PYTHONPATH="$PWD/build/phase9/31/check-pfxDs3jF/r
 ```sh
 (
   set -eu
-  mkdir -p build/phase12/46
-  out=$(mktemp -d "$PWD/build/phase12/46/check-XXXXXXXX")
+  mkdir -p build/phase13/50
+  out=$(mktemp -d "$PWD/build/phase13/50/check-XXXXXXXX")
   export TMPDIR="$out" PYTHONPATH="$out/renderer"
   python3 -m pip install --no-cache-dir --only-binary=:all: --target "$PYTHONPATH" cmarkgfm==2025.10.22
   archive="$PWD/build/phase5/runtime/objects.git"
@@ -106,8 +139,8 @@ python3 -m tools.readme_trial --git-dir "$dir/objects.git"
 ```sh
 (
   set -eu
-  mkdir -p build/phase12/46
-  out=$(mktemp -d "$PWD/build/phase12/46/preview-XXXXXXXX")
+  mkdir -p build/phase13/50
+  out=$(mktemp -d "$PWD/build/phase13/50/preview-XXXXXXXX")
   TMPDIR="$out" python3 -m tools.readme_trial --git-dir "$dir/objects.git" --preview > "$out/after.md"
   GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= GIT_NO_REPLACE_OBJECTS=1 \
     git -C "$dir/objects.git" cat-file blob 89b47b26edfc57d2033fe04412ddd9e45960fd31:README.md > "$out/before.md"

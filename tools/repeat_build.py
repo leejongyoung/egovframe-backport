@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tarfile
 import zlib
@@ -93,14 +94,19 @@ def sha256(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def archive_source(line, objects, archive):
+def _git(objects, *args, **kwargs):
+    git = ['git', '--no-replace-objects', '-C', objects, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf']
+    return subprocess.check_output([*git, *args], env={**os.environ, 'GIT_NO_LAZY_FETCH': '1'}, **kwargs)
+
+
+def git_source(line, objects):
+    """릴리스 원장과 로컬 Git 객체에서 아카이브 생성 전의 입력 명세를 구한다."""
     releases = ROOT / 'artifacts/releases.csv'
     tag = TAGS[line]
     digest = phase2.releases(releases)[tag]
     commit = next(r['commit'] for r in phase2.rows(releases, ('tag', 'commit', 'sha256')) if r['tag'] == tag)
-    git = ['git', '--no-replace-objects', '-C', objects, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf']
-    tree = subprocess.check_output([*git, 'rev-parse', commit + '^{tree}'], text=True).strip()
-    listing = subprocess.check_output([*git, 'ls-tree', '-rz', commit])
+    tree = _git(objects, 'rev-parse', commit + '^{tree}', text=True).strip()
+    listing = _git(objects, 'ls-tree', '-rz', commit)
     files = {}
     for record in listing.rstrip(b'\0').split(b'\0'):
         header, path = record.split(b'\t', 1)
@@ -109,9 +115,14 @@ def archive_source(line, objects, archive):
         if kind != b'blob' or mode not in (b'100644', b'100755') or 'target' in Path(name).parts:
             raise ValueError(f'원본 소스 파일이 아닌 항목: {name}')
         files[name] = (mode == b'100755', oid.decode())
-    subprocess.run([*git, 'archive', '--format=tar', '-o', archive, commit], check=True)
-    return {'tag': tag, 'commit': commit, 'tree': tree, 'files': len(files),
-            'root_pom_sha256': digest, 'archive_sha256': sha256(archive)}, files
+    return {'tag': tag, 'commit': commit, 'tree': tree, 'files': len(files), 'root_pom_sha256': digest}, files
+
+
+def archive_source(line, objects, archive):
+    identity, files = git_source(line, objects)
+    _git(objects, 'archive', '--format=tar', '-o', archive, identity['commit'])
+    identity['archive_sha256'] = sha256(archive)
+    return identity, files
 
 
 def extract(archive, source, files):
@@ -124,15 +135,32 @@ def extract(archive, source, files):
             if entry.isfile() and bool(entry.mode & 0o100) != files[entry.name][0]:
                 raise ValueError(f'Git 원본과 아카이브 실행 권한 불일치: {entry.name}')
             stream.extract(entry, source, filter='data')
-    # Git의 blob 식별자는 헤더를 포함한다. export-ignore·줄바꿈 변환도 허용하지 않는다.
-    for name, (executable, oid) in files.items():
-        path = source / name
-        info = path.stat()
-        digest = hashlib.sha1(f'blob {info.st_size}\0'.encode())
-        with path.open('rb') as stream:
-            hashlib.file_digest(stream, lambda: digest)
-        if digest.hexdigest() != oid or (os.name != 'nt' and bool(info.st_mode & 0o100) != executable):
-            raise ValueError(f'Git 원본과 추출 파일 불일치: {name}')
+    verify_source(source, files)
+
+
+def verify_source(source, files, *, built=False):
+    """빌드 후에도 Git의 POM 바로 옆 target 외에는 파일 추가·제거·변경을 허용하지 않는다."""
+    count = 0
+    for directory, dirs, names in source.walk():
+        relative = directory.relative_to(source)
+        if built and 'target' in dirs and (relative / 'pom.xml').as_posix() in files:
+            dirs.remove('target')
+        for filename in names:
+            name = (relative / filename).as_posix()
+            path = directory / filename
+            info = path.lstat()
+            if name not in files or not stat.S_ISREG(info.st_mode):
+                raise ValueError(f'Git 원본에 없는 파일 또는 링크: {name}')
+            executable, oid = files[name]
+            # Git의 blob 식별자는 헤더를 포함한다. 줄바꿈 변환도 허용하지 않는다.
+            digest = hashlib.sha1(f'blob {info.st_size}\0'.encode())
+            with path.open('rb') as stream:
+                hashlib.file_digest(stream, lambda: digest)
+            if digest.hexdigest() != oid or (os.name != 'nt' and bool(info.st_mode & 0o100) != executable):
+                raise ValueError(f'Git 원본과 추출 파일 불일치: {name}')
+            count += 1
+    if count != len(files):
+        raise ValueError(f'Git 원본 파일 누락: {count}/{len(files)}')
 
 
 def check_seed(repository, rows, source):
