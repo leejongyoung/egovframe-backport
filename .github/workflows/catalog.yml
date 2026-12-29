@@ -22,11 +22,17 @@ jobs:
           python-version: '3.12'
       - run: python3 tools/catalog.py check
       - run: python3 -m tools.phase2 check
+      - run: python3 -m tools.provenance check
       - run: python3 -m tools.reconcile --check
+      - run: python3 -m tools.reviews check
       - run: python3 -m unittest discover -s tests
       - run: python3 tools/catalog.py summary
       - name: Generate managed inventory SBOMs
         run: python3 -m tools.sbom --output build/sbom
+      - name: Compare the two distinct managed inventories
+        run: |
+          python3 -m tools.sbom_diff build/sbom/managed-4.3.2.cdx.json \
+            build/sbom/managed-5.1.0-Beta-2.cdx.json --output build/sbom/lines.md
       - name: Generate offline review dashboard
         run: python3 -m tools.report --output build/reports/index.html --summary >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -35,5 +41,6 @@ jobs:
           path: |
             build/reports/index.html
             build/sbom/managed-*.cdx.json
+            build/sbom/lines.md
           if-no-files-found: error
           retention-days: 14

@@ -31,6 +31,8 @@
 
 ## 갱신 절차
 
+`기존 BOM 백포팅 후보` 계열을 바꾸면 [사용 조건·검토 상태](../reviews/README.md)의 같은 `(cve, line)`도 검토합니다. `python3 -m tools.reviews check`는 잘못된 계열·출처와 근거가 빠진 후보를 거부합니다.
+
 1. Spring 목록과 개별 권고 원문에서 공개일·등급·영향 범위·지원 계열별 수정판을 확인한다. 두 파일에서 `cve`를 먼저 찾는다. 정정은 기존 행에 반영하고, 같은 ID의 내용이 다르면 원문을 대조한 뒤 정리한다. 새 표본을 추가할 때는 위 선정 범위와 집계도 함께 갱신한다.
 2. [2026-11-17 표준프레임워크 배포 공지](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)의 실행환경별 조치 목록을 우선하고 [적용 방법 FAQ](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944)는 보조 자료로 쓴다. 각 계열의 버전 근거와 대조 모듈을 별도로 기록한다. 한쪽 결론을 다른 쪽에 복사하지 않는다.
 3. 두 CSV의 22열 순서와 기존 분류 문구를 유지한다. 날짜는 `YYYY-MM-DD`, 여러 좌표는 `groupId:artifactId`를 쉼표와 공백으로 구분한다. UTF-8(BOM 없음), LF로 저장하고 저장소 루트에서 `python3 tools/catalog.py check`와 `python3 tools/catalog.py summary`로 형식과 집계를 확인한다.

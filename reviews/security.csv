@@ -1,0 +1,9 @@
+cve,line,condition,check,advisory
+CVE-2026-59331,4.3.2,클라이언트가 접속할 수 있는 RSocket 서비스에서 AuthenticationPayloadInterceptor가 기본 BasicAuthenticationPayloadExchangeConverter를 사용한다.,접속 정책과 RSocket 보안 설정에서 기본 변환기를 다른 인증 변환기로 교체했는지 확인한다.,https://spring.io/security/cve-2026-59331/
+CVE-2026-59331,5.1.0-Beta-2,클라이언트가 접속할 수 있는 RSocket 서비스에서 AuthenticationPayloadInterceptor가 기본 BasicAuthenticationPayloadExchangeConverter를 사용한다.,접속 정책과 RSocket 보안 설정에서 기본 변환기를 다른 인증 변환기로 교체했는지 확인한다.,https://spring.io/security/cve-2026-59331/
+CVE-2026-59273,4.3.2,외부 입력을 빈의 ELRequestMatcher 타입 속성에 바인딩하고 애플리케이션이 그 매처의 SpEL 식을 평가한다.,입력 모델과 바인딩 허용 필드 목록에서 해당 속성을 찾고 요청 매칭 규칙이 그 값을 사용하는지 대조한다.,https://spring.io/security/cve-2026-59273/
+CVE-2026-59273,5.1.0-Beta-2,외부 입력을 빈의 ELRequestMatcher 타입 속성에 바인딩하고 애플리케이션이 그 매처의 SpEL 식을 평가한다.,입력 모델과 바인딩 허용 필드 목록에서 해당 속성을 찾고 요청 매칭 규칙이 그 값을 사용하는지 대조한다.,https://spring.io/security/cve-2026-59273/
+CVE-2026-59400,4.3.2,클라이언트 비밀값이 설정된 OAuth2·OIDC ClientRegistration 객체를 로그나 예외 메시지 등에서 문자열로 변환한다.,클라이언트 등록 명세와 로그·예외 메시지 서식에서 식별자 대신 객체 전체를 인자로 넘겨 toString()이 호출되는지 확인한다.,https://spring.io/security/cve-2026-59400/
+CVE-2026-59400,5.1.0-Beta-2,클라이언트 비밀값이 설정된 OAuth2·OIDC ClientRegistration 객체를 로그나 예외 메시지 등에서 문자열로 변환한다.,클라이언트 등록 명세와 로그·예외 메시지 서식에서 식별자 대신 객체 전체를 인자로 넘겨 toString()이 호출되는지 확인한다.,https://spring.io/security/cve-2026-59400/
+CVE-2026-59329,4.3.2,접근 가능한 로그인 경로에서 AbstractUserDetailsReactiveAuthenticationManager 계열로 사용자 이름과 암호를 인증한다.,접근 정책과 리액티브 인증 설정에서 formLogin 등에 연결된 관리자가 UserDetailsRepositoryReactiveAuthenticationManager 등 해당 하위 타입인지 확인한다.,https://spring.io/security/cve-2026-59329/
+CVE-2026-59329,5.1.0-Beta-2,접근 가능한 로그인 경로에서 AbstractUserDetailsReactiveAuthenticationManager 계열로 사용자 이름과 암호를 인증한다.,접근 정책과 리액티브 인증 설정에서 formLogin 등에 연결된 관리자가 UserDetailsRepositoryReactiveAuthenticationManager 등 해당 하위 타입인지 확인한다.,https://spring.io/security/cve-2026-59329/

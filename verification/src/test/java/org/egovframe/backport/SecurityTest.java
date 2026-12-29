@@ -1,12 +1,15 @@
 package org.egovframe.backport;
 
 import java.security.Principal;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
 import org.junit.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.concurrent.DelegatingSecurityContextRunnable;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -15,6 +18,7 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class SecurityTest {
@@ -53,6 +57,43 @@ public class SecurityTest {
         } finally {
             SecurityContextHolder.clearContext();
         }
+    }
+
+    @Test
+    public void nestedWorkRestoresEachPrincipalAfterAnException() {
+        SecurityContext outer = context(() -> "outer", "ROLE_WRITER");
+        SecurityContext inner = context(() -> "inner", "ROLE_READER");
+        IllegalStateException cancelled = new IllegalStateException("작업 취소");
+        try {
+            SecurityContextHolder.clearContext();
+            new DelegatingSecurityContextRunnable(() -> {
+                Runnable task = new DelegatingSecurityContextRunnable(() -> {
+                    assertSame(inner, SecurityContextHolder.getContext());
+                    throw cancelled;
+                }, inner);
+                assertSame(cancelled, assertThrows(IllegalStateException.class, task::run));
+                assertSame(outer, SecurityContextHolder.getContext());
+                assertEquals(Collections.singleton("ROLE_WRITER"), AuthorityUtils.authorityListToSet(
+                        SecurityContextHolder.getContext().getAuthentication().getAuthorities()));
+            }, outer).run();
+            assertNull(SecurityContextHolder.getContext().getAuthentication());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    public void roleListEditsDoNotChangeAnExistingPrincipal() {
+        List<GrantedAuthority> roles = new ArrayList<>(AuthorityUtils.createAuthorityList("ROLE_READER"));
+        Principal principal = () -> "reviewer";
+        Authentication original = UsernamePasswordAuthenticationToken.authenticated(principal, null, roles);
+        roles.clear();
+        roles.addAll(AuthorityUtils.createAuthorityList("ROLE_WRITER"));
+        Authentication updated = UsernamePasswordAuthenticationToken.authenticated(principal, null, roles);
+
+        assertEquals(Collections.singleton("ROLE_READER"), AuthorityUtils.authorityListToSet(original.getAuthorities()));
+        assertEquals(Collections.singleton("ROLE_WRITER"), AuthorityUtils.authorityListToSet(updated.getAuthorities()));
+        assertThrows(UnsupportedOperationException.class, () -> original.getAuthorities().clear());
     }
 
     private static SecurityContext context(Principal principal, String role) {

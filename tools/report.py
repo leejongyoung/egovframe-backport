@@ -8,14 +8,19 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
-from tools import catalog
+from tools import catalog, reviews
 
 
 SCOPES = {"all": "전체", "core": "핵심 후보", "other": "그 외 신규", "prior": "이전 재검토"}
+STATUSES = {
+    "pending": "대기", "reviewing": "검토 중", "needs-confirmation": "확인 필요",
+    "reviewed": "검토 완료", "deferred": "보류",
+}
 NOTICE_URL = ("https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue="
               "&menuNo=74&bbsId=6&nttId=1972")
 SOURCE_PREFIXES = tuple(f"https://{host}/" for host in (
-    "spring.io", "github.com", "maven.egovframe.go.kr", "repo.maven.apache.org", "www.egovframe.go.kr",
+    "spring.io", "github.com", "maven.egovframe.go.kr", "repo.maven.apache.org",
+    "egovframe.go.kr", "www.egovframe.go.kr",
 ))
 
 
@@ -27,7 +32,21 @@ def classify(current, previous, line=None):
     return groups
 
 
-def markdown(current, previous):
+def review_counts(current, notes, decisions):
+    counts = {}
+    for line in catalog.LINES:
+        totals = Counter()
+        for row in catalog.select(current, "core", line):
+            key = row["cve"], line
+            totals["total"] += 1
+            totals["evidence"] += key in notes
+            totals[decisions[key]["state"] if key in decisions else "pending"] += 1
+        counts[line] = totals
+    counts[None] = sum(counts.values(), Counter())
+    return counts
+
+
+def markdown(current, previous, notes, decisions):
     yield "## Spring 공개 권고 검토 · egov.3 (비공식)"
     yield ""
     yield f"신규 권고 **{len(current)}건** · 이전 권고 별도 표본 **{len(previous)}건**"
@@ -40,6 +59,16 @@ def markdown(current, previous):
     yield ""
     yield "전체는 두 계열 모두 범위 밖이거나 기준 버전을 모르는 신규 권고도 포함합니다. 계열별 수는 합산하지 않습니다."
     yield "실행환경별 검토 건수이며 실제 노출이나 패치 효과를 판정하지 않습니다."
+    yield ""
+    yield "### 핵심 후보 검토 현황 · CVE와 실행환경별로 1건"
+    yield ""
+    yield "| 실행환경 | 대상 | 조건·확인 사항 정리 | " + " | ".join(STATUSES.values()) + " |"
+    yield "| --- | ---: | ---: |" + " ---: |" * len(STATUSES)
+    for line, counts in review_counts(current, notes, decisions).items():
+        values = " | ".join(str(counts[key]) for key in ("total", "evidence", *STATUSES))
+        yield f"| {line or '합계'} | {values} |"
+    yield ""
+    yield "상태 기록이 없으면 대기입니다. 조건 정리와 담당자의 문서 검토 완료는 별개입니다."
 
 
 STYLE = """
@@ -81,6 +110,18 @@ h1 {font-size:clamp(1.67rem,3vw,2.48rem); letter-spacing:-.045em; line-height:1.
 .legend b {color:white; font-size:.93rem; margin-left:4px}
 main.wrap {margin-top:-32px}
 .panel,.list {background:white; border:1px solid var(--rule); border-radius:14px; box-shadow:0 4px 15px #16314508}
+#progress {display:grid; grid-template-columns:.8fr 1fr 1fr; gap:32px; align-items:center;
+  padding:20px 24px; margin-bottom:16px}
+#progress p {font-size:.86rem; color:var(--muted); margin-top:4px}
+.metric {--fill:var(--accent); min-width:0}
+.metric:last-child {--fill:#3464a7}
+.metric div,.metric p {display:flex; justify-content:space-between; align-items:baseline; gap:4px; flex-wrap:wrap}
+.metric strong {color:var(--fill); font-size:1.15rem}
+progress {display:block; width:100%; height:9px; appearance:none; border:none; border-radius:6px;
+  background:#e5ebf1; overflow:hidden; margin:8px 0}
+progress::-webkit-progress-bar {background:#e5ebf1}
+progress::-webkit-progress-value {background:var(--fill)}
+progress::-moz-progress-bar {background:var(--fill)}
 .tabs {padding:0 24px; gap:28px; border-bottom:1px solid var(--rule)}
 button {border:none; font-weight:600}
 .tabs button {padding:18px 2px 15px; color:var(--muted); border-bottom:3px solid transparent}
@@ -114,11 +155,20 @@ small,.title {display:block; margin-top:4px; font-size:.84rem; color:var(--muted
 .decision {font-size:.85rem}
 .decision b {display:block; font-weight:600}
 .decision strong {position:absolute; clip-path:inset(50%)}
+.badge {display:inline-block; margin-top:6px; padding:1px 7px; font-size:.78rem; font-weight:600;
+  border-radius:5px; background:#edf1f5; color:#496076}
+[data-status=reviewed] .badge {color:#00665b; background:#d9f7ef}
+[data-status=reviewing] .badge {color:#205499; background:#e5efff}
+[data-status=needs-confirmation] .badge {color:#904200; background:#ffefdf}
+[data-status=deferred] .badge {color:#6e4493; background:#f2e9ff}
 .evidence {padding:20px 24px; font-size:.92rem; background:#f8fbfc}
 .evidence p {margin:6px 0}
 .compare {display:grid; grid-template-columns:1fr 1fr; margin-top:12px; gap:14px}
 .compare section {padding:16px; background:white; border:1px solid var(--rule); border-radius:9px}
-.compare a {float:right}
+.compare section > a {float:right}
+.review {border-top:1px solid var(--rule); padding-top:12px}
+.review dt {color:var(--accent); font-weight:600}
+.review a {display:block; margin-top:4px}
 dl {display:grid; grid-template-columns:5.3em 1fr; gap:6px; margin-top:10px; font-size:.88rem}
 dt,footer {color:var(--muted)}
 #empty {text-align:center; padding:40px 12px}
@@ -134,7 +184,9 @@ footer a {flex-shrink:0}
   .hero {display:block; margin-top:24px}
   .chart {width:auto; margin-top:22px}
   .tabs {justify-content:space-around; gap:4px; padding:0 8px}
-  .toolbar {display:grid; grid-template-columns:1fr 1fr auto; padding:16px}
+  #progress {grid-template-columns:1fr 1fr; gap:16px; padding:16px}
+  #progress > div:first-child {grid-column:1/-1}
+  .toolbar {display:grid; grid-template-columns:repeat(3,1fr) auto; padding:16px}
   label:first-child {grid-column:1/-1}
   .columns {display:none}
   .list {overflow:clip}
@@ -162,7 +214,7 @@ footer a {flex-shrink:0}
   .tabs button {padding:10px 0 8px}
   .toolbar {grid-template-columns:1fr 1fr; padding:12px}
   input,select {padding-inline:6px; font-size:16px}
-  #reset {grid-column:1/-1}
+  #progress {grid-template-columns:1fr; gap:12px}
   footer,.results {display:grid; gap:6px}
   .compare section {padding:10px}
 }
@@ -171,10 +223,11 @@ footer a {flex-shrink:0}
 
 SCRIPT = """
 const byId = id => document.getElementById(id);
-const search = byId('search'), line = byId('line'), severity = byId('severity');
+const search = byId('search'), line = byId('line'), severity = byId('severity'), statusFilter = byId('status');
 const tabs = document.querySelectorAll('.tabs button');
 const rows = Array.from(document.querySelectorAll('.record'), row => ({
-  row, scope: row.dataset.scope, lines: row.dataset.lines.split(' '), text: row.textContent.toLowerCase()
+  row, scope: row.dataset.scope, lines: row.dataset.lines.split(' '), text: row.textContent.toLowerCase(),
+  reviews: Array.from(row.querySelectorAll('.decision[data-status]'), item => item.dataset)
 }));
 let scope = 'all';
 function filter() {
@@ -182,6 +235,8 @@ function filter() {
   const counts = {all: 0, core: 0, other: 0, prior: 0};
   for (const item of rows) {
     const match = (!line.value || item.lines.includes(line.value)) &&
+      (!statusFilter.value || item.reviews.some(review =>
+        review.status === statusFilter.value && (!line.value || review.line === line.value))) &&
       (!severity.value || item.row.dataset.severity === severity.value) && item.text.includes(query);
     if (match) {
       counts.all++;
@@ -199,7 +254,7 @@ function filter() {
 for (const tab of tabs) tab.addEventListener('click', () => { scope = tab.dataset.scope; filter(); });
 byId('reset').addEventListener('click', () => {
   scope = 'all';
-  search.value = line.value = severity.value = '';
+  search.value = line.value = severity.value = statusFilter.value = '';
   filter();
 });
 byId('filters').addEventListener('input', filter);
@@ -211,30 +266,73 @@ byId('filters').hidden = false;
 def link(url, label):
     if not url.startswith(SOURCE_PREFIXES):
         raise ValueError("허용된 공개 근거 주소가 아닙니다")
-    return f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{label} ↗</a>'
+    return f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{escape(label)} ↗</a>'
 
 
-def record(row, scope, lines):
-    decisions, evidence = [], []
+def progress_panel(counts, unique):
+    totals = counts[None]
+    total = totals["total"]
+    if not total:
+        return ""
+    metrics = []
+    for key, label in (("evidence", "조건·확인 사항 정리"), ("reviewed", "담당자 검토 완료")):
+        split = ''.join(f'<span>{line} · {counts[line][key]}/{counts[line]["total"]}</span>'
+                        for line in catalog.LINES)
+        metrics.append(f'''<div class="metric">
+      <div><b>{label}</b><strong>{totals[key]} / {total}</strong></div>
+      <progress id="{key}-progress" aria-label="{label}" value="{totals[key]}" max="{total}"></progress>
+      <p>{split}</p>
+    </div>''')
+    return f'''<section class="panel" id="progress" aria-labelledby="progress-title">
+    <div><h2 id="progress-title">핵심 후보 검토 현황</h2>
+      <p>전체 {unique}개 CVE · 계열별 합계 {total}건</p>
+      <p>상태 기록 {total - totals["pending"]}건 · 대기 {totals["pending"]}건</p></div>
+    {''.join(metrics)}
+  </section>'''
+
+
+def review_detail(note, decision):
+    reason = ""
+    if decision:
+        reason = f'''<dt>상태 사유</dt><dd>{escape(decision["reason"])}
+            {link(decision["source"], "검토 근거")}</dd>'''
+    return f'''<dl class="review">
+            <dt>사용 조건</dt><dd>{escape(note["condition"])}</dd>
+            <dt>담당자 확인</dt><dd>{escape(note["check"])}</dd>
+            {reason}</dl>'''
+
+
+def record(row, scope, lines, notes, decisions):
+    summaries, evidence = [], []
     for line, suffix in catalog.LINES.items():
         decision, version, modules, interval, fixes, source = (row[f"{key}_{suffix}"] for key in catalog.LINE_FIELDS)
-        decisions.append(f'''<span class="decision"><strong>{line}</strong> <b>{escape(decision)}</b>
-          <small>{escape(version) or '기준 버전 미기록'}</small></span>''')
+        status_attr = badge = detail = ""
+        if decision == catalog.CANDIDATE:
+            key = row["cve"], line
+            manual = decisions.get(key)
+            status = manual["state"] if manual else "pending"
+            status_attr = f' data-status="{escape(status)}"'
+            badge = f'<span class="badge">{STATUSES[status]}</span>'
+            detail = review_detail(notes[key], manual)
+        summaries.append(f'''<span class="decision" data-line="{line}"{status_attr}>
+          <strong>{line}</strong> <b>{escape(decision)}</b>
+          <small>{escape(version) or '기준 버전 미기록'}</small>{badge}</span>''')
         fields = (("대조 모듈", modules), ("권고 범위", interval), ("계열 수정판", fixes))
-        evidence.append(f'''<section>{link(source, '버전 근거')}<b>{line} · {escape(version) or '기준 버전 미기록'}</b>
-          <dl>{''.join(f'<dt>{key}</dt><dd>{escape(value) or "미기록"}</dd>' for key, value in fields)}</dl></section>''')
+        evidence.append(f'''<section data-line="{line}">{link(source, '버전 근거')}<b>{line} · {escape(version) or '기준 버전 미기록'}</b>
+          <dl>{''.join(f'<dt>{name}</dt><dd>{escape(value) or "미기록"}</dd>' for name, value in fields)}</dl>
+          {detail}</section>''')
     severity = escape(row["severity"])
-    notes = f'<p>확인 조건 · {escape(row["notes"])}</p>' if row["notes"] else ''
-    return f'''<details class="record" data-scope="{scope}" data-severity="{severity}" data-lines="{' '.join(lines)}">
+    context = f'<p>확인 조건 · {escape(row["notes"])}</p>' if row["notes"] else ''
+    return f'''<details class="record" data-scope="{scope}" data-severity="{severity}" data-lines="{escape(' '.join(lines))}">
       <summary>
         <span class="category"><span class="grade {severity}">{severity}</span> <small>{SCOPES[scope]}</small></span>
         <span class="id"><b class="cve">{escape(row['cve'])}</b> <small>{escape(row['published'])}</small></span>
         <span class="subject"><b>{escape(row['project'])}</b> <span class="title" lang="en">{escape(row['title'])}</span></span>
-        {''.join(decisions)}
+        {''.join(summaries)}
       </summary>
       <div class="evidence">
         {link(row['advisory'], 'Spring 권고 원문')}
-        {notes}
+        {context}
         <p>대표 좌표 · {escape(row['artifacts'])}</p>
         <p>공개 수정판 참고 (다른 계열 포함) · {escape(row['oss_fixes']) or '미기록'}</p>
         <div class="compare">{''.join(evidence)}</div>
@@ -242,16 +340,17 @@ def record(row, scope, lines):
     </details>'''
 
 
-def dashboard(current, previous):
+def dashboard(current, previous, notes, decisions):
     groups = classify(current, previous)
     by_line = {line: classify(current, previous, line) for line in catalog.LINES}
     grades = Counter(r["severity"] for r in current)
-    dates = ' · '.join(sorted({r['published'] for r in current}))
+    dates = escape(' · '.join(sorted({r['published'] for r in current})))
     bars = ''.join(f'<span class="{s}" style="flex:{grades[s]}"></span>' for s in catalog.SEVERITIES if grades[s])
     legend = ''.join(f'<span class="{s}">{s} <b>{grades[s]}</b></span>' for s in catalog.SEVERITIES)
     tabs = ''.join(f'<button data-scope="{key}">{label} <span></span></button>' for key, label in SCOPES.items())
     lines = ''.join(f'<option>{line}</option>' for line in catalog.LINES)
     levels = ''.join(f'<option>{s}</option>' for s in catalog.SEVERITIES)
+    statuses = ''.join(f'<option value="{key}">{label}</option>' for key, label in STATUSES.items())
     columns = ''.join(f'<span>{line}</span>' for line in catalog.LINES)
     digest = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
     yield f'''<!doctype html>
@@ -268,7 +367,7 @@ def dashboard(current, previous):
 <header><div class="wrap">
   <nav aria-label="공개 자료">
     <span class="brand"><svg aria-hidden="true" width="27" height="27" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2 8l12-6 12 6-12 6zM2 14l12 6 12-6M2 20l12 6 12-6"/></svg>egovframe-backport</span>
-    <a href="{escape(NOTICE_URL)}" target="_blank" rel="noopener noreferrer">센터 배포 공지 ↗</a>
+    {link(NOTICE_URL, '센터 배포 공지')}
     {link('https://spring.io/security/', 'Spring 권고 목록')}
   </nav>
   <div class="hero">
@@ -281,12 +380,14 @@ def dashboard(current, previous):
   </div>
 </div></header>
 <main class="wrap" id="top">
+  {progress_panel(review_counts(current, notes, decisions), sum(scope == 'core' for scope in groups.values()))}
   <div class="panel" id="filters" hidden>
     <div class="tabs" role="group" aria-label="검토 구분">{tabs}</div>
     <div class="toolbar">
       <label>검색<input type="search" id="search" placeholder="CVE 번호, 제품, 제목, 모듈" autocomplete="off"></label>
       <label>실행환경<select id="line"><option value="">전체</option>{lines}</select></label>
       <label>Spring 등급<select id="severity"><option value="">전체</option>{levels}</select></label>
+      <label>검토 상태 · 핵심 후보<select id="status"><option value="">전체</option>{statuses}</select></label>
       <button id="reset">초기화</button>
     </div>
   </div>
@@ -300,10 +401,11 @@ def dashboard(current, previous):
         for row in rows:
             cve = row["cve"]
             if groups[cve] == scope:
-                yield record(row, scope, (line for line, matches in by_line.items() if cve in matches))
+                yield record(row, scope, (line for line, matches in by_line.items() if cve in matches), notes, decisions)
     yield f'''  </div>
   <footer>
-    <p>핵심 후보는 Framework·Security·Integration 기존 BOM 대조 대상입니다. 그 외 신규에는 버전 범위 밖과 기준 버전 미확인도 포함합니다.
+    <p>핵심 후보는 Framework·Security·Integration 기존 BOM 대조 대상입니다. 상태 기록이 없으면 대기입니다.
+    검토 완료는 담당자의 문서 검토가 끝났다는 뜻이며 패치 적용을 뜻하지 않습니다. 그 외 신규에는 버전 범위 밖과 기준 버전 미확인도 포함합니다.
     이전 재검토는 {catalog.NOTICE} 공지일까지 공개된 권고의 별도 표본입니다. 실행환경 선택 시 해당 계열의 검토 대상만 남습니다.
     미기록은 안전하거나 수정판이 없다는 뜻이 아닙니다. 외부 근거는 새 탭에서 열립니다.</p>
     <a href="#top">목록 위로 ↑</a>
@@ -322,13 +424,15 @@ def main():
         parser.error("--output 또는 --summary를 지정하세요")
     try:
         _, current, previous = catalog.load()
+        notes = reviews.load_reviews(current, root=catalog.ROOT)
+        decisions = reviews.load_decisions(notes, root=catalog.ROOT)
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             with args.output.open("w", encoding="utf-8", newline="\n") as stream:
-                for section in dashboard(current, previous):
+                for section in dashboard(current, previous, notes, decisions):
                     print(section, file=stream)
         if args.summary:
-            print('\n'.join(markdown(current, previous)))
+            print('\n'.join(markdown(current, previous, notes, decisions)))
     except (OSError, ValueError, csv.Error) as exc:
         parser.exit(1, f"검토 보고서 생성 실패: {exc}\n")
 

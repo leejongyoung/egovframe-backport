@@ -1,0 +1,27 @@
+cve,line,condition,check,advisory
+CVE-2026-123882,4.3.2,Integration JSON 매퍼가 신뢰 패키지 목록을 사용해 입력의 타입 식별자로 객체를 복원한다.,매퍼 설정과 메시지 명세에서 타입 식별자의 출처와 배열 원소·제네릭 인수에 허용할 형식을 대조한다.,https://spring.io/security/cve-2026-123882/
+CVE-2026-123882,5.1.0-Beta-2,Integration JSON 매퍼가 신뢰 패키지 목록을 사용해 입력의 타입 식별자로 객체를 복원한다.,매퍼 설정과 메시지 명세에서 타입 식별자의 출처와 배열 원소·제네릭 인수에 허용할 형식을 대조한다.,https://spring.io/security/cve-2026-123882/
+CVE-2026-59443,4.3.2,FluxAggregatorMessageHandler가 기본 집계 크기를 사용하고 신뢰 경계 밖의 발신자가 correlationId와 sequenceSize를 정할 수 있다.,집계기 빈의 윈도 크기 설정과 수신 헤더 매핑표에서 두 헤더를 생성하거나 덮어쓰는 주체를 확인한다.,https://spring.io/security/cve-2026-59443/
+CVE-2026-59443,5.1.0-Beta-2,FluxAggregatorMessageHandler가 기본 집계 크기를 사용하고 신뢰 경계 밖의 발신자가 correlationId와 sequenceSize를 정할 수 있다.,집계기 빈의 윈도 크기 설정과 수신 헤더 매핑표에서 두 헤더를 생성하거나 덮어쓰는 주체를 확인한다.,https://spring.io/security/cve-2026-59443/
+CVE-2026-59494,4.3.2,EmbeddedHeadersJsonMessageMapper가 기본 신뢰 패키지로 외부 발신자의 메시지를 복원한다.,ZeroMqChannel 등 수신 채널의 매퍼 지정 여부와 패키지 허용 정책에서 하위 패키지까지 신뢰하는지 확인한다.,https://spring.io/security/cve-2026-59494/
+CVE-2026-59494,5.1.0-Beta-2,EmbeddedHeadersJsonMessageMapper가 기본 신뢰 패키지로 외부 발신자의 메시지를 복원한다.,ZeroMqChannel 등 수신 채널의 매퍼 지정 여부와 패키지 허용 정책에서 하위 패키지까지 신뢰하는지 확인한다.,https://spring.io/security/cve-2026-59494/
+CVE-2026-59381,4.3.2,FTP·SFTP·SMB 송신 게이트웨이의 MGET에서 로컬 저장 경로 식이 원격 서버의 #remoteDirectory를 참조한다.,게이트웨이 설정의 local-directory-expression과 연계 명세에서 로컬 저장 루트와 원격 목록의 관리 주체를 구분한다.,https://spring.io/security/cve-2026-59381/
+CVE-2026-59381,5.1.0-Beta-2,FTP·SFTP·SMB 송신 게이트웨이의 MGET에서 로컬 저장 경로 식이 원격 서버의 #remoteDirectory를 참조한다.,게이트웨이 설정의 local-directory-expression과 연계 명세에서 로컬 저장 루트와 원격 목록의 관리 주체를 구분한다.,https://spring.io/security/cve-2026-59381/
+CVE-2026-59383,5.1.0-Beta-2,Spring이 관리하는 JdbcMessageStore 빈에 addAllowedPatterns()로 허용 형식을 지정하며 외부 주체도 메시지 테이블에 쓸 수 있다.,빈 정의에서 허용 목록 등록과 클래스 로더 설정 순서 및 별도 역직렬화기 지정을 확인하고 테이블 쓰기 권한표와 대조한다.,https://spring.io/security/cve-2026-59383/
+CVE-2026-59416,4.3.2,FTP·FTPS 송신 어댑터나 게이트웨이가 chmod를 사용하고 외부 메시지에서 원격 파일명 또는 디렉터리를 정한다.,송신 설정에서 chmod 옵션과 파일명 생성기·원격 디렉터리 식이 참조하는 메시지 필드의 출처를 확인한다.,https://spring.io/security/cve-2026-59416/
+CVE-2026-59416,5.1.0-Beta-2,FTP·FTPS 송신 어댑터나 게이트웨이가 chmod를 사용하고 외부 메시지에서 원격 파일명 또는 디렉터리를 정한다.,송신 설정에서 chmod 옵션과 파일명 생성기·원격 디렉터리 식이 참조하는 메시지 필드의 출처를 확인한다.,https://spring.io/security/cve-2026-59416/
+CVE-2026-59444,4.3.2,Redis 큐 수신부나 송신 게이트웨이의 응답 처리부가 외부 주체도 쓸 수 있는 목록을 기본 Java 직렬화기로 읽는다.,엔드포인트별 직렬화기 설정과 요청·응답 목록별 쓰기 권한 명세를 대조한다.,https://spring.io/security/cve-2026-59444/
+CVE-2026-59444,5.1.0-Beta-2,Redis 큐 수신부나 송신 게이트웨이의 응답 처리부가 외부 주체도 쓸 수 있는 목록을 기본 Java 직렬화기로 읽는다.,엔드포인트별 직렬화기 설정과 요청·응답 목록별 쓰기 권한 명세를 대조한다.,https://spring.io/security/cve-2026-59444/
+CVE-2026-59497,5.1.0-Beta-2,@EnableControlBusController로 REST Control Bus를 열어 요청에 지정된 타입으로 명령 인수를 변환한다.,관리 기능 설정과 API 명세에서 컨트롤러 활성화 여부와 호출 권한 및 등록 명령별 인수 타입을 확인한다.,https://spring.io/security/cve-2026-59497/
+CVE-2026-59362,5.1.0-Beta-2,SFTP의 setKnownHostsResource()로 지정한 자료에 같은 호스트 키의 @revoked 항목과 기존 일반 항목이 함께 남는다.,세션 팩토리의 검증 방식과 키 폐기 절차서에서 같은 키의 기존 등록 항목을 어떻게 정리하는지 확인한다.,https://spring.io/security/cve-2026-59362/
+CVE-2026-59363,4.3.2,MQTT v5 수신 어댑터가 기본 MqttHeaderMapper로 발행자의 사용자 속성 전체를 메시지 헤더로 옮긴다.,구독 설정에서 어댑터 버전과 inboundHeaderNames를 확인하고 속성 명세에서 응답·오류 채널 이름의 취급을 확인한다.,https://spring.io/security/cve-2026-59363/
+CVE-2026-59363,5.1.0-Beta-2,MQTT v5 수신 어댑터가 기본 MqttHeaderMapper로 발행자의 사용자 속성 전체를 메시지 헤더로 옮긴다.,구독 설정에서 어댑터 버전과 inboundHeaderNames를 확인하고 속성 명세에서 응답·오류 채널 이름의 취급을 확인한다.,https://spring.io/security/cve-2026-59363/
+CVE-2026-59364,4.3.2,DefaultFtpsSessionFactory에 서버 인증서 체인을 검증할 TrustManager를 별도로 지정하지 않는다.,FTPS 세션 팩토리 설정과 TLS 정책에서 신뢰 기준에 따른 인증서 체인 검증과 호스트명 검증을 각각 확인한다.,https://spring.io/security/cve-2026-59364/
+CVE-2026-59364,5.1.0-Beta-2,DefaultFtpsSessionFactory에 서버 인증서 체인을 검증할 TrustManager를 별도로 지정하지 않는다.,FTPS 세션 팩토리 설정과 TLS 정책에서 신뢰 기준에 따른 인증서 체인 검증과 호스트명 검증을 각각 확인한다.,https://spring.io/security/cve-2026-59364/
+CVE-2026-59365,4.3.2,AMQP 수신 구성 요소가 기본 요청 헤더 패턴으로 발행자의 애플리케이션 헤더 전체를 복사한다.,수신 어댑터·게이트웨이·메시지 소스·채널의 매퍼 설정에서 replyChannel과 errorChannel의 매핑 범위를 확인한다.,https://spring.io/security/cve-2026-59365/
+CVE-2026-59365,5.1.0-Beta-2,AMQP 수신 구성 요소가 기본 요청 헤더 패턴으로 발행자의 애플리케이션 헤더 전체를 복사한다.,수신 어댑터·게이트웨이·메시지 소스·채널의 매퍼 설정에서 replyChannel과 errorChannel의 매핑 범위를 확인한다.,https://spring.io/security/cve-2026-59365/
+CVE-2026-59382,5.1.0-Beta-2,ZIP 변환기가 workDirectory를 지정하지 않아 JVM 임시 영역의 기본 작업 디렉터리를 사용한다.,변환기 빈 정의와 임시 영역 권한 명세에서 시작 전 작업 디렉터리를 만들 수 있는 주체를 확인한다.,https://spring.io/security/cve-2026-59382/
+CVE-2026-59438,4.3.2,MongoDbMessageStore 초기화 후 addAllowedPatterns()로 저장된 ErrorMessage 본문의 역직렬화 허용 형식을 등록한다.,빈 초기화 순서도에서 허용 목록 등록 시점을 확인하고 저장 컬렉션의 쓰기 권한 명세와 대조한다.,https://spring.io/security/cve-2026-59438/
+CVE-2026-59438,5.1.0-Beta-2,MongoDbMessageStore 초기화 후 addAllowedPatterns()로 저장된 ErrorMessage 본문의 역직렬화 허용 형식을 등록한다.,빈 초기화 순서도에서 허용 목록 등록 시점을 확인하고 저장 컬렉션의 쓰기 권한 명세와 대조한다.,https://spring.io/security/cve-2026-59438/
+CVE-2026-59405,4.3.2,별도 연결 구성 없이 XmppConnectionFactoryBean이 Smack의 기본 선택적 STARTTLS 모드로 연결을 만든다.,빈 정의에서 XMPPTCPConnectionConfiguration 제공 여부와 보안 모드를 확인하고 연계 규격의 TLS 필수 조건과 비교한다.,https://spring.io/security/cve-2026-59405/
+CVE-2026-59405,5.1.0-Beta-2,별도 연결 구성 없이 XmppConnectionFactoryBean이 Smack의 기본 선택적 STARTTLS 모드로 연결을 만든다.,빈 정의에서 XMPPTCPConnectionConfiguration 제공 여부와 보안 모드를 확인하고 연계 규격의 TLS 필수 조건과 비교한다.,https://spring.io/security/cve-2026-59405/

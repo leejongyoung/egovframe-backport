@@ -18,6 +18,12 @@
 3. **출처와 권리를 확인합니다.** 공개 OSS 수정판은 참고 대상이지 직접 교체 지시가 아닙니다. 소스 공개 요청([실행환경 #503](https://github.com/eGovFramework/egovframe-runtime/issues/503), [Boot #505](https://github.com/eGovFramework/egovframe-runtime/issues/505))만으로 소스 제공이나 재배포 허가를 가정하지 마세요. 원본 또는 라이선스가 불명확하면 자료 반입을 보류하고 확인할 사항만 기록합니다.
 4. **변경을 확인합니다.** 저장소 루트에서 `python3 tools/catalog.py check`를 실행합니다. PR에 변경 전후 판단, 공개 URL, 실제 검사 결과와 미확인 사항을 남깁니다. 이 검사는 목록의 정합성만 확인하며, 코드 동작을 검증하지 않습니다. 검토자는 원문과 변경 행을 대조하고 근거가 부족한 결론은 보류합니다.
 
+## 외부 기여 전 점검
+
+- [권고별 조건](reviews/README.md)과 담당자의 검토 상태는 분리합니다. `python3 -m tools.reviews check`로 계열별 근거를 대조합니다. 실제 확인 전에는 완료 상태를 기록하지 않습니다.
+- [무결성 명세](artifacts/integrity.md) 변경은 근거 CSV와 함께 검토합니다. `python3 -m tools.provenance check`가 알린 차이는 기존 값을 자동 승인하지 않습니다. [본문 조사](upstream/notices.md)로 확인되지 않는 제3자 고지와 수정·재배포 조건은 별도로 확인합니다.
+- [제안서](contribution/proposal.md)와 [PR](contribution/pull-request.md)은 검토용 초안입니다. 센터의 최신 안내와 기존 이슈를 다시 확인한 뒤 공개 가능한 자료만 사용합니다. 이 저장소의 워크플로는 외부에 제출하지 않습니다.
+
 ## 향후 패치와 배포 준비 조건
 
 실제 산출물이 생길 때만 아래 경로를 사용합니다. 목록 수정에 코드 시험이나 배포 자료는 필요하지 않습니다.

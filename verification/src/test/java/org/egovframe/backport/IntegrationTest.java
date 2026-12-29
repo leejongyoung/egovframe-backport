@@ -2,8 +2,10 @@ package org.egovframe.backport;
 
 import org.junit.Test;
 import org.springframework.integration.channel.DirectChannel;
+import org.springframework.integration.channel.PublishSubscribeChannel;
 import org.springframework.integration.channel.QueueChannel;
 import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageHandler;
 import org.springframework.messaging.support.MessageBuilder;
 
 import static org.junit.Assert.assertEquals;
@@ -59,6 +61,43 @@ public class IntegrationTest {
         assertTrue(queue.send(next, 0));
         assertEquals(next, queue.receive(0));
         assertNull(queue.receive(0));
+    }
+
+    @Test
+    public void unsubscribingStopsOnlyFutureDeliveriesToThatSubscriber() {
+        PublishSubscribeChannel updates = new PublishSubscribeChannel();
+        QueueChannel archive = new QueueChannel(2);
+        QueueChannel preview = new QueueChannel(2);
+        MessageHandler previewHandler = event -> assertTrue(preview.send(event, 0));
+        updates.subscribe(event -> assertTrue(archive.send(event, 0)));
+        updates.subscribe(previewHandler);
+
+        Message<String> draft = message("draft", 1);
+        Message<String> submitted = message("submitted", 2);
+        assertTrue(updates.send(draft));
+        assertTrue(updates.unsubscribe(previewHandler));
+        assertTrue(updates.send(submitted));
+
+        assertEquals(draft, preview.receive(0));
+        assertNull(preview.receive(0));
+        assertEquals(draft, archive.receive(0));
+        assertEquals(submitted, archive.receive(0));
+        assertNull(archive.receive(0));
+    }
+
+    @Test
+    public void forwardingChangesOnlyTheOutgoingHeaders() {
+        Message<String> original = MessageBuilder.withPayload("draft")
+                .setHeader("position", 1).setHeader("stage", "preview").setHeader("note", "internal").build();
+        Message<String> forwarded = MessageBuilder.fromMessage(original)
+                .setHeaderIfAbsent("position", 2).setHeader("stage", "archive").removeHeader("note").build();
+
+        assertEquals("draft", forwarded.getPayload());
+        assertEquals(Integer.valueOf(1), forwarded.getHeaders().get("position", Integer.class));
+        assertEquals("archive", forwarded.getHeaders().get("stage"));
+        assertFalse(forwarded.getHeaders().containsKey("note"));
+        assertEquals("preview", original.getHeaders().get("stage"));
+        assertEquals("internal", original.getHeaders().get("note"));
     }
 
     private static Message<String> message(String payload, int position) {
