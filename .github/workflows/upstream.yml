@@ -1,0 +1,72 @@
+name: Upstream observations
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 22 * * 0' # 월요일 07:17 KST
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Restore the most recent successful observation on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prior=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/upstream.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+          if [[ -n "$prior" ]]; then
+            retained=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$prior/artifacts" --jq '.artifacts[] | select(.name == "upstream-observations" and .expired == false) | .id')
+            if [[ -n "$retained" ]]; then
+              gh run download "$prior" --name upstream-observations --dir build/previous
+              printf '직전 관측: [#%s](%s/%s/actions/runs/%s)\n\n' "$prior" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$prior" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      - name: Compare recent releases and Center notices
+        run: |
+          python3 -m tools.release_history snapshot --online --output build/observed/releases.json
+          if [[ -d build/previous ]]; then
+            python3 -m tools.release_history compare build/previous/releases.json build/observed/releases.json > build/observed/changes.json
+            jq -r 'to_entries[] | "- \(.key): 추가 \(.value.added|length) · 목록에서 제외 \(.value.missing|length) · 변경 \(.value.changed|length)"' build/observed/changes.json >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '비교할 이전 관측이 없어 릴리스·공지 목록만 기록했습니다.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Compare Maven files with the locked ledger
+        run: |
+          current=$(python3 -m tools.maven_changes snapshot --history build/observed --online)
+          echo "$current" > build/observed/maven-id.txt
+          before=()
+          if [[ -d build/previous ]]; then
+            previous=$(cat build/previous/maven-id.txt)
+            [[ "$previous" =~ ^[0-9a-f]{64}$ ]]
+            if [[ $(jq -r .lock "build/previous/$previous.json") == $(jq -r .lock "build/observed/$current.json") ]]; then
+              before=(--before "$previous")
+            else
+              echo '배포 근거 잠금이 변경되어 두 시점을 비교하지 않습니다.' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          # 과거 관측을 기준 원장으로 채택하지 않는다. 이번 파일만 다음 실행에 전달한다.
+          mkdir build/comparison
+          cp "build/observed/$current.json" build/comparison/
+          if (( ${#before[@]} )); then cp "build/previous/$previous.json" build/comparison/; fi
+          python3 -m tools.maven_changes compare --history build/comparison "${before[@]}" "$current" > build/observed/maven.md
+          cat build/observed/maven.md >> "$GITHUB_STEP_SUMMARY"
+          if jq -e 'any(.receipts[]; has("error"))' "build/observed/$current.json" > /dev/null; then
+            echo '::warning::일부 Maven 자료를 확인하지 못했습니다. 변경 없음으로 판단하지 마세요.'
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upstream-observations
+          path: build/observed/
+          if-no-files-found: error
+          retention-days: 30

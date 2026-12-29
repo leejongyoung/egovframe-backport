@@ -4,12 +4,12 @@
  
  > Spring Boot 는 BOM 을 import 하지 않고 Boot 스타터(`Boot/*`)가 쓰는 아티팩트만 3.5.16 으로 개별 관리합니다. Spring Cloud · Spring LDAP · Spring for Apache Kafka 는 런타임 pom 에 선언되어 있지 않으며, 앱 또는 `egovframe-boot-starter-parent`(Spring Boot 3.5.16) / `egovframe-web-config-parent` 에서 가져옵니다.
  
-+**eGov 자체 빌드의 배포 파일 확인 예시**
++**eGov 자체 빌드의 소스 JAR 찾기: `spring-webmvc` 예시**
 +
-+`v5.1.0-Beta-2`의 [루트 POM](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L508-L514)이 가져오는 [Spring Framework BOM](https://maven.egovframe.go.kr/maven/org/springframework/spring-framework-bom/6.2.19-egov.2/spring-framework-bom-6.2.19-egov.2.pom)에서 `spring-webmvc`의 관리 버전을 확인할 수 있습니다.
-+[표준프레임워크 Maven 저장소](https://maven.egovframe.go.kr/maven/)에서 같은 좌표 `org.springframework:spring-webmvc:6.2.19-egov.2`의 [모듈 POM](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2.pom)과 [소스 JAR](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2-sources.jar)을 받을 수 있습니다.
++1. `v5.1.0-Beta-2`의 [루트 POM](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L508-L514)에서 [Spring Framework BOM 버전](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L73)을 확인합니다. [해당 BOM](https://maven.egovframe.go.kr/maven/org/springframework/spring-framework-bom/6.2.19-egov.2/spring-framework-bom-6.2.19-egov.2.pom)에서 `spring-webmvc`의 관리 버전은 `6.2.19-egov.2`입니다.
++2. [모듈 POM](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2.pom)의 좌표가 `org.springframework:spring-webmvc:6.2.19-egov.2`인지 확인한 뒤 같은 좌표의 [소스 JAR](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2-sources.jar)(classifier: `sources`)을 받습니다.
 +
-+관리 버전은 애플리케이션에 실제 포함된 버전과 다를 수 있습니다. 파일명만으로 개별 수정의 반영 여부를 판단하지 말고, 실행환경별 [배포 공지](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)와 [적용 방법 FAQ](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944)를 구분해 확인하세요.
++관리 버전은 애플리케이션에 실제 포함된 버전과 다를 수 있습니다. 소스 JAR만으로는 어떤 수정 커밋이 반영됐는지 확정할 수 없습니다.
 +
  ## 요구사항
  

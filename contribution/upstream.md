@@ -30,6 +30,6 @@
 
 1. **논의 전** 최신 이슈·PR과 [기여 안내](https://github.com/eGovFramework/egovframe-runtime#기여하기)를 다시 확인합니다. 이슈가 열려 있다는 사실은 센터의 답변이나 동의가 아닙니다. 이미 반영된 내용은 다시 제안하지 않습니다.
 2. **범위 합의 후** 실행환경 포크의 별도 작업 사본에서 `origin`은 본인 포크, `upstream`은 `https://github.com/eGovFramework/egovframe-runtime.git`인지 확인합니다. 첫 대상은 `main`을 제안합니다. `git fetch upstream main` 후 `git switch --no-track -c docs/503-maven-sources upstream/main`으로 분기합니다. 비공개 저장소 이력이나 기존 작업 브랜치를 기반으로 삼지 않습니다.
-3. **변경은 루트 `README.md` 한 파일로 제한합니다.** [문서 패치](runtime-readme.patch)를 `git apply --check`로 먼저 확인하고, 기준 문단이 바뀌었다면 최신 원문에 맞춰 다시 검토합니다. [PR 초안](pull-request.md)에 따라 렌더링과 POM → BOM → 모듈 POM·소스 JAR의 좌표, 공지·FAQ 링크를 확인합니다. 업스트림 테스트 요건을 충족하지 못했다면 미실행·실패 사유를 밝히고 제출 전 담당자와 범위를 조율합니다.
+3. **변경은 루트 `README.md` 한 파일로 제한합니다.** [적용 절차](readme-change.md)에 따라 [문서 패치](runtime-readme.patch)의 기준 커밋과 렌더링, POM → BOM → 모듈 POM·소스 JAR의 좌표를 확인합니다. 저장소 설정과 공지 목록은 예시에 반복하지 않습니다. [PR 문안](readme-pr.md)에는 실제 확인한 결과만 표시하고, 업스트림 시험 요건을 충족하지 못했다면 미실행·실패 사유를 밝히고 제출 전 담당자와 범위를 조율합니다.
 4. **공개 전** `git diff --check upstream/main`과 `git diff --name-only upstream/main`으로 공백 오류와 변경 파일을 확인합니다. 제출자가 공개 범위를 승인한 뒤에만 포크의 해당 브랜치에서 `eGovFramework/egovframe-runtime:main`으로 제안합니다. PR 비교 화면에서도 README 외의 변경이나 비공개 자료가 없는지 확인합니다.
 5. **다른 계열은 요청이 있을 때만** 해당 업스트림 브랜치에서 새로 분기합니다. 예를 들어 `5.1.x`는 `docs/503-maven-sources-5.1.x`에서 별도 PR로 다룹니다. `4.3.x`에는 5.1 예시를 그대로 옮기지 않고 해당 계열의 POM과 배포 좌표부터 다시 확인합니다.

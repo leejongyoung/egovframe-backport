@@ -15,6 +15,32 @@
 | 이전 권고가 다른 계열에서만 조치됐나? | [이전 권고 재검토](advisories/prior.csv) | 별도로 선별한 28건입니다. 공식 목록에 없다는 이유만으로 미조치로 판정하지 않습니다. |
 | 어떤 버전과 모듈을 비교했나? | [실행환경 기준](compatibility/runtime.csv) · [BOM 모듈](compatibility/bom.csv) | 릴리스 태그의 관리 버전과 실제 애플리케이션에 포함된 라이브러리는 다를 수 있습니다. |
 
+## Phase 5 · 공식 예제 실행과 기여 준비
+
+[공식 소스 기준](upstream/runtime.md)에서 실행환경 `main`과 `v5.1.0-Beta-2`의 파일 트리는 같지만, **웹 예제 `5.1.0`은 별도 저장소의 개발 커밋**입니다. 정식 릴리스 또는 센터가 인증한 조합으로 해석하지 않습니다.
+
+| 목적 | 확인할 자료 |
+| --- | --- |
+| 01–06 공식 저장소 대응 | 기존 [테스트 탐색 PR #497](contribution/review-497.md) · [JDK/Windows PR #508](contribution/review-508.md)의 리뷰 상태, [README 변경안](contribution/readme-change.md), 소스 안내 [#503](contribution/issue-503.md)과 Boot 정책 [#505](contribution/issue-505.md) 의견 |
+| 07–12 웹 예제 사용 | [5.0.0과 개발본 차이](verification/web-sample/versions.md) · [전체 빌드와 Tomcat 기동](verification/web-sample/README.md#개발본-510) · [게시판 실행 화면](verification/web-sample/screens/README.md) |
+| 13–18 변경 추적 | [릴리스·공지](upstream/releases.md) · [Maven 배포 파일](artifacts/changes.md) · [소스와 고지 현황](reports/README.md) · [문서별 결정](contribution/reviews.md) · [SBOM 이력](sbom/history.md) · [정기 시험 자료](verification/retention.md) |
+| 19–24 제출 전 확인 | [포크와 브랜치 구분](contribution/fork.md) · [README PR 문안](contribution/readme-pr.md) · [한·영 제안서와 전달 자료 분리](contribution/package.md) · [제출 승인 점검표](contribution/approval.md) |
+
+기존 PR 두 건과 이번 문서 제안은 별개입니다. **자동화는 자료를 생성하고 대조할 뿐, 외부에 게시하거나 심사를 승인하지 않습니다.**
+
+```sh
+# 한·영 문안과 예시 링크 대조 · 문서별 현재 상태 (오프라인)
+python3 -m tools.briefs
+python3 -m tools.document_reviews check
+
+# 로컬 Chrome/Chromium과 한글 글꼴로 검토용 한 페이지 생성
+python3 -m tools.center_report --output build/phase5/center-report.pdf
+```
+
+`python3 -m tools.briefs --check-links`는 고정된 공개 주소의 HTTP 응답까지 확인합니다. 자동 대조는 원문 검토를 대신하지 않습니다. 센터용 PDF는 소스 조회와 빌드 근거에 관한 별도 기술 제안이며, 아래의 권고 목록 인쇄물이나 ZIP과 함께 전송하지 않습니다.
+
+[주간 관측](.github/workflows/upstream.yml)은 월요일 07:17 KST에 이전 성공 실행과 릴리스·공지를 비교하고 고정 Maven 파일을 원장과 대조합니다. [주간 호환성 검증](verification/retention.md)은 월요일 09:17 KST에 실행합니다. **자료를 읽지 못한 경우는 변경 없음이나 검증 통과가 아닙니다.**
+
 ## Phase 4 · 첫 기여 검토
 
 첫 제안은 [실행환경 README](contribution/readme-change.md)에 `spring-webmvc`의 모듈 POM과 소스 JAR을 찾아가는 예시를 추가하는 것입니다. **문서 한 파일만** 바꿉니다. 공개 이슈·PR 제출이나 공급자의 빌드 변경은 포함하지 않습니다.
@@ -32,8 +58,8 @@
 # 저장소 루트 · Python 3.12 이상 · 오프라인 검토
 python3 -m tools.review_queue --output build/phase4/review-queue.csv
 python3 -m tools.report --output build/reports/index.html --summary
-python3 -m tools.submission --output build/phase4/submission.zip
-python3 -m tools.submission --verify build/phase4/submission.zip
+python3 -m tools.submission --output build/phase5/submission.zip
+python3 -m tools.publication --verify build/phase5/submission.zip
 ```
 
 호환성 확인은 [JDK 4종과 빌드 도구](verification/README.md)를 준비한 뒤 `python3 -m tools.run_matrix --integrations`로 실행합니다. 공식 웹 예제 전체 빌드는 원본 의존성을 사용하므로 이 시험과 별도로 실행합니다.
@@ -47,7 +73,7 @@ python3 -m tools.submission --verify build/phase4/submission.zip
 | 공식 파일과 출처 | [검증 캐시](upstream/cache.md) · [소스와 바이너리 대응](upstream/pairing.md) · [빌드 재현성](artifacts/reproducibility.md) |
 | 재배포 전 확인 | [LICENSE·NOTICE 본문 및 Spring Data 부모 POM](upstream/notices.md) · [공급망 무결성](artifacts/integrity.md) |
 | 정상 동작과 호환성 | [공통 API](verification/regression.md) · [JDK별 검증](verification/README.md) · [Tomcat](verification/tomcat/README.md) · [공식 예제](verification/sample/README.md) |
-| 변경 검토와 기여 | [SBOM 비교](sbom/comparison.md) · [센터 제안서 초안](contribution/proposal.md) · [문서 PR 초안](contribution/pull-request.md) |
+| 변경 검토와 기여 | [SBOM 비교](sbom/comparison.md) · [센터 제안서 초안](contribution/proposal.md) · [문서 PR 초안](contribution/readme-pr.md) |
 
 ```sh
 python3 -m tools.provenance check
@@ -87,7 +113,7 @@ python3 -m tools.sync --online --output build/advisories.json
 python3 -m tools.triage --input build/advisories.json --since 2026-11-17 --output build/review.csv
 ```
 
-[주간 검토](.github/workflows/advisories.yml)는 월요일 08:27 KST 또는 수동 실행 시 대기열을 생성합니다. [Java 검증](.github/workflows/verification.yml)은 검증 프로젝트 변경 또는 수동 실행 시 JUnit 결과를 수집합니다. 두 작업 모두 저장소에 쓰거나 외부에 배포하지 않습니다.
+[주간 검토](.github/workflows/advisories.yml)는 월요일 08:27 KST 또는 수동 실행 시 대기열을 생성합니다. [Java 검증](.github/workflows/verification.yml)은 정기 실행, 검증 프로젝트 변경 또는 수동 실행 시 JUnit 결과를 수집합니다. 두 작업 모두 저장소에 쓰거나 외부에 배포하지 않습니다.
 
 ## 로컬에서 확인하기
 

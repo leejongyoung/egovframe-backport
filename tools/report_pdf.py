@@ -33,23 +33,34 @@ def publish_pdf(source, output):
     source.replace(output)
 
 
-def export(output, chrome=None, **filters):
+def render_pdf(output, write_page, chrome=None):
     if output.suffix.lower() != '.pdf':
         raise ValueError('출력 파일 확장자는 .pdf여야 합니다')
     executable = find_chrome(chrome)
-    data = report.load_data()
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as folder:
         root = Path(folder).absolute()
         page, pdf = root / 'index.html', root / 'report.pdf'
-        report.write_dashboard(page, data, **filters)
-        subprocess.run([
-            executable, '--headless', f'--user-data-dir={root / "profile"}',
-            '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
-            '--disable-component-update', '--disable-sync', '--host-resolver-rules=MAP * ~NOTFOUND',
-            '--no-pdf-header-footer', f'--print-to-pdf={pdf}', page.as_uri(),
-        ], check=True, timeout=90, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        write_page(page)
+        try:
+            subprocess.run([
+                executable, '--headless', f'--user-data-dir={root / "profile"}',
+                '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
+                '--disable-component-update', '--disable-sync', '--host-resolver-rules=MAP * ~NOTFOUND',
+                '--no-pdf-header-footer', f'--print-to-pdf={pdf}', page.as_uri(),
+            ], check=True, timeout=90, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError('브라우저 인쇄 시간이 90초를 넘었습니다') from exc
+        except subprocess.CalledProcessError as exc:
+            raise ValueError(f'브라우저 종료 코드 {exc.returncode}') from exc
         publish_pdf(pdf, output)
+
+
+def export(output, chrome=None, **filters):
+    def write_page(page):
+        report.write_dashboard(page, report.load_data(), **filters)
+
+    render_pdf(output, write_page, chrome)
 
 
 def main():
@@ -64,10 +75,6 @@ def main():
     args = parser.parse_args()
     try:
         export(**vars(args))
-    except subprocess.TimeoutExpired:
-        parser.exit(1, 'PDF 생성 실패: 브라우저 인쇄 시간이 90초를 넘었습니다\n')
-    except subprocess.CalledProcessError as exc:
-        parser.exit(1, f'PDF 생성 실패: 브라우저 종료 코드 {exc.returncode}\n')
     except (OSError, ValueError, csv.Error) as exc:
         parser.exit(1, f'PDF 생성 실패: {exc}\n')
     print(f'검토 PDF 저장: {args.output}')

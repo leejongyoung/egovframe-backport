@@ -11,6 +11,21 @@ python3 -m tools.report --summary
 
 두 번째 명령은 실행환경별 집계를 Markdown으로 표준 출력에 쓴다. [Catalog 작업](../.github/workflows/catalog.yml)은 두 옵션을 함께 사용해 작업 요약을 남기고, HTML과 [관리 목록 SBOM](../sbom/README.md)을 `catalog-review` 산출물로 14일간 보관한다. 사이트로 게시하거나 저장소에 다시 쓰지 않는다.
 
+## 소스·라이선스 근거 현황판
+
+공개 권고와 별도로 [모듈 출처](../upstream/origins.md)와 [고지 자료](../upstream/attribution.md)를 좌표별로 확인한다. [원본 캐시](../upstream/cache.md)를 `--all`로 준비했으면 저장소 루트에서 다음 명령을 실행한다.
+
+```sh
+python3 -m tools.attribution --repository build/phase3/maven --output build/phase4/attribution.csv
+python3 -m tools.evidence_board --attribution build/phase4/attribution.csv --output build/phase5/evidence.html
+```
+
+`build/phase5/evidence.html`을 열어 태그, 리비전 근거, POM 선언과 고지 파일 구분을 조합한다. 예를 들어 `v5.1.0-Beta-2`를 고르고 `spring-webmvc`를 검색한 뒤 항목을 열면 모듈 좌표와 출처를 대조할 수 있다. ‘양쪽 모두 미발견’은 바이너리와 소스 JAR 모두에서 `LICENSE`·`NOTICE` 파일명이 발견되지 않았다는 뜻이다. 조사 실패나 라이선스 위반 판정과는 다르다. [수동 수집 작업](../.github/workflows/evidence.yml)도 `release-evidence`에 이 HTML을 포함한다.
+
+![공식 모듈 322개의 리비전·POM·JAR 고지 대조 화면](evidence.png)
+
+검증 프로젝트의 시험 의존성이 어떻게 바뀌었는지는 [SBOM 시점 비교 화면](../sbom/history.md#브라우저에서-시점-비교)에서 확인한다.
+
 ## 핵심 후보 검토 현황
 
 상단의 두 진행 막대는 필터와 관계없이 **전체 핵심 후보**를 보여 준다. 같은 CVE라도 두 계열이 모두 후보이면 각각 검토하므로, 38개 CVE에서 4.3.2의 31건과 5.1.0-Beta-2의 38건을 더한 69건이 분모다.

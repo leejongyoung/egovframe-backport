@@ -28,8 +28,10 @@ jobs:
       - name: Prepare the reviewer queue and check the local draft archive
         run: |
           python3 -m tools.review_queue --output build/phase4/review-queue.csv
-          python3 -m tools.submission --output build/phase4/submission.zip
-          python3 -m tools.submission --verify build/phase4/submission.zip
+          python3 -m tools.briefs
+          python3 -m tools.document_reviews check
+          python3 -m tools.submission --output build/phase5/submission.zip
+          python3 -m tools.publication --verify build/phase5/submission.zip
       - run: python3 -m unittest discover -s tests
       - run: python3 tools/catalog.py summary
       - name: Generate managed inventory SBOMs
