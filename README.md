@@ -19,6 +19,12 @@
 | 이전 권고가 다른 계열에서만 조치됐나? | [이전 권고 재검토](advisories/prior.csv) | 별도로 선별한 28건입니다. 공식 목록에 없다는 이유만으로 미조치로 판정하지 않습니다. |
 | 어떤 버전과 모듈을 비교했나? | [실행환경 기준](compatibility/runtime.csv) · [BOM 모듈](compatibility/bom.csv) | 릴리스 태그의 관리 버전과 실제 애플리케이션에 포함된 라이브러리는 다를 수 있습니다. |
 
+## Phase 16 · 이행판이 멈춰도 승인한 업무를 이어갈 수 있나?
+
+[공유 DB 전환 시험](verification/transition/portal/README.md#공유-db에서-이행판만-멈춘-경우)은 실제 WAR 두 개를 동시에 실행한다. 기준판에서 신청하고 이행판에서 승인한 뒤 **이행판 JVM만 강제 종료**한다. 기준판에서 다시 로그인해 승인, 감사 이력, 첨부와 새 신청을 확인한다. DB를 이전 시점으로 돌리지 않는다는 점이 [백업 복원 시험](verification/transition/portal/README.md#전환-중-쓰기를-중지하고-원본으로-복귀하기)과 다르다.
+
+[후보 검토서](contribution/candidate.md)와 [현황판](contribution/candidate-board.md)은 같은 두 WAR에서 나온 결과만 받는다. [공급자 기록](contribution/supplier.md), [재배포 권리](upstream/rights.md), [독립 승인](contribution/approval.md)은 업무 시험으로 대신할 수 없다. `egov.3`는 **배포 보류**다.
+
 ## Phase 15 · 원본 재현과 쓰기 중지 후 복귀
 
 [이전 단계에서 정한 네 가지 조건](contribution/phase14.md#60--phase-15에서-보류를-다시-판단할-순서)을 따로 확인한다. **4.3.2·5.1.0-Beta-2·`egov.3` 모두 배포 보류**다. 번호는 작업 범위이지 시험 통과 수가 아니다.

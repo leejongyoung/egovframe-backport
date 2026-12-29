@@ -3,8 +3,11 @@ package org.egovframe.backport.portal;
 import java.net.URI;
 import java.time.OffsetDateTime;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -14,6 +17,16 @@ import org.springframework.web.server.ResponseStatusException;
 @RestControllerAdvice
 public class PortalErrors {
     private static final URI BLANK = URI.create("about:blank");
+
+    // 읽기 전용 전환과 달리 DB 연결 중단 시에는 조회도 불가능하다. SQL이나 접속 정보를 보내지 않는다.
+    @ExceptionHandler({CannotGetJdbcConnectionException.class, CannotCreateTransactionException.class})
+    ResponseEntity<ProblemDetail> unavailable() {
+        var status = HttpStatus.SERVICE_UNAVAILABLE;
+        var problem = ProblemDetail.forStatusAndDetail(status, "업무 DB에 연결할 수 없습니다. 복구 후 처리 내역을 확인하세요.");
+        problem.setType(BLANK);
+        problem.setProperty("timestamp", OffsetDateTime.now().toString());
+        return ResponseEntity.status(status).body(problem);
+    }
 
     // 405는 컨트롤러를 고르기 전에 발생한다. Security 필터의 거부 응답은 처리하지 않는다.
     @ExceptionHandler({ResponseStatusException.class, HttpRequestMethodNotSupportedException.class})

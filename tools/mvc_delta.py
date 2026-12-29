@@ -1,14 +1,19 @@
-"""4.3.2 센터 MVC와 validation 공급 대조군의 Java 8 클래스 차이를 읽기 전용으로 분석한다."""
+"""4.3.2 센터 MVC와 대조군의 클래스 차이 및 국소 javac의 FieldChecks 선택을 대조한다."""
 
 import argparse
 import json
+import os
+import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
+from tempfile import mkdtemp
 from zipfile import BadZipFile, ZipFile
 
-from verification.runtime.mvc43 import run as mvc43
+from verification.runtime.fieldchecks import check
+from verification.runtime.mvc43 import priority, run as mvc43
+from verification.runtime.validation.assembly import trace
 
-from . import cache, jar_compare, recovery43, validation_delta as delta, validation_inputs
+from . import cache, jar_compare, jdks, reactor43, recovery43, validation_delta as delta, validation_inputs
 from .phase2 import ROOT
 from .validation_inputs import MVC
 
@@ -296,12 +301,15 @@ def difference(center, control, source=None):
     return result
 
 
-def read_run(work, official, arms):
-    receipt = json.loads((work / 'result.json').read_bytes())
+def read_run(work, official, arms, receipt=None):
+    if receipt is None:
+        receipt = json.loads((work / 'result.json').read_bytes())
     original = receipt['runs']['original']
     if (receipt['commit'] != recovery43.COMMIT or receipt['mvc_main_sha256'] != mvc43.MAIN_SHA256
             or receipt['decision'] != 'HOLD' or original['exit'] != 1 or original['build'] != 'FAILURE'
-            or original['mvc'] is not None):
+            or original['mvc'] is not None or original['validation']['kind'] != 'git'
+            or original['validation']['classes'] != 0 or original['selection'] != ['-pl', ':' + MVC, '-am']
+            or (work / 'original/source43' / mvc43.MODULE / 'target' / mvc43.JAR).exists()):
         raise ValueError('원본 MVC 실패 기록 불일치')
     for arm, kind in arms.items():
         run = receipt['runs'][arm]
@@ -331,7 +339,151 @@ def read_repeat(work):
         yield 'repeat_' + arm, source, jar
 
 
-def report(repository, run, reconstructed=None, repeat=None):
+def maven_inputs(run, receipt, archives):
+    # Maven 일반 로그는 모듈 선택·컴파일·패키징 근거이지 javac의 클래스 로드 기록이 아니다.
+    original = run / 'original/source43'
+    mvc43.check_mvc_inputs(original, validation_inputs.pins(ROOT))
+    recovery43.clean_cache(run / 'original/maven')
+    pom, resources = mvc43.validation_inputs(original)
+    packaged = trace(original, pom, resources, {}, {priority.MEMBER})
+    target = original / mvc43.MODULE / 'target'
+    if packaged['missing'] != [priority.MEMBER] or (target / 'classes' / recovery43.CONSUMER_CLASS).exists():
+        raise ValueError('원본에서 validation 클래스 또는 MVC 산출물 발견')
+    for arm in ('original', 'center', 'subset'):
+        root = run / arm
+        row = receipt['runs'][arm]
+        text = validation_inputs.checked(root / 'maven.log', row['log']).decode()
+        if (json.loads((root / 'result.json').read_bytes()) != row or
+                mvc43.COMPILE not in text.partition(f'Building {MVC} 4.3.2')[2]):
+            raise ValueError(f'{arm} MVC 부분 빌드 기록 불일치')
+        supplied = row['validation']
+        if arm == 'original':
+            expected = mvc43.original_failure(text, row['exit'])
+            mvc43.validation_copy(text, len(resources))
+            if (any(supplied[k] != packaged[k] for k in ('bytes', 'sha256', 'classes', 'resources'))
+                    or f'[ERROR] {original / validation_inputs.CONSUMER}:[21,44]' not in text):
+                raise ValueError('원본 validation JAR·선택·MVC 오류 경로 불일치')
+        else:
+            expected = reactor43.verify(text, mvc43.PROJECTS, control=True)
+            selection = ','.join(':' + name for name in mvc43.PROJECTS if name != validation_inputs.NAME)
+            jar = root / 'source43' / mvc43.MODULE / 'target' / mvc43.JAR
+            if (row['selection'] != ['-pl', selection] or f'[INFO] Building jar: {jar}\n' not in text
+                    or (root / 'source43' / validation_inputs.MODULE / 'target').exists()
+                    or (root / 'maven' / validation_inputs.POM).read_bytes() != pom
+                    or any(supplied[k] != archives[arm][k] for k in ('bytes', 'sha256'))):
+                raise ValueError(f'{arm} validation 캐시와 Maven 대조군 불일치')
+        if any(row[k] != value for k, value in expected.items()):
+            raise ValueError(f'{arm} Maven 로그와 판정 불일치')
+    return {'path': str(original / validation_inputs.MODULE / 'target' / validation_inputs.BINARY.name),
+            **packaged, 'class': None}
+
+
+def trial_trace(text, options, outputs, *, git_first=False):
+    # 같은 두 클래스가 생성되므로 로그를 서로 바꿔도 출력 해시만으로는 알 수 없다.
+    lines = text.splitlines()
+    dest = options.index('-d') + 1
+    paths = options[options.index('-classpath') + 1].split(os.pathsep)
+    search = [line for line in lines if line.startswith('[search path for class files: ')]
+    if len(search) != 1 or not search[0].endswith(',' + ','.join(paths) + ']'):
+        raise ValueError('javac의 실제 검색 경로와 지정한 클래스 경로 불일치')
+    for action, files in (('parsing started', options[dest + 1:]),
+                          ('wrote', [Path(options[dest]) / name for name in outputs])):
+        actual = [line for line in lines if line.startswith(f'[{action} ')]
+        if sorted(actual) != sorted(f'[{action} RegularFileObject[{path}]]' for path in files):
+            raise ValueError(f'javac {action} 경로 불일치')
+    # 빈 Git JAR까지 검색 순서에 있는지 확인한 뒤 실제로 읽은 다음 JAR을 대조한다.
+    if git_first and outputs:
+        return priority.loaded(text, paths[1:])
+    if not outputs and priority.MEMBER in text:
+        raise ValueError('누락 대조에서 FieldChecks 로드 기록 발견')
+
+
+def fallback_trials(work, javac, git, trials):
+    empty = work / 'empty'
+    if javac:
+        empty.mkdir()
+    if any(empty.iterdir()):
+        raise ValueError('javac 격리 디렉터리가 비어 있지 않음')
+    rows = {}
+    for label in ('missing', 'center', 'subset'):
+        # 영수증의 명령을 실행하지 않는다. diagnose가 고정 입력에서 재구성한 옵션만 사용한다.
+        baseline = trials[label]
+        options = baseline['options'].copy()
+        root = work / label
+        out = root / 'classes'
+        for flag in ('-sourcepath', '-extdirs', '-endorseddirs'):
+            options[options.index(flag) + 1] = str(empty)
+        options[options.index('-d') + 1] = str(out)
+        cp = options.index('-classpath') + 1
+        options[cp] = git['path'] + os.pathsep + options[cp]
+        if label == 'missing':
+            options.insert(options.index('-XDrawDiagnostics'), '-verbose')
+        log, status = root / 'javac.log', root / 'exit.txt'
+        if javac:
+            out.mkdir(parents=True)
+            with log.open('xb') as stream:
+                code = subprocess.run([javac, *options], cwd=work, env={'JAVA_HOME': str(javac.parent.parent)},
+                                      stdout=stream, stderr=subprocess.STDOUT).returncode
+            status.write_text(f'{code}\n')
+        raw = log.read_bytes()
+        text = raw.decode()
+        code = int(status.read_text())
+        files = {p.relative_to(out).as_posix(): validation_inputs.fingerprint(p.read_bytes())
+                 for p in out.rglob('*.class')}
+        if code != baseline['exit'] or files != baseline['outputs']:
+            raise ValueError(f'원본 JAR 선행 시 {label} 종료 코드·MVC 출력 불일치: {log}')
+        loaded = trial_trace(text, options, files, git_first=True)
+        row = {'options': options, 'log': validation_inputs.fingerprint(raw), 'exit': code, 'outputs': files}
+        if label == 'missing':
+            check.require_missing_parent(code, text)
+            row.update(provider=None)
+        else:
+            row.update(provider=label, loaded=loaded,
+                       archive_sha256=baseline['archive_sha256'], class_sha256=baseline['class_sha256'])
+        rows[label] = row
+    return rows
+
+
+def fieldchecks(run, receipt, diagnostic, fallback, record):
+    run, diagnostic = run.resolve(strict=True), diagnostic.resolve(strict=True)
+    if os.pathsep in str(run) or ',' in str(run):
+        raise ValueError('javac 검색 경로 구분자가 포함된 입력 경로')
+    evidence = priority.diagnose(run, diagnostic, None)
+    if json.loads((diagnostic / 'result.json').read_bytes()) != evidence:
+        raise ValueError('FieldChecks 선택 진단과 원본 로그·출력 불일치')
+    git = maven_inputs(run, receipt, evidence['archives'])
+    for name, trial in evidence['runs'].items():
+        if trial['exit'] == 0:
+            text = (diagnostic / name / 'javac.log').read_text()
+            trial_trace(text, trial['options'], trial['outputs'])
+        elif priority.MEMBER in (diagnostic / name / 'javac.log').read_text():
+            raise ValueError('누락 대조와 일치하지 않는 FieldChecks 로드 기록')
+    result = {'decision': 'HOLD', 'original_restored': False, 'original_center_command_verified': False,
+              'maven': {'original': {'validation': git, 'mvc': None, 'exit': 1},
+                        'control_inputs': evidence['archives'], 'compiler_load_verified': False},
+              'standalone_javac': {'version': evidence['javac'], 'runs': evidence['runs']}}
+    if not record and fallback is None:
+        return result
+    javac = None
+    if record:
+        javac = Path(os.environ['JAVA_HOME']).resolve() / 'bin/javac'
+        if jdks.version(javac, jdks.JAVAC) != check.JAVAC:
+            raise ValueError(f'JAVA_HOME에 javac {check.JAVAC} 필요')
+        base = ROOT / 'build/phase16/03'
+        base.mkdir(parents=True, exist_ok=True)
+        fallback = Path(mkdtemp(dir=base, prefix='run-'))
+    work = fallback.resolve(strict=True)
+    rows = fallback_trials(work, javac, git, evidence['runs'])
+    result['fallback'] = {'directory': str(work), 'runs': rows}
+    path = work / 'result.json'
+    if record:
+        path.write_text(json.dumps(result, indent=2) + '\n')
+    elif json.loads(path.read_bytes()) != result:
+        raise ValueError('FieldChecks 후순위 선택 진단 영수증 불일치')
+    return result
+
+
+def report(repository, run, reconstructed=None, repeat=None, *, diagnostic=None, fallback=None, record=False):
     pin, = (p for p in cache.runtime_pins(ROOT) if p.relative.name == f'{MVC}-4.3.2.jar')
     path = repository / pin.relative
     official = jar_compare.inventory(path)
@@ -339,7 +491,8 @@ def report(repository, run, reconstructed=None, repeat=None):
         raise ValueError('센터 MVC 원장 해시·클래스 수 불일치')
     sources = {'official': official.summary}
     arms = {'center': 'center', 'subset': 'local-fieldchecks-subset'}
-    jars = list(read_run(run, official, arms))
+    receipt = json.loads((run / 'result.json').read_bytes())
+    jars = list(read_run(run, official, arms, receipt))
     if reconstructed:
         jars.extend(read_run(reconstructed, official, {'reconstructed': 'overlay'}))
     if repeat:
@@ -371,11 +524,14 @@ def report(repository, run, reconstructed=None, repeat=None):
                            if item.get(k))
             for side, counts in item['members'].items():
                 totals[side].update(counts)
-    return {'decision': 'HOLD', 'archives': sources, 'classes': len(paths), 'controls_bytecode_match': True,
-            'different': sum(v['sha256'][0] != v['sha256'][1] for v in paths.values()),
-            'source': {'commit': recovery43.COMMIT, 'mvc_main_sha256': mvc43.MAIN_SHA256},
-            'members': totals, 'changed_classes': classes, 'changed_methods': methods,
-            'method_groups': groups, 'paths': paths}
+    result = {'decision': 'HOLD', 'archives': sources, 'classes': len(paths), 'controls_bytecode_match': True,
+              'different': sum(v['sha256'][0] != v['sha256'][1] for v in paths.values()),
+              'source': {'commit': recovery43.COMMIT, 'mvc_main_sha256': mvc43.MAIN_SHA256},
+              'members': totals, 'changed_classes': classes, 'changed_methods': methods,
+              'method_groups': groups, 'paths': paths}
+    if diagnostic:
+        result['fieldchecks'] = fieldchecks(run, receipt, diagnostic, fallback, record)
+    return result
 
 
 def main():
@@ -384,9 +540,16 @@ def main():
     parser.add_argument('--run', type=Path, required=True, help='13차 MVC 부분 빌드 실행 디렉터리')
     parser.add_argument('--reconstructed', type=Path, help='14차 조립본 리액터 실행 디렉터리')
     parser.add_argument('--repeat', type=Path, help='14차 전체 반복 빌드의 overlay 디렉터리')
+    parser.add_argument('--priority', type=Path, help='15차 javac 순서·제외 진단 디렉터리')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--record-fallback', action='store_true', help='원본 JAR을 앞세워 국소 javac 3회 실행')
+    mode.add_argument('--fallback', type=Path, help='보관한 후순위 선택 진단을 재컴파일 없이 대조')
     args = parser.parse_args()
+    if (args.record_fallback or args.fallback) and not args.priority:
+        parser.error('후순위 선택 대조에는 --priority 필요')
     try:
-        result = report(args.repository, args.run, args.reconstructed, args.repeat)
+        result = report(args.repository, args.run, args.reconstructed, args.repeat,
+                        diagnostic=args.priority, fallback=args.fallback, record=args.record_fallback)
     except (OSError, ValueError, KeyError, IndexError, TypeError, BadZipFile) as exc:
         parser.exit(1, f'MVC 클래스 대조 실패: {exc}\n')
     print(json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False))

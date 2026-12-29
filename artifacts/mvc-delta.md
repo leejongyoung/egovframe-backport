@@ -16,6 +16,18 @@
 
 부분 빌드와 조립 리액터의 `original`은 모두 Maven 종료 1, MVC 미생성이다. 대조군은 JDK 8u514·Maven 3.9.16에서 시험을 생략한 `package` 결과다. 대조군의 성공은 원본 복원이나 회귀 시험 통과가 아니다.
 
+## 같은 MVC 출력이 가리는 `FieldChecks` 선택
+
+13차 원본과 두 부분 빌드의 `maven.log`·선택 모듈·전용 캐시·JAR을 [15차 국소 컴파일 기록](fieldchecks.md#같은-이름의-jar-중-javac가-읽은-fieldchecks-확인)과 연결했다. **일반 Maven 로그에는 클래스 로드 경로가 없다.** 아래 마지막 열만 `javac -verbose`로 직접 관측한 선택이다. 센터가 사용한 빌드 명령·의존성은 아직 모른다.
+
+| 13차 조건 | validation 0.9 JAR SHA-256 앞 12자리 | Maven에서 확인한 내용 | 15차 독립 `javac`의 `FieldChecks.class` SHA-256 앞 12자리 |
+|---|---|---|---|
+| `original` | `08e6fd34871b` | Git 리소스 10개, 클래스 0개. `-am`으로 먼저 만들었지만 `RteFieldChecks.java` 21·43행 실패 | 해당 JAR은 15차 경로에 없었다. 두 공급 JAR을 모두 뺀 `missing`은 같은 두 행에서 실패 |
+| `center` | `0a777ae009f7` | validation 모듈 제외, 센터 의존성 캐시 | 단독과 `center-first`에서 `6d2c7b35fe57` |
+| `subset` | `db06060530c2` | 같은 모듈 제외, 5개 클래스만 담은 별도 캐시 | 단독과 `subset-first`에서 `29a28247118e` |
+
+성공한 네 국소 컴파일에서 `RteFieldChecks.class`는 모두 `6b3a46f1e246…`, `RteGenericValidator.class`는 `ba1d1d6cff47…`였다. 다른 상위 클래스를 읽어도 출력은 같다. 국소 컴파일의 `RteFieldChecks.class`를 Maven 부분 빌드(`176da51a4786…`)나 센터 MVC(`92ab4b673edf…`)의 산출물로 세지 않는다. 두 공급 JAR의 **순서 교환**은 앞 JAR에 클래스가 없어 뒤에서 찾는 **후순위 선택**과도 다르다.
+
 ## 명령과 선언에 남은 차이
 
 비교 방향은 센터 → 대조군이다. 클래스 버전은 양쪽 모두 52.0이다. 클래스 헤더와 필드 89개는 일치하며 메서드는 219 → 218개, 본문은 212 → 211개다. 제네릭 `Signature`, 선언 예외, `ConstantValue`, 런타임 표시 애너테이션 차이는 없다.
@@ -63,8 +75,27 @@
 ```bash
 mise exec python@3.12.16 -- python -B -m tools.mvc_delta \
   --run build/phase13/10/run-j3a_jdve \
+  --priority build/phase15/09/run-3cg9ls64 \
   --reconstructed build/phase14/12/run-gy1nx0rh \
   --repeat build/phase14/14/run-aO1KCGvR/overlay
 ```
 
 종료 0은 **대조 완료**다. JSON의 `paths`에서 클래스별 해시 쌍, `declarations`, `code`, `structure`, `debug`, `metadata`, `layout`을 따로 읽는다. `pool_tags`는 풀 항목 증감이고 `code.pool_reindex`는 명령의 참조 번호만 바뀐 경우다. `invokedynamic`은 부트스트랩 메서드와 인수까지 해석한다. 미지원 속성·명령이나 증거 불일치는 종료 1이다. 이 비교는 센터의 컴파일러 버전이나 소스·옵션을 확정하지 않는다. **4.3.2·5.1.0-Beta-2와 `egov.3`의 HOLD 판정은 그대로다.**
+
+## 원본 JAR 뒤에서 찾는 경우만 별도 재실행
+
+`--priority`는 기존 절대 경로에서만 보관 로그·소스·캐시·출력과 영수증을 다시 대조한다. `fieldchecks.maven`은 원본 실패와 대조군의 입력, `fieldchecks.standalone_javac`는 실제 로드 경로와 국소 출력이다. 이 옵션을 생략하면 기존 클래스 비교만 한다.
+
+아래 **`--record-fallback`에서만** 새 `build/phase16/03/run-*`에 국소 로그와 결과를 쓴다. JDK 8u514로 같은 Java 두 파일·외부 의존성 다섯 개를 사용하고 원본 리소스 JAR을 맨 앞에 둔다. `missing`은 뒤에 공급 JAR이 없어 두 행의 오류와 출력 없음이 필요하다. `center`·`subset`은 각각 두 번째 JAR에서만 상위 클래스를 읽고 원래 단독 조건과 같은 출력을 내야 한다. Maven·회귀 시험은 실행하지 않는다.
+
+```bash
+export JAVA_HOME="$(mise exec python@3.12.16 -- python -B -m tools.jdks --home 8)"
+mvc() {
+  mise exec python@3.12.16 -- python -B -m tools.mvc_delta \
+    --run build/phase13/10/run-j3a_jdve --priority build/phase15/09/run-3cg9ls64 "$@"
+}
+trial=$(mvc --record-fallback | jq -er '.fieldchecks.fallback.directory')
+mvc --fallback "$trial" | jq '.fieldchecks.fallback.runs | map_values({exit,provider,class_sha256})'
+```
+
+`--fallback`은 재컴파일하지 않는다. 첫 JAR의 검색 누락, 다른 캐시에서의 로드, 다른 조건의 출력 경로·로그 재사용은 거부한다. 이 대조에서 뒤쪽 의존성이 누락을 보완해도 원본만의 성공이나 센터의 실제 선택으로 인정하지 않는다.

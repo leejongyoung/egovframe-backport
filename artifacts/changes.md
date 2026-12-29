@@ -55,6 +55,22 @@ mise exec python@3.12.16 -- python -B -m tools.maven_changes compare --supplier 
 
 `--online`은 고정 주소 11개에만 GET을 보냅니다. 캐시와 같은 시점의 파일이라고 가정하지 않습니다. 소스와 기본 JAR은 파일명으로 구분합니다. 잘못된 종류의 JAR을 받으면 변경이 아니라 확인 불가로 표시합니다. 같은 SHA-256에 다른 크기가 기록되면 근거 오류입니다. 전부 같아도 첫 Beta와 Beta-2 중 어느 차수에 같은 `5.1.0` 주소로 게시했는지, 어떤 입력과 명령으로 빌드했는지는 확인되지 않습니다.
 
+### 실행환경 기술 문의 한 건과 두 질문의 내부 대조
+
+위 `history`, `cached`, `current`를 그대로 사용합니다. [기술 문의](../contribution/supplier.md)의 본문만 분리합니다. **HOLD · 미발송**이며, 첫 명령은 새 디렉터리에만 씁니다. 둘째 명령은 지금의 문안·원장·두 관측으로 다시 계산해 기존 파일을 대조합니다.
+
+```sh
+packet=build/phase16/01/dispatch
+mise exec python@3.12.16 -- python -B -m tools.letter_review --dispatch "$packet" \
+  --history "$history" --paired "$cached" "$current"
+mise exec python@3.12.16 -- python -B -m tools.letter_review --verify-dispatch "$packet" \
+  --history "$history" --paired "$cached" "$current"
+```
+
+- `inquiry.md`는 V43 조립 → M43 컴파일 입력(1번), M51 게시 이력(2번)을 묻는 한 문안입니다. `inventory.json`의 `letter`에서 문안 SHA-256을, `questions`의 `requests`에서 각 좌표·파일 종류·URL·바이트·SHA-256을 확인합니다. `reference`의 두 루트 POM은 대조 전용입니다.
+- 파일별 `reply_slots`는 [회신 기록](../contribution/supplier.md#실행환경-기술-회신의-오프라인-대조)의 `files[URL][차수]`에 대응합니다. 요청 파일 9개 중 M51 세 파일은 `Beta`와 `Beta-2`를 따로 확인합니다. 관측 해시는 최종 게시본과 대조할 값이지 각 차수의 답변이 아닙니다.
+- 두 관측이 서로 같아도 원장과 다르거나 확인할 수 없는 파일이 있으면 중단합니다. 문안을 고쳤거나 목록과 문안이 다른 시점의 것이면 기존 묶음은 보존하고 새 경로에서 다시 검토합니다. 이 검사는 현재 서버·중복 문의·실제 회신·공개 가능 여부를 확인하지 않습니다. 내부 목록은 첨부하지 않으며 [최종 승인](../contribution/approval.md)은 문안 한 건·수신처 한 곳마다 별도로 필요합니다.
+
 ## 판정
 
 - 처음에는 네 태그의 원장에 없는 버전을 표시합니다. 이전 목록도 있으면 추가·제외된 버전을 비교합니다. 목록에서 사라진 것이 곧 파일 삭제를 의미하지 않습니다. 버전 집합이 같아도 정렬 순서나 갱신 시각 등 XML 바이트가 달라지면 별도로 표시합니다.

@@ -7,8 +7,9 @@ import re
 from collections import Counter
 from html import unescape
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from . import briefs, catalog, maven_changes, phase2, publication, review_packet, submission
+from . import briefs, catalog, maven_changes, phase2, provenance, publication, review_packet, submission, supplier_reply
 from .document_reviews import LETTER, regular_file
 
 # 2026-12-29 사람이 교차 검토한 두 원문. 아래 항목 외의 문장·수치가 바뀌어도 재검토한다.
@@ -16,6 +17,7 @@ LETTER_SHA256 = 'ee09d71d4aa3c33be8f4f6f82c2a80e80c465c3da114055247e5ca9fc518569
 REPORT_SHA256 = '3f8f595b1b614bc5719bd43f0ffb028b369148556f609171c9e9704db8dfab46'
 PROPOSAL = 'contribution/proposal.md'
 SUPPLIER = 'contribution/supplier.md'
+INQUIRIES = (('4.3.2', ('V43', 'M43')), ('5.1.0', ('M51',)))
 ISSUE = briefs.QUESTIONS[0]
 IMPORT, PROPERTY, BOM, POM, SOURCE = briefs.EXAMPLE
 # 같은 URL 집합이라도 소스와 바이너리의 제목, 속성과 가져오기 선언을 바꾸면 안 된다.
@@ -119,7 +121,7 @@ def check_supplier_tables(root, supplier):
         'egovframe-rte-ptl-mvc': ('Beta-2', 'M51', 'MVC POM'),
     }
     expected = {'4.3.2': Counter(), 'Beta-2': Counter()}
-    _, targets = maven_changes.supplier_scope(root)
+    lock, targets = maven_changes.supplier_scope(root)
     for url, pin in targets.items():
         series, group, pom = roles[pin.gav[1]]
         label = {'.pom': pom, '-sources.jar': '소스 JAR', '.jar': '기본 JAR'}[pin.suffix]
@@ -132,6 +134,80 @@ def check_supplier_tables(root, supplier):
         table = section.partition(header)[2].partition('\n\n')[0]
         if supplier.count(heading) != 1 or section.count(header) != 1 or Counter(table.splitlines()) != rows:
             raise ValueError(f'기술 문의: {series} 표의 대상·파일별 링크·SHA-256을 확인하세요.')
+    return lock, targets
+
+
+def inquiry_body(supplier):
+    start = '\n## 실행환경 기술 문의 본문\n'
+    end = '\n## 기술 회신에서 확인할 것 · 내부용\n'
+    section, stop, _ = supplier.partition(start)[2].partition(end)
+    questions = re.findall(r'^\d+\. .+(?:\n(?!\d+\. ).+)*', section, re.M)
+    if (supplier.count(start) != 1 or supplier.count(end) != 1 or not stop
+            or re.search(r'^#+ ', section, re.M) or len(questions) != len(INQUIRIES)):
+        raise ValueError('기술 문의: 두 질문과 내부용 자료의 경계를 확인하세요.')
+    return (section.strip('\n') + '\n').encode('utf-8'), questions
+
+
+def dispatch_files(root, history, cached, online):
+    supplier = draft(root, SUPPLIER).decode('utf-8')
+    lock, targets = check_supplier_tables(root, supplier)
+    observations = {'cache': cached, 'online': online}
+    for source, digest in observations.items():
+        doc = maven_changes.load(history, digest, lock, targets)
+        if doc['source'] != source:
+            raise ValueError('기술 문의: 캐시와 공식 저장소 관측 ID 순서를 확인하세요.')
+        for url, pin in targets.items():
+            if doc['receipts'][url] != {'sha256': pin.sha256, 'bytes': pin.size}:
+                raise ValueError(f'기술 문의: {source} 관측 불일치 또는 확인 불가: {url}')
+
+    groups = {}
+    for url, pin in targets.items():
+        role, _ = maven_changes.SUPPLIER_FILES[pin.gav[1:]]
+        group = groups.setdefault(role, {'id': role, 'gav': ':'.join(pin.gav), 'files': []})
+        item = {'url': url, 'suffix': pin.suffix, 'sha256': pin.sha256, 'bytes': pin.size}
+        # 관측값은 최종 게시본 대조 기준이다. 첫 Beta 게시 여부·해시로 복사하지 않는다.
+        if pin.gav[1:] in supplier_reply.ROUNDS:
+            item['reply_slots'] = supplier_reply.ROUNDS[pin.gav[1:]]
+        group['files'].append(item)
+
+    body, questions = inquiry_body(supplier)
+    entries = []
+    for number, ((series, roles), question) in enumerate(zip(INQUIRIES, questions, strict=True), 1):
+        requests = [groups[role] for role in roles]
+        gavs = [token for token in briefs.CODE.findall(question) if token.startswith('org.egovframe.rte:')]
+        allowed = {item['url'] for group in requests for item in group['files']}
+        links = [url for _, url in briefs.LINK.findall(question) if url.startswith(phase2.MAVEN)]
+        if (not question.startswith(f'{number}. **{series}**') or gavs != [group['gav'] for group in requests]
+                or not allowed.issuperset(links)):
+            raise ValueError(f'기술 문의: {series} 질문과 요청 파일의 좌표·링크가 다릅니다.')
+        entries.append({'number': number, 'series': series, 'reference': groups[f'{series} 루트'],
+                        'requests': requests})
+    inventory = provenance.encode({
+        'status': 'HOLD', 'source': SUPPLIER, 'attachments': [], 'lock': lock, 'observations': observations,
+        'letter': {'path': 'inquiry.md', **provenance.fingerprint(body)}, 'questions': entries,
+    })
+    return {'inquiry.md': body, 'inventory.json': inventory}
+
+
+def dispatch(root, directory, history, cached, online, *, verify=False):
+    target = directory.resolve()
+    if (directory.is_symlink() or root.resolve() / 'build' not in target.parents
+            or target.is_relative_to(history.resolve()) or (not verify and target.exists())):
+        raise ValueError('관측 기록 밖의 build/ 하위 디렉터리가 필요합니다. 기존 출력은 덮어쓰지 않습니다.')
+    files = dispatch_files(root, history, cached, online)
+    if verify:
+        if not target.is_dir() or {path.name for path in target.iterdir()} != files.keys():
+            raise ValueError('기술 문의 본문 inquiry.md와 inventory.json만 필요합니다.')
+        for name, data in files.items():
+            review_packet.compare(target / name, data, f'{name}: 현재 문안·관측 쌍과 다릅니다.')
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=target.parent) as temp:
+            pending = Path(temp) / 'dispatch'
+            pending.mkdir()
+            for name, data in files.items():
+                (pending / name).write_bytes(data)
+            pending.rename(target)
 
 
 def check_evidence(root, proposal, supplier):
@@ -213,9 +289,23 @@ def check(root=catalog.ROOT, pdf=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--pdf', type=Path, help='인쇄 기록과 함께 보관한 build/ 아래의 종합 기술보고서')
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument('--pdf', type=Path, help='인쇄 기록과 함께 보관한 build/ 아래의 종합 기술보고서')
+    action.add_argument('--dispatch', type=Path, help='실행환경 문의 본문과 질문별 내부 목록을 생성할 새 디렉터리')
+    action.add_argument('--verify-dispatch', type=Path, help='현재 문안·관측 쌍과 대조할 디렉터리')
+    parser.add_argument('--history', type=Path, help='보관한 실행환경 관측 기록 디렉터리')
+    parser.add_argument('--paired', nargs=2, metavar=('CACHE_ID', 'ONLINE_ID'), help='캐시·공식 저장소 관측 ID')
     args = parser.parse_args()
+    directory = args.dispatch or args.verify_dispatch
+    options = (directory, args.history, args.paired)
+    if any(options) and not all(options):
+        parser.error('--dispatch 또는 --verify-dispatch에는 --history와 --paired를 함께 지정하세요.')
     try:
+        if directory:
+            dispatch(catalog.ROOT, directory, args.history, *args.paired, verify=bool(args.verify_dispatch))
+            print(f'실행환경 기술 문의 V43·M43 / M51 {"생성" if args.dispatch else "일치"}: {directory}')
+            print('두 루트 POM은 참조 전용 · 회신·승인 미확인 · 웹 미조회 · 미발송 · HOLD')
+            return
         count = check(pdf=args.pdf)
     except (OSError, ValueError, KeyError, TypeError, csv.Error) as exc:
         parser.exit(1, f'문의문 교차 검토 실패: {exc}\n')

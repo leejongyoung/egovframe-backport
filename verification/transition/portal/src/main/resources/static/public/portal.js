@@ -45,11 +45,12 @@ async function read(path, form) {
     throw new Error('다시 로그인해 주세요.');
   }
   if (!response.ok) {
-    if (form && response.status === 503 && response.headers.get('Content-Type')?.includes('json')) {
-      if ((await response.json()).paused === true) {
+    if (response.status === 503) {
+      if (form && response.headers.get('Content-Type')?.includes('json') && (await response.json()).paused === true) {
         setAvailability(true);
         throw new Error('시스템 전환으로 요청이 처리되지 않았습니다. 지금은 조회만 가능합니다. (503)');
       }
+      throw new Error('업무 서비스를 일시적으로 사용할 수 없습니다. 복구 후 새로고침해 처리 내역을 확인하세요. (503)');
     }
     const reason = {400: '입력한 내용을 확인하세요.', 403: '이 작업을 수행할 권한이 없습니다.',
       409: '이미 처리된 신청입니다. 새로고침해 현황을 확인하세요.', 413: '파일 크기 또는 신청 건수 제한을 초과했습니다.'};

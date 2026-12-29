@@ -226,7 +226,85 @@ def counterparts(binary, sources):
             'java_without_class': sorted(java - classes), 'class_without_java': sorted(extra - nested)}
 
 
-def report(source, repository, built_jar=None, entries=False, historical=None):
+def class_input_gaps(mapping, center, rebuilt, generation, entries):
+    """동일 Java를 참조한 클래스 중 일부만 일치해도 소스 전체의 일치로 세지 않는다."""
+    from . import validation_delta as delta, validation_origin as origin
+
+    compiled = origin.link_classes(rebuilt, mapping)
+    groups, first, details, by_match = {}, {}, {}, {}
+    for java, source in sorted(mapping.items()):
+        classes = source['classes']
+        if changed := classes.keys() ^ compiled[java].keys():
+            raise ValueError(f'{java}: 센터·조립본 SourceFile 대응 불일치: {min(changed)}')
+        if ('generated_header' in source) != (java in generation):
+            raise ValueError(f'{java}: 생성 표시와 문법 후보 대응 불일치')
+        generator = generation.get(java)
+        kind = generator['tool'] if generator else 'unmarked'
+        if kind not in groups:
+            groups[kind] = {'java': Counter(), 'classes': Counter(), 'differences': Counter()}
+        group = groups[kind]
+        matching, different, rows = [], {}, {}
+        for path in sorted(classes):
+            change = delta.difference(center[path], rebuilt[path])
+            if change['group'] == 'identical':
+                matching.append(path)
+                cause = None
+            else:
+                cause = different[path] = change['review']['cause']
+                group['differences'][cause] += 1
+            if entries:
+                rows[path] = {**classes[path], 'javac_sha256': compiled[java][path]['sha256'], 'difference': cause}
+        status = 'partial' if matching and different else 'none' if different else 'all'
+        group['java'][status] += 1
+        if status not in by_match:
+            by_match[status] = Counter()
+        by_match[status].update(java=1, identical=len(matching), different=len(different))
+        group['classes'].update(identical=len(matching), different=len(different))
+        if different:
+            path = FIELD + '.class' if FIELD + '.class' in different else next(iter(different))
+            case = {'java': java, 'class': path, 'difference': different[path],
+                    'javac_match': status, 'generation': generator}
+            if matching:
+                case['matching_sibling'] = matching[0]
+                first.setdefault('partial', case)
+            if path == FIELD + '.class':
+                first['field_checks'] = case
+            first.setdefault(kind, case)
+        if entries:
+            details[java] = {**source, 'generation': generator, 'javac_match': status, 'classes': rows}
+    result = {'by_header': groups, 'by_source_match': by_match, 'first_differences': first, 'decision': 'HOLD',
+              'original_center_command_verified': False, 'generation_command_verified': False,
+              'mixed_inputs_verified': False}
+    if entries:
+        result['by_source'] = details
+    return result
+
+
+def assembly_gaps(assembly, references, git, center, sources, tag, roots, entries):
+    from . import recovery43, validation_delta as delta, validation_origin as origin
+
+    recovery = json.loads(delta.RECOVERY.read_bytes())
+    pin, = (row for row in recovery['evidence'] if row['kind'] == 'javac')
+    receipt = (assembly / 'receipt.json').read_bytes()
+    if fingerprint(receipt)['sha256'] != pin['receipt_sha256']:
+        raise ValueError('보관한 javac 조립 영수증 SHA-256 불일치')
+    rebuilt, evidence = recovery43.check_assembly((assembly / BINARY.name).read_bytes(), json.loads(receipt),
+                                                   git, center, references)
+    if evidence['sha256'] != pin['input_jar_sha256']:
+        raise ValueError('보관한 javac 조립 JAR SHA-256 불일치')
+    mapping = origin.source_map(center, {p: data for p, data in sources.items() if p not in METADATA}, tag, roots)
+    generation = {}
+    for tool, grammar in (('ANTLR', origin.VALIDWHEN), ('JavaCC', origin.VALANG)):
+        for java, link in origin.generated_files(grammar, tag, roots, mapping).items():
+            generation[java] = {'tool': tool, 'grammar_candidate': grammar, **link}
+    result = class_input_gaps(mapping, center, rebuilt, generation, entries)
+    result['javac'] = evidence
+    return result
+
+
+def report(source, repository, built_jar=None, entries=False, historical=None, assembly=None):
+    if assembly is not None and historical is None:
+        raise ValueError('--assembly에는 --historical이 필요합니다.')
     references = pins(ROOT)
     git_poms = {}
     for path, key in GIT_POMS.items():
@@ -237,9 +315,9 @@ def report(source, repository, built_jar=None, entries=False, historical=None):
         raise ValueError('RteFieldChecks.java SHA-256 불일치')
     module = module_files(source / MODULE)
     pom = checked(repository / POM, references[POM])
-    if module.pop('pom.xml') != pom:
+    if module['pom.xml'] != pom:
         raise ValueError('Git과 센터 validation POM 불일치')
-    git = {path.removeprefix('src/main/resources/'): data for path, data in module.items()}
+    git = {path.removeprefix('src/main/resources/'): data for path, data in module.items() if path != 'pom.xml'}
     result = {'pom': {**references[POM], **pom_inputs(pom)},
               'git': {'module_sha256': MODULE_SHA256, 'poms': git_poms, 'consumer': consumer,
                       **inventory(git, entries)}}
@@ -260,10 +338,16 @@ def report(source, repository, built_jar=None, entries=False, historical=None):
         from verification.runtime.validation import recipe
         from . import validation_sources as release
 
-        tag, _ = release.release_files(checked(historical / 'tag.zip', recipe.TAG))
+        tag, roots = release.release_files(checked(historical / 'tag.zip', recipe.TAG))
         pavlab, _ = unpack(checked(historical / BINARY.name, recipe.PAVLAB))
         layers.update(tag=resources(tag), pavlab=resources(pavlab))
         result['historical'] = {'commit': release.COMMIT, 'zip': recipe.TAG, 'pavlab': recipe.PAVLAB}
+        if assembly is not None:
+            center = contents['binary']
+            comparison = recipe.center_inputs(module, pom, center, pavlab)
+            gaps = assembly_gaps(assembly, references, git, center, contents['sources'], tag, roots, entries)
+            gaps['pavlab_identical_classes'] = comparison['pavlab_identical_classes']
+            result['class_input_gaps'] = gaps
     result['resource_overlays'] = resource_overlays(resources(contents['binary']), layers)
     return result
 
@@ -274,6 +358,7 @@ def main(argv=None):
     parser.add_argument('--repository', type=Path, required=True, help='센터 Maven 저장소의 로컬 사본')
     parser.add_argument('--built-jar', type=Path, help='별도 비교할 로컬 validation 빌드 JAR (고정 대상 아님)')
     parser.add_argument('--historical', type=Path, help='덮어쓰기 대조에 추가할 태그 ZIP과 PavLab JAR 폴더')
+    parser.add_argument('--assembly', type=Path, help='--historical과 대조할 javac -g 조립 JAR·영수증 폴더')
     parser.add_argument('--expect-resources-only', action='store_true',
                         help='로컬 JAR에 Git POM·리소스 외 Java·클래스 등 다른 내용이 있거나 누락되면 실패')
     parser.add_argument('--entries', action='store_true', help='개별 파일 경로·크기·SHA-256도 출력')
@@ -281,7 +366,7 @@ def main(argv=None):
     if args.expect_resources_only and not args.built_jar:
         parser.error('--expect-resources-only에는 --built-jar가 필요합니다.')
     try:
-        result = report(args.source, args.repository, args.built_jar, args.entries, args.historical)
+        result = report(args.source, args.repository, args.built_jar, args.entries, args.historical, args.assembly)
     except (OSError, ValueError, KeyError, BadZipFile, ET.ParseError) as exc:
         parser.exit(1, f'validation 입력 대조 실패: {exc}\n')
     print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))

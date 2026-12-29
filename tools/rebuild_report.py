@@ -227,6 +227,8 @@ def line_record(tag, commit, digest, rows, totals):
 
 def pair_rows(work, rows, comparison, repository, pins):
     """후보 검토서의 한 좌표에 두 벌 중 더 나쁜 결과를 남긴다. 누락 > 불일치 > 일치."""
+    from .repro_profile import VALIDATION
+
     jars = [r for r in rows if r.packaging == 'jar']
     if not pins or {r.gav for r in jars} != pins.keys():
         raise ValueError('원본 전체 빌드와 센터 원장의 JAR 범위 불일치')
@@ -240,6 +242,8 @@ def pair_rows(work, rows, comparison, repository, pins):
         for arm, jar in outputs.items():
             matches[arm] = None if jar is None else (jar['sha256'], jar['bytes']) == (pin.sha256, pin.size)
             if jar is not None:
+                if row.gav == VALIDATION and jar['classes']:
+                    raise ValueError(f'{row.gav}: {arm} 원본 validation에 클래스 보충')
                 target = work / arm / 'source' / row.path / 'target' / pin.relative.name
                 if target.samefile(repository / pin.relative):
                     raise ValueError(f'{row.gav}: {arm} 센터 JAR 재사용')
@@ -294,6 +298,8 @@ def original_pair(line, work, release, repository, pins, root):
                     'settings_sha256': repeat_build.sha256(repeat_build.SETTINGS)}
         artifact_pairs.linux_full(line, work, settings, comparison['jars'])
         exits = record['exit']
+    if exits.keys() != {'a', 'b'} or any(type(code) is not int for code in exits.values()):
+        raise ValueError(f'{line}: 원본 A·B의 Maven 종료 코드 필요')
     logs = {arm: repeat_build.sha256(work / arm / log) for arm in ('a', 'b')}
     if logs['a'] == logs['b']:
         raise ValueError(f'{line}: 독립된 두 실행 로그 미확인')
@@ -318,6 +324,71 @@ def paired_report(line43, line51, repository, root=phase2.ROOT):
         pins = {':'.join(p.gav): p for p in jars if p.gav[2] in versions}
         records.append(original_pair(line, work.resolve(), refs[phase2.CURRENT[label]], repository, pins, root))
     return document(records)
+
+
+def raw_verdict(record):
+    """실물 대조가 끝난 원본 두 벌만 판정한다. 한쪽만 생성된 좌표도 분모에서 빼지 않는다."""
+    pair = record['original_pair']
+    exits, counts = pair['exit'], pair['summary']
+    expected = counts['expected']
+    matches = [module['center_match'] for module in pair['modules'].values()]
+    both = sum(m['a'] is True and m['b'] is True for m in matches)
+    repeated = exits['a'] == exits['b'] == 0 and counts['identical'] == expected
+    reproduced = repeated and both == expected
+    arms = ' · '.join(f'{arm.upper()} {sum(m[arm] is True for m in matches)}/'
+                      f'{sum(m[arm] is not None for m in matches)}' for arm in ('a', 'b'))
+    text = (f"{record['tag']} Maven 종료 A/B {exits['a']}/{exits['b']} · "
+            f"A↔B {counts['identical']}/{expected} (한쪽 이상 미생성 {counts['missing']} · 다름 {counts['different']}) · "
+            f"원본 전체 반복 {'충족' if repeated else '미충족'} · 센터 일치/생성 {arms} · "
+            f"두 벌 모두 센터 일치 {both}/{expected} · 센터 원본 재현 {'충족' if reproduced else '미충족'}")
+    return reproduced, text
+
+
+def next_check(module, pair):
+    if pair['a'] is None or pair['b'] is None:
+        absent = '·'.join(arm.upper() for arm in ('a', 'b') if pair[arm] is None)
+        return f'{absent} 미생성: `{module["path"]}` 빌드 로그에서 컴파일·패키징 실패 확인'
+    if pair['status'] == 'different':
+        return '반복 불일치: A·B의 입력 지문과 컴파일·포장 조건부터 대조'
+    binary = module['binary']
+    if binary['identical']:
+        return '센터 원시 바이트 일치'
+    checks = []
+    classes = binary['differences']['classes']
+    if classes['official_only']:
+        checks.append(f"클래스 {len(classes['official_only'])}개 누락: 원본 소스·생성 입력 확인")
+    if classes['changed'] or classes['rebuilt_only']:
+        checks.append('클래스 변경·추가: JDK·컴파일러 옵션·의존성 대조')
+    if not binary['resources_equal']:
+        checks.append('리소스 포함·제외 규칙 대조')
+    if not binary['metadata_equal']:
+        checks.append('매니페스트·Maven 메타데이터 생성 조건 대조')
+    if not binary['signatures_equal']:
+        checks.append('서명 관련 파일의 공급자 기록 확인')
+    return '; '.join(checks) or '비압축 파일 일치: ZIP 순서·시각·권한·압축 조건 대조'
+
+
+def verdict_markdown(records, verdicts):
+    lines = ['# 원본 JAR 재현 판정', '',
+             '분모는 POM 전용을 제외한 기본 JAR 좌표 전체다. 원본 A·B의 정상 종료와 모든 좌표의 '
+             'A·B·센터 전체 SHA-256 일치가 필요하다. 보충본·별도 컴파일·재포장으로 대체하지 않는다. '
+             '재현 판정은 시험·서명·배포 승인이 아니다.']
+    states = {True: '일치', False: '다름', None: '미생성'}
+    for record, (_, text) in zip(records, verdicts, strict=True):
+        pair = record['original_pair']
+        lines.extend(['', f"## {record['tag']} · {pair['platform']} · `{pair['goals']}`", '', text, '',
+                      f"실행 영수증 SHA-256 `{pair['receipt_sha256']}`", '',
+                      '| 좌표 | A↔B | A↔센터 | B↔센터 | 판정·다음 확인 |', '|---|---|---|---|---|'])
+        for module in record['modules']:
+            if module['packaging'] != 'jar':
+                continue
+            gav = module['gav']
+            item = pair['modules'][gav]
+            matches = item['center_match']
+            local = '비교 불가' if None in matches.values() else states[item['status'] == 'identical']
+            lines.append(f"| `{gav}` | {local} | {states[matches['a']]} | {states[matches['b']]} | "
+                         f"{next_check(module, item)} |")
+    return '\n'.join(lines) + '\n'
 
 
 def report(line43, line51, repository, root=phase2.ROOT, *, json_output=None):
@@ -364,17 +435,18 @@ def main(argv=None, *, root=phase2.ROOT):
     parser.add_argument('--line43', required=True, type=Path, help='v4.3.2-Final 작업 트리 또는 원본 반복 폴더')
     parser.add_argument('--line51', required=True, type=Path, help='v5.1.0-Beta-2 작업 트리 또는 Linux 전체 반복 폴더')
     parser.add_argument('--repository', required=True, type=Path, help='센터 파일 캐시 루트')
-    parser.add_argument('--output', type=Path, help='단일 트리 대조 Markdown 파일')
+    parser.add_argument('--output', type=Path, help='단일 트리 대조 또는 원본 두 벌의 좌표별 판정 Markdown 파일')
     parser.add_argument('--original-pair', action='store_true', help='원본 두 벌을 대조해 후보 검토용 JSON 생성 또는 검증')
+    parser.add_argument('--strict', action='store_true', help='원본 두 벌이 센터 전체를 재현하지 못하면 종료 1')
     output = parser.add_mutually_exclusive_group()
     output.add_argument('--json-output', type=Path, help='같은 대조 결과와 출처를 담을 별도 JSON 파일')
     output.add_argument('--verify', type=Path, help='원본 두 벌과 다시 대조할 기존 JSON')
     args = parser.parse_args(argv)
     if args.original_pair:
-        if args.output or not (args.json_output or args.verify):
-            parser.error('--original-pair에는 --json-output 또는 --verify만 사용하세요.')
-    elif not args.output or args.verify:
-        parser.error('단일 트리 대조에는 --output이 필요하며 --verify는 원본 두 벌 전용입니다.')
+        if not (args.json_output or args.verify):
+            parser.error('--original-pair에는 --json-output 또는 --verify가 필요합니다.')
+    elif not args.output or args.verify or args.strict:
+        parser.error('단일 트리 대조에는 --output이 필요하며 --verify와 --strict는 원본 두 벌 전용입니다.')
     try:
         inputs = [p.resolve() for p in (args.line43, args.line51, args.repository, root / 'artifacts')]
         for out, suffix in ((args.output, '.md'), (args.json_output, '.json')):
@@ -384,10 +456,13 @@ def main(argv=None, *, root=phase2.ROOT):
             if (out.suffix != suffix or out.is_symlink() or path.is_dir()
                     or any(path.is_relative_to(p) for p in inputs)):
                 parser.error(f'입력 디렉터리 밖의 별도 {suffix} 파일을 지정하세요.')
+            if args.original_pair and (out.exists() or not path.is_relative_to(root / 'build')):
+                parser.error(f'build/ 아래의 새 {suffix} 파일을 지정하세요.')
+        if args.output and args.json_output:
+            md, data = args.output.resolve(), args.json_output.resolve()
+            if md.is_relative_to(data) or data.is_relative_to(md):
+                parser.error('Markdown과 JSON은 서로 다른 파일을 지정하세요.')
         if args.original_pair:
-            if args.json_output and (args.json_output.exists()
-                                     or not args.json_output.resolve().is_relative_to(root / 'build')):
-                parser.error('build/ 아래의 새 JSON 파일을 지정하세요.')
             data = paired_report(args.line43, args.line51, args.repository, root)
             if args.verify:
                 provenance.verify(args.verify, data)
@@ -395,20 +470,21 @@ def main(argv=None, *, root=phase2.ROOT):
                 args.json_output.parent.mkdir(parents=True, exist_ok=True)
                 with args.json_output.open('xb') as stream:
                     stream.write(provenance.encode(data))
-            for record in data['lines']:
-                pair, totals = record['original_pair']['summary'], record['summary']
-                print(f"{record['tag']} A↔B {pair['identical']}/{pair['expected']} · "
-                      f"누락 {pair['missing']} · 두 벌 모두 센터 일치 {totals['identical']}/{pair['expected']}")
+            verdicts = [raw_verdict(record) for record in data['lines']]
+            if args.output:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                with args.output.open('x', encoding='utf-8', newline='\n') as stream:
+                    stream.write(verdict_markdown(data['lines'], verdicts))
+            for _, text in verdicts:
+                print(text)
+            if args.strict and not all(passed for passed, _ in verdicts):
+                parser.exit(1)
             return
-        if args.json_output is not None:
-            md, data = args.output.resolve(), args.json_output.resolve()
-            if md.is_relative_to(data) or data.is_relative_to(md):
-                parser.error('Markdown과 JSON은 서로 다른 파일을 지정하세요.')
         text = report(args.line43, args.line51, args.repository, root, json_output=args.json_output)
         save(args.output, text)
     except (OSError, ValueError, KeyError, TypeError, ET.ParseError, csv.Error, BadZipFile, RuntimeError,
             EOFError, zlib.error) as exc:
-        parser.exit(1, f'실행환경 재빌드 대조 실패: {exc}\n')
+        parser.exit(2 if args.strict else 1, f'실행환경 재빌드 대조 실패: {exc}\n')
 
 
 if __name__ == '__main__':

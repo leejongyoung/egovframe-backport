@@ -133,6 +133,65 @@ class SourceCompareTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '원장 불일치'):
             source_compare.beta_module(self.jar, pin, trees)
 
+    def test_beta_publication_keeps_conflicting_missing_and_indistinguishable_roles_separate(self):
+        gav = ('org.egovframe.rte', 'example', '5.1.0')
+        key = ':'.join(gav)
+        first, second = source_compare.BETAS
+        old, new = b'<project><!--old--></project>', b'<project><!--new--></project>'
+        descriptors = {tag: {gav: ('example/pom.xml', 'jar', hashlib.sha256(raw).hexdigest())}
+                       for tag, raw in ((first, old), (second, new))}
+        pins = {}
+        repository = self.root.resolve()
+
+        def publish(suffix, pom):
+            path = repository / cache.Pin(gav, suffix, '').relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with ZipFile(path, 'w') as archive:
+                archive.writestr('Foo.java' if suffix == cache.SOURCE_JAR else 'Foo.class', b'content')
+                if pom is not None:
+                    archive.writestr('META-INF/maven/org.egovframe.rte/example/pom.xml', pom)
+            pins[gav, suffix] = cache.Pin(gav, suffix, hashlib.sha256(path.read_bytes()).hexdigest(),
+                                          path.stat().st_size)
+            return path
+
+        def row(*matches):
+            modules = {key: {'matches': matches}}
+            result = source_compare.publications(descriptors, modules, pins, repository, ())
+            return result['coordinates'][key]
+
+        publish(cache.SOURCE_JAR, new)
+        publish('.jar', old)
+        conflict = row(second)
+        self.assertEqual({'source_tree': 'Beta-2', 'source_pom': 'Beta-2', 'binary_pom': 'Beta',
+                          'pom': 'missing'}, conflict['roles'])
+        self.assertEqual('contradictory', conflict['joint'])
+        publish('.jar', None)
+        self.assertEqual('missing', row(second)['joint'])
+        binary = publish('.jar', new)
+        self.assertEqual('contradictory', row(first)['joint'])
+        self.assertEqual('neither', row()['joint'])
+        self.assertEqual('Beta-2', row(first, second)['joint'])
+        descriptors[first] = descriptors[second]
+        self.assertEqual('both', row(first, second)['joint'])
+        binary.unlink()
+        missing = row(first, second)
+        self.assertEqual('missing', missing['joint'])
+        self.assertEqual('cache-missing', missing['files']['binary']['status'])
+
+    def test_beta_parent_has_no_jar_roles_and_local_install_is_not_a_publication(self):
+        gav = ('org.egovframe.rte', 'parent', '5.1.0')
+        repository = self.root.resolve()
+        pom = repository / cache.Pin(gav, '.pom', '').relative
+        pom.parent.mkdir(parents=True)
+        pom.write_bytes(b'<project/>')
+        marker = pom.with_name('_remote.repositories')
+        descriptors = {tag: {gav: ('pom.xml', 'pom', hashlib.sha256(pom.read_bytes()).hexdigest())}
+                       for tag in source_compare.BETAS}
+        for origin, status in (('', 'missing'), ('egovframe', 'both')):
+            marker.write_text(f'{pom.name}>{origin}=\n', encoding='utf-8')
+            result = source_compare.publications(descriptors, {}, {}, repository, (repository,))
+            self.assertEqual({'pom': {status: 1}, 'pom_joint': {status: 1}}, result['counts'])
+
     def test_output_cannot_overwrite_an_input(self):
         git = self.file('src/main/java/Foo.java', b'original')
         self.archive(('Foo.java', b'different'))

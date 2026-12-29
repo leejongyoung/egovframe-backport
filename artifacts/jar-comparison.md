@@ -2,6 +2,33 @@
 
 2026-12-30 기준. **파일 전체가 같은지**, **같은 경로의 클래스·리소스 바이트가 같은지**, **빌드 정보·서명 파일·ZIP 포장이 어떻게 다른지**를 나누어 확인한다. 원본 JAR을 고치거나 풀어 쓰지 않는다. Maven·Java 실행, 디스어셈블, 네트워크 요청은 없다.
 
+## 16차 · 원본 재현 최종 판정
+
+**보관한 원본 A·B 모두 센터 파일과 같은 좌표는 0/59개다.** 4.3.2는 로컬 전체 반복도 실패했고, Beta-2는 로컬에서 반복됐지만 센터 배포본은 재현하지 못했다. 두 계열과 `egov.3`은 **HOLD**다. 이는 아래 조건에서의 관측이며 다른 조건에서도 재현이 불가능하다는 뜻은 아니다.
+
+| [원본 두 벌](reproducibility.md) | Maven 종료 A/B | A↔B 일치/대상 | A↔센터 일치/생성 | B↔센터 일치/생성 | A·B 모두 센터 일치/대상 |
+|---|---:|---:|---:|---:|---:|
+| 4.3.2 · macOS arm64 `clean package` | 1/1 | 27/28 | 0/27 | 0/27 | 0/28 |
+| Beta-2 · Linux arm64 `clean verify` | 0/0 | 31/31 | 0/31 | 0/31 | 0/31 |
+
+분모는 루트를 포함한 프로젝트 31개·34개에서 각각 POM 전용 3개만 뺀 **기본 JAR 좌표**다. 4.3.2의 validation 0.9와 클래스 없는 JPA·MongoDB도 포함한다. 두 실행 모두 종료 0이고 모든 좌표에서 A·B·센터의 원시 파일 전체 SHA-256이 같아야 해당 계열을 재현으로 판정한다. 센터 대조 전 캐시 크기와 해시도 원장으로 확인한다. 누락은 비교 불가이며 불일치나 일치로 세지 않는다.
+
+- **4.3.2:** [MVC](reproduction43.md)는 두 번 모두 `FieldChecks`를 찾지 못해 미생성이다. 생성된 27개 중 [validation](validation-inputs.md)은 센터의 클래스 418개가 없어 원본 소스·생성 입력 확인이 먼저다. 다른 24개는 클래스가 달라 공급자의 JDK·컴파일 옵션과 의존성 확인이 필요하다. 이 중 3개는 XSD도 총 9개 더 있다. 나머지 2개는 양쪽 클래스가 없다. 27개 모두 매니페스트가 달랐다.
+- **Beta-2:** 31개의 클래스 661개와 리소스는 같지만 모든 매니페스트가 달라 공급자의 JAR 플러그인 설정과 ZIP 조립 조건을 확인해야 한다. Linux의 `normalized`는 **빌드 전** 복사 권한 통일이다. 별도 컴파일·재포장, validation 보충본, ZIP 사후 정규화 결과는 원본 대조에 더하지 않는다.
+
+기존 [후보 검토용 JSON](../contribution/candidate.md)을 실물과 다시 대조하고, 새 폴더에 59개 좌표의 **A↔B, A↔센터, B↔센터, 다음 확인 사항**을 쓴다. 새 빌드나 네트워크 요청은 없다.
+
+```sh
+mkdir -p build/phase16/08
+out=$(mktemp -d build/phase16/08/run-XXXXXXXX)
+mise exec python@3.12.16 -- python -B -m tools.rebuild_report --original-pair \
+  --line43 build/phase14/14/run-aO1KCGvR/original --line51 build/phase9/12/line51-normalized \
+  --repository build/phase7/center --verify build/phase15/14/run-WGx71pWu/rebuild.json \
+  --output "$out/verdict.md" --strict
+```
+
+`--strict` 종료 0은 두 계열 모두 원본 재현 충족, **1은 재현 미충족**, 2는 입력·대조 오류다. `--strict` 없이 종료 0은 대조 완료일 뿐이다. `--verify` 대신 `--json-output "$out/rebuild.json"`으로 같은 형식의 JSON을 만들 수도 있다. `--original-pair`의 출력은 `build/` 아래 새 파일만 허용한다. 보관본 대조는 시험 통과·공급자의 실제 절차·서명·배포 승인을 입증하지 않는다.
+
 ## 14차 · macOS와 Linux에서 각각 두 번 만든 기본 JAR
 
 **4.3.2는 네 실행에서 28개 중 같은 27개만 생성됐다. Beta-2는 31개 모두 네 파일의 SHA-256이 같았다. 센터와 일치한 기본 JAR은 두 계열 모두 0개다.** 원본 전체 빌드의 반복 여부와 센터 재현을 분리한다. 두 계열과 `egov.3`는 **HOLD**다.

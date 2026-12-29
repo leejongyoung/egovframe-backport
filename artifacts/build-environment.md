@@ -136,6 +136,30 @@ mise exec python@3.12.16 -- python -B -m tools.packager_evidence \
 - **센터 포크:** [Micrometer 1.9.17-egov.2](https://maven.egovframe.go.kr/maven/io/micrometer/micrometer-core/1.9.17-egov.2/micrometer-core-1.9.17-egov.2.pom)는 Gradle 8.4·Java 20, [1.15.12-egov.2](https://maven.egovframe.go.kr/maven/io/micrometer/micrometer-core/1.15.12-egov.2/micrometer-core-1.15.12-egov.2.pom)와 [Tracing 1.5.12-egov.2](https://maven.egovframe.go.kr/maven/io/micrometer/micrometer-tracing/1.5.12-egov.2/micrometer-tracing-1.5.12-egov.2.pom)는 8.14.5·21 표기입니다. [소스 JAR](../upstream/sources.csv)의 `Created-By` 순서대로 비교용 JDK는 `20.0.2+9`·`21.0.9+10`·`21.0.8+9`입니다. 세 계열의 `compile_target_jdk=1.8`은 실행 JVM 버전이 아닙니다. [세 리비전 선언](reproducibility.md)만으로 수정 트리나 실행 작업을 결정하지 않습니다.
 - **다중 릴리스:** Beta-2 [spring-core](https://maven.egovframe.go.kr/maven/org/springframework/spring-core/6.2.19-egov.2/spring-core-6.2.19-egov.2.jar)는 `META-INF/versions/21/`에 `.class` 1개, [reactor-core](https://maven.egovframe.go.kr/maven/io/projectreactor/reactor-core/3.7.19-egov.2/reactor-core-3.7.19-egov.2.jar)는 11에 1개·21에 9개입니다. [공개 Spring의 17·21 설정과 JavaPoet·Objenesis 재포장](https://github.com/spring-projects/spring-framework/blob/6214eae8bd02c2ed7ab382bb8d16a9cc6de49522/spring-core/spring-core.gradle#L13-L72)을 참고하되 포크의 버전별 컴파일러·소스 경로·재포장 입력과 조립 순서는 따로 확인합니다.
 
+### 로컬 6개 조합의 Maven·JDK·컴파일러 고정
+
+[기존 비교표](build-matrix.md)의 macOS arm64 환경을 다시 준비할 때는 아래 명령으로 **설치 파일과 실행별 캐시를 함께** 확인합니다. Maven이나 Java를 실행하거나 내려받지 않습니다. `mise where`는 설치 경로만 찾습니다. Maven 3.9.12는 `build/phase7/apache-maven-3.9.12`에 보관한 설치본입니다.
+
+```sh
+mkdir -p build/phase16/05
+out=$(mktemp -d build/phase16/05/run-XXXXXXXX)
+mise exec python@3.12.16 -- python -B -m tools.build_matrix --input build/phase7 \
+  --toolchains "$(mise where maven@3.9.16)/apache-maven-3.9.16" \
+  "$(mise where java@zulu-8.98.0.201)" "$(mise where java@temurin-17.0.21.1+2)" \
+  --output "$out/toolchains.json"
+```
+
+| JSON | 대조하는 입력 |
+|---|---|
+| `maven` | 3.9.16(`2bdd9fddda4b`), 3.9.12(`848fbb4bf2d4`)의 `bin`, `boot`, `lib`, `conf`. `maven-core`의 전체 빌드 번호를 기록하고 실행별 JAR 기본 바인딩을 확인 |
+| `jdk` | Zulu `8.98.0.201`(8u514), Temurin `17.0.21.1+2`의 `release`, `bin`, `lib`, `jre`, `conf` 중 존재하는 파일. 실행기 외에 8의 `tools.jar`, 17의 `modules`·`ct.sym` 포함 |
+| `compilers` | Compiler 3.14.0·3.16.0과 각 루트가 지정한 Lombok, 별도 부모 없는 Validation의 3.15.0(처리기 없음). 각 플러그인 설명자에 있는 `plexus-compiler-javac` 등 의존성까지 JAR·POM 대조 |
+| `builds` | 작업 트리별 캐시·Maven·JDK·JAR 플러그인·결과와 모듈별 Compiler, 소스 수, `javac`의 `debug parameters release` 확인. 4.3은 JDK 17에서도 대상 8이며, 원본 MVC는 컴파일 실패, 소스 없는 모듈은 `release: null` |
+
+[판독기](../tools/build_matrix.py)는 상대 경로순으로 `UTF-8 경로 + NUL + 파일 SHA-256 원시 32바이트`를 이어 해시합니다. 같은 버전이라도 다른 빌드나 다른 캐시 내용이면 중단합니다. 파일별 해시와 묶음별 기준 해시를 기록하며, 새 출력만 허용합니다. 종료 0은 기존 비교와 입력 대조 완료, 2는 입력·출력 오류입니다.
+
+이 값은 **로컬 재실행의 기준**입니다. 보관 로그에는 당시 Maven·JDK 바이너리 해시나 실제 클래스 로딩 기록이 없습니다. 현재 대조한 설치본·캐시가 그때 사용됐다는 증명이나 센터의 빌드 환경 확인, 원본 JAR 재현 성공이 아닙니다. 공급자 빌드 기록과 연결된 별도 해시가 필요하며 **HOLD**입니다.
+
 ## 4. 재빌드 전에 확정할 입력
 
 작업별로 아래 기록을 고정합니다. 비교용 선택과 배포 당시 값이 다르면 덮어쓰지 말고 별도 실행으로 구분합니다. 계정·호스트·개인 경로가 든 로그와 비밀키·인증 정보는 공유하지 않습니다.
