@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+  <!-- 실행환경 소스와 웹 예제 모두 Central을 먼저 조회하고, 센터 빌드는 공식 저장소에서 받는다. -->
+  <profiles>
+    <profile>
+      <id>web-sample</id>
+      <repositories>
+        <repository>
+          <id>central</id>
+          <url>https://repo.maven.apache.org/maven2/</url>
+          <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+        <repository>
+          <id>egovframe</id>
+          <url>https://maven.egovframe.go.kr/maven/</url>
+          <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+      </repositories>
+    </profile>
+  </profiles>
+  <activeProfiles><activeProfile>web-sample</activeProfile></activeProfiles>
+</settings>

@@ -20,9 +20,24 @@ python3 -m tools.sbom_history compare "$BEFORE" "$AFTER" --history "$HISTORY" \
 - ID는 시간순 번호가 아니다. 검토자는 **기준 ID와 해당 코드 리비전**을 보관소와 별도로 기록한다. 재검증할 때는 기록한 기준 ID를 첫 인수로 사용한다. 새 빌드에서 기준과 비교 ID를 모두 다시 구하면 이전 기준에서 벗어났는지 알 수 없다. `build/`를 지우기 전 필요한 시점 디렉터리를 비공개로 별도 보존한다. ID 자체는 서명이나 승인 증거가 아니다.
 - `compare`는 두 ID를 파일에서 다시 계산하고 현재 배포 근거 잠금으로 영수증을 재검사한다. 파일 누락·변조, 이전 SBOM의 영수증 재사용, 잠금 변경 등은 오류(`2`)다. 실패했다면 기존 보고서를 이번 결과로 쓰지 않는다. 원래 잠금과 입력을 확인하고 기존 보관 파일을 수정하지 않는다. 다른 잠금에서 만든 두 목록의 구성만 확인하려면 [개별 비교](comparison.md)를 사용한다.
 
+## 브라우저에서 시점 비교
+
+위에서 구한 두 시점 ID를 입력한다. 이 명령도 시점의 무결성과 빌드 영수증을 대조한다.
+
+```sh
+python3 -m tools.sbom_board --history "$HISTORY" "$BEFORE" "$AFTER" \
+  --output build/phase5/sbom-board.html
+```
+
+`build/phase5/sbom-board.html`을 열면 두 계열 각각의 전체 집계가 표시된다. 계열·구분·검색어로 아래 목록을 좁히고 좌표를 펼쳐 양쪽 해시·라이선스·scope를 확인한다. 같은 모듈의 버전 교체는 이전 좌표 ‘제거’와 새 좌표 ‘추가’로 표시한다. ‘기록 변경’은 같은 좌표에서 비교 항목이 달라진 경우다. 기본값은 차이가 있어도 성공이며, `--strict`는 차이를 발견하면 HTML을 남기고 `1`로 종료한다.
+
+![MVC·JDBC 시험 추가 전후에 두 계열에서 각각 추가된 세 좌표](../reports/sbom.png)
+
 ## Actions에서 기준 자료 가져오기
 
 [Java 검증](../.github/workflows/verification.yml)이 성공하면 작업 요약과 `verification-reports`의 `snapshot.md`에 검증한 커밋 SHA와 시점 ID가 표시된다. PR에서 검증한 커밋은 임시 병합 커밋일 수 있다. 같은 실행의 `classpath-line43`과 `classpath-line51`을 빈 폴더 한 곳에 풀고 위 `snapshot` 명령으로 ID를 재계산한다. 표시된 값과 일치할 때만 해당 시점으로 보관한다. 보관 설정은 14일이며 다른 실행의 파일이나 새로 만든 영수증을 섞지 않는다.
+
+성공한 정기 실행의 [별도 보관본](../verification/retention.md)에는 같은 실행의 검증 목록과 영수증 두 쌍이 함께 들어 있다. 원시 시험 XML의 보관 기간은 연장되지 않는다.
 
 ## 차이 판독
 

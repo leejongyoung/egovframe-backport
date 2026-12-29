@@ -1,4 +1,4 @@
-"""공식 웹 예제 두 태그의 고정 ZIP을 새 작업 공간에 풀거나 시험 XML을 대조한다."""
+"""공식 웹 예제의 고정 ZIP을 새 작업 공간에 풀거나 시험 XML을 대조한다."""
 
 import argparse
 import hashlib
@@ -19,6 +19,7 @@ from .phase2 import ROOT
 from .sync import NoRedirect
 
 WORK = ROOT / 'build/phase4/web-sample'
+DEV_WORK = ROOT / 'build/phase5/web'
 SOURCE = 'https://codeload.github.com/eGovFramework/egovframe-web-sample/zip/'
 
 
@@ -37,10 +38,40 @@ SAMPLES = (
     Sample('v5.0.0', 17, '158daebd2bfdab951e90ad526c3d2a6b6b42513b', 1317941,
            '7a5072339d2d20ab1df9d0dadd9a0d37176a64c8a203031a44618e5d7a87fefc'),
 )
+DEV = Sample('dev-5.1.0', 17, '6e2493d4854118c4e36887424a53c361cc6a77f5', 1365013,
+             'd6cee5ba14e676a7a498c0a9cc3c81faf8ff9d0b8fc37c1f928bea6f414476cf')
+
+SERVICE = 'egovframework.example.sample.service.impl.'
+WEB = 'egovframework.example.sample.web.'
 TESTS = {
-    'egovframework.example.sample.service.impl.EgovSampleServiceImplTestInsertSampleTest',
-    'egovframework.example.sample.service.impl.SampleMapperTestInsertSampleTest',
-    'egovframework.example.sample.web.EgovSampleControllerTestAddSampleTest',
+    SERVICE + 'EgovSampleServiceImplTestInsertSampleTest': {'test'},
+    SERVICE + 'SampleMapperTestInsertSampleTest': {'test'},
+    WEB + 'EgovSampleControllerTestAddSampleTest': {'test'},
+}
+# 원본 POM의 **/*Test.java 기준. TestEgovSampleControllerTestSelenium은 포함되지 않는다.
+DEV_TESTS = {
+    **TESTS,
+    'egovframework.example.cmmn.EgovErrorViewResourceTest': {'test'},
+    'egovframework.example.pagination.EgovKrdsPaginationRendererTest': {
+        'middlePage', 'edgePages', 'mobilePages', 'summaryAndCurrent', 'noData', 'concurrentLocales',
+    },
+    SERVICE + 'EgovSampleServiceImplTestDeleteSampleTest': {'test'},
+    SERVICE + 'EgovSampleServiceImplTestSelectSampleListTest': {'test'},
+    SERVICE + 'EgovSampleServiceImplTestUpdateSampleTest': {'test'},
+    WEB + 'EgovSampleControllerAddSampleRedirectTest': {'test'},
+    WEB + 'EgovSampleControllerHttpMethodTest': {
+        'rootGet', 'rootPost', 'rootIgnoresQueryString', 'rootUsesFlashCondition', 'getNotAllowed',
+        'listPost', 'addRedirectsToRoot', 'updateRedirectsToRoot',
+    },
+    WEB + 'EgovSampleListJspPageIndexTest': {'test'},
+    WEB + 'EgovSampleListJspRowNumberTest': {'test'},
+    WEB + 'EgovSampleRegisterJspMaxLengthTest': {'test'},
+    WEB + 'EgovSampleSecurityTest': {
+        'securityHeaders', 'securityHeadersHttps', 'pageIndexClamped', 'pageIndexNotNumber',
+        'searchConditionInvalid', 'invalidLocaleIgnored', 'nameTooLong', 'descriptionTooLong',
+        'regUserTooLong', 'useYnInvalid', 'updateNotFound', 'deleteNotFound', 'unknownUrl',
+        'methodNotAllowedHasNoErrorView',
+    },
 }
 
 
@@ -51,7 +82,7 @@ def verified(stream, sample):
     return data
 
 
-def source(directory, sample, opener):
+def source(directory, sample, opener, work):
     name = sample.commit + '.zip'
     try:
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
@@ -70,7 +101,7 @@ def source(directory, sample, opener):
         if response.status != 200 or response.geturl() != url:
             raise ValueError(f'{sample.tag}: 공식 ZIP 응답 오류')
         data = verified(response, sample)
-    with tempfile.NamedTemporaryFile(dir=WORK) as tmp:
+    with tempfile.NamedTemporaryFile(dir=work) as tmp:
         tmp.write(data)
         tmp.flush()
         os.link(tmp.name, name, dst_dir_fd=directory)
@@ -116,15 +147,17 @@ def extract(archive, sample, dest):
             output.write(test_pom)
 
 
-def prepare(fetch):
+def prepare(fetch, dev=False):
+    work = DEV_WORK if dev else WORK
     opener = build_opener(NoRedirect) if fetch else None
-    with cache.directory(WORK, fetch) as directory:
-        run = Path(tempfile.mkdtemp(prefix='run-', dir=WORK))
+    with cache.directory(work, fetch) as directory:
+        run = Path(tempfile.mkdtemp(prefix='run-', dir=work))
         complete = False
         try:
-            for sample in SAMPLES:
-                with ZipFile(BytesIO(source(directory, sample, opener))) as archive:
+            for sample in (DEV,) if dev else SAMPLES:
+                with ZipFile(BytesIO(source(directory, sample, opener, work))) as archive:
                     extract(archive, sample, run / sample.tag)
+            (run / 'maven').mkdir()
             (run / 'settings.xml').write_text('<settings/>\n', encoding='utf-8')
             complete = True
             return run
@@ -135,34 +168,38 @@ def prepare(fetch):
 
 def check_tests(project, sample):
     reports = project / 'target/surefire-reports'
-    expected = {f'TEST-{name}.xml' for name in TESTS}
+    tests = DEV_TESTS if sample == DEV else TESTS
+    expected = {f'TEST-{name}.xml' for name in tests}
     if {p.name for p in reports.glob('TEST-*.xml')} != expected:
-        raise ValueError(f'{sample.tag}: 원본 시험 3개 클래스의 XML과 불일치')
-    for name in sorted(TESTS):
+        raise ValueError(f'{sample.tag}: 원본 시험 {len(tests)}개 클래스의 XML과 불일치')
+    for name, methods in tests.items():
         suite = ET.parse(reports / f'TEST-{name}.xml').getroot()
         cases = suite.findall('testcase')
         java = suite.find("./properties/property[@name='java.version']")
-        if (suite.tag != 'testsuite' or suite.get('name') != name or suite.get('tests') != '1'
+        if (suite.tag != 'testsuite' or suite.get('name') != name or suite.get('tests') != str(len(methods))
                 or any(suite.get(key) != '0' for key in ('errors', 'failures', 'skipped'))
-                or len(cases) != 1 or cases[0].get('classname') != name or cases[0].get('name') != 'test'
-                or any(cases[0].find(tag) is not None for tag in ('failure', 'error', 'skipped'))
+                or len(cases) != len(methods) or {case.get('name') for case in cases} != methods
+                or any(case.get('classname') != name for case in cases)
+                or any(case.find(tag) is not None for case in cases for tag in ('failure', 'error', 'skipped'))
                 or java is None or jdks.major(java.get('value')) != sample.jdk):
             raise ValueError(f'{sample.tag}: {name} 시험 결과 또는 JDK 불일치')
+    return sum(map(len, tests.values()))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--dev', action='store_true', help='두 릴리스 태그 대신 5.1.0 개발 커밋 사용')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--fetch', action='store_true', help='누락된 ZIP만 공식 HTTPS 주소에서 받기')
-    mode.add_argument('--check-tests', type=Path, metavar='RUN', help='기존 작업 공간의 두 Surefire 결과 검사')
+    mode.add_argument('--check-tests', type=Path, metavar='RUN', help='기존 작업 공간의 Surefire 결과 검사')
     args = parser.parse_args()
     try:
         if args.check_tests is None:
-            print(prepare(args.fetch))
+            print(prepare(args.fetch, args.dev))
         else:
-            for sample in SAMPLES:
-                check_tests(args.check_tests / sample.tag, sample)
-                print(f'{sample.tag} JDK {sample.jdk}: 원본 시험 {len(TESTS)}건 통과')
+            for sample in (DEV,) if args.dev else SAMPLES:
+                count = check_tests(args.check_tests / sample.tag, sample)
+                print(f'{sample.tag} JDK {sample.jdk}: 원본 시험 {count}건 통과')
     except (OSError, HTTPException, ValueError, BadZipFile, ET.ParseError) as exc:
         parser.exit(1, f'웹 예제 확인 실패: {exc}\n')
 

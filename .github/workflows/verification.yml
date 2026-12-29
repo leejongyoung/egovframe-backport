@@ -2,11 +2,13 @@ name: Java verification
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 0 * * 1' # 월요일 09:17 KST
   pull_request:
-    paths: ['verification/**', 'tools/sbom*.py', 'tools/matrix.py', 'tools/verification_summary.py', 'tools/jdks.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', 'compatibility/*.csv', 'upstream/sources.csv', '.github/workflows/verification.yml']
+    paths: ['verification/**', 'tools/sbom*.py', 'tools/matrix.py', 'tools/verification_summary.py', 'tools/compatibility_archive.py', 'tests/test_compatibility_archive.py', 'tools/jdks.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', 'compatibility/*.csv', 'upstream/sources.csv', '.github/workflows/verification.yml']
   push:
     branches: [main]
-    paths: ['verification/**', 'tools/sbom*.py', 'tools/matrix.py', 'tools/verification_summary.py', 'tools/jdks.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', 'compatibility/*.csv', 'upstream/sources.csv', '.github/workflows/verification.yml']
+    paths: ['verification/**', 'tools/sbom*.py', 'tools/matrix.py', 'tools/verification_summary.py', 'tools/compatibility_archive.py', 'tests/test_compatibility_archive.py', 'tools/jdks.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', 'compatibility/*.csv', 'upstream/sources.csv', '.github/workflows/verification.yml']
 
 permissions:
   contents: read
@@ -50,7 +52,6 @@ jobs:
           tar xzf "$RUNNER_TEMP/maven.tar.gz" -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/apache-maven-3.9.16/bin/mvn" -B -ntp -P${{ matrix.line }} clean test dependency:build-classpath
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: matrix.tool == 'maven'
         with:
           python-version: '3.12'
       - name: Compare downloaded JARs and describe the test classpath
@@ -70,40 +71,57 @@ jobs:
       - name: Run Gradle
         if: matrix.tool == 'gradle'
         run: gradle --no-daemon -Pline=${{ matrix.line }} clean test
+      - name: Extract JUnit fields without logs or host properties
+        if: always()
+        working-directory: .
+        run: |
+          python3 -m tools.compatibility_archive reports \
+            --input '${{ matrix.tool == 'maven' && 'verification/target/surefire-reports' || 'verification/build/test-results/test' }}' \
+            --output "$RUNNER_TEMP/common"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: ${{ matrix.line }}-jdk${{ matrix.java }}-${{ matrix.tool }}
-          path: ${{ matrix.tool == 'maven' && 'verification/target/surefire-reports/TEST-*.xml' || 'verification/build/test-results/test/TEST-*.xml' }}
+          path: ${{ runner.temp }}/common/TEST-*.xml
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.tool == 'maven'
         with:
           name: classpath-${{ matrix.line }}
-          path: build/sbom/*.json
+          path: |
+            build/sbom/verification-resolved-${{ matrix.release }}.cdx.json
+            build/sbom/receipt-${{ matrix.release }}.json
           if-no-files-found: error
           retention-days: 14
       - name: Run Servlet compatibility tests on the baseline JVM
         if: matrix.tool == 'maven'
         working-directory: verification/tomcat
         run: '"$RUNNER_TEMP/apache-maven-3.9.16/bin/mvn" -B -ntp -P${{ matrix.line }} clean test'
+      - name: Extract Tomcat JUnit fields
+        if: always() && matrix.tool == 'maven'
+        working-directory: .
+        run: python3 -m tools.compatibility_archive reports --input verification/tomcat/target/surefire-reports --output "$RUNNER_TEMP/tomcat"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && matrix.tool == 'maven'
         with:
           name: tomcat-${{ matrix.line }}
-          path: verification/tomcat/target/surefire-reports/TEST-*.xml
+          path: ${{ runner.temp }}/tomcat/TEST-*.xml
           if-no-files-found: error
           retention-days: 14
       - name: Exercise the pinned eGovFrame pagination example
         if: matrix.tool == 'maven'
         working-directory: verification/sample
         run: '"$RUNNER_TEMP/apache-maven-3.9.16/bin/mvn" -B -ntp -P${{ matrix.line }} clean test'
+      - name: Extract sample JUnit fields
+        if: always() && matrix.tool == 'maven'
+        working-directory: .
+        run: python3 -m tools.compatibility_archive reports --input 'verification/sample/target/${{ matrix.line }}/surefire-reports' --output "$RUNNER_TEMP/sample"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && matrix.tool == 'maven'
         with:
           name: sample-${{ matrix.line }}
-          path: verification/sample/target/${{ matrix.line }}/surefire-reports/TEST-*.xml
+          path: ${{ runner.temp }}/sample/TEST-*.xml
           if-no-files-found: error
           retention-days: 14
 
@@ -145,6 +163,34 @@ jobs:
         if: always()
         with:
           name: verification-reports
-          path: build/verification/*.md
+          path: |
+            build/verification/summary.md
+            build/verification/resolved-diff.md
+            build/verification/snapshot.md
           if-no-files-found: error
           retention-days: 14
+      - name: Stage only verified compatibility data from a successful scheduled matrix
+        id: archive
+        if: success() && github.event_name == 'schedule' && needs.spring.result == 'success'
+        run: |
+          dir=$(python3 -m tools.compatibility_archive archive --actions \
+            --input build/verification --history "$RUNNER_TEMP/compatibility")
+          echo "name=${dir##*/}" >> "$GITHUB_OUTPUT"
+          echo "path=$dir" >> "$GITHUB_OUTPUT"
+          echo "digest=$(sha256sum "$dir/SHA256SUMS" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: retained
+        if: steps.archive.outcome == 'success'
+        with:
+          name: ${{ steps.archive.outputs.name }}
+          path: ${{ steps.archive.outputs.path }}
+          if-no-files-found: error
+          retention-days: 90
+      - name: Link the dated archive and record its checksum list digest
+        if: steps.retained.outcome == 'success'
+        env:
+          ARCHIVE: ${{ steps.archive.outputs.name }}
+          URL: ${{ steps.retained.outputs.artifact-url }}
+          DIGEST: ${{ steps.archive.outputs.digest }}
+        run: |
+          printf '\n[보관본 %s](%s) · `SHA256SUMS` SHA-256: `%s`\n' "$ARCHIVE" "$URL" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"

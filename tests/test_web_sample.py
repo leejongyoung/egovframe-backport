@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile, ZipInfo
 
@@ -72,6 +73,47 @@ class WebSampleTest(unittest.TestCase):
         self.assertEqual(versions['spring-webmvc'], ('6.2.11', None))
         self.assertEqual(versions['expressly'], ('5.0.0', 'test'))
         self.assertEqual((dest / 'src/main/webapp/index.jsp').read_bytes(), b'content')
+
+    def test_dev_runs_preserve_pom_and_do_not_reuse_maven_or_target(self):
+        root = self.root.resolve()
+        dev = web_sample.DEV
+        path = root / f'{dev.commit}.zip'
+        pom = b'<project><version>5.1.0</version><packaging>war</packaging></project>'
+        with ZipFile(path, 'w') as output:
+            output.comment = dev.commit.encode('ascii')
+            output.writestr(f'egovframe-web-sample-{dev.commit}/pom.xml', pom)
+        pin = replace(dev, size=path.stat().st_size, sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+        with patch.object(web_sample, 'DEV_WORK', root), patch.object(web_sample, 'DEV', pin):
+            first = web_sample.prepare(fetch=False, dev=True)
+            (first / 'maven/stale.jar').touch()
+            (first / dev.tag / 'target').mkdir()
+            second = web_sample.prepare(fetch=False, dev=True)
+            self.assertEqual(list((second / 'maven').iterdir()), [])
+            self.assertEqual(ET.parse(second / 'settings.xml').getroot().tag, 'settings')
+            self.assertEqual(list((second / dev.tag).iterdir()), [second / dev.tag / 'pom.xml'])
+            self.assertEqual((second / dev.tag / 'pom.xml').read_bytes(), pom)
+            with path.open('r+b') as stream:
+                stream.write(b'XX')
+            with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                web_sample.prepare(fetch=False, dev=True)
+            self.assertEqual(set(root.glob('run-*')), {first, second})
+
+    def test_dev_duplicate_method_cannot_replace_a_missing_test(self):
+        reports = self.root / 'target/surefire-reports'
+        reports.mkdir(parents=True)
+        for name, methods in web_sample.DEV_TESTS.items():
+            suite = ET.Element('testsuite', name=name, tests=str(len(methods)), errors='0', skipped='0', failures='0')
+            ET.SubElement(ET.SubElement(suite, 'properties'), 'property', name='java.version', value='17.0.1')
+            for method in sorted(methods):
+                ET.SubElement(suite, 'testcase', classname=name, name=method)
+            ET.ElementTree(suite).write(reports / f'TEST-{name}.xml')
+        self.assertEqual(web_sample.check_tests(self.root, web_sample.DEV), 39)
+        path = reports / 'TEST-egovframework.example.sample.web.EgovSampleControllerHttpMethodTest.xml'
+        tree = ET.parse(path)
+        tree.find("./testcase[@name='rootGet']").set('name', 'rootPost')
+        tree.write(path)
+        with self.assertRaisesRegex(ValueError, 'EgovSampleControllerHttpMethodTest'):
+            web_sample.check_tests(self.root, web_sample.DEV)
 
     def test_missing_or_skipped_cases_cannot_count_as_a_pass(self):
         reports = self.root / 'target/surefire-reports'

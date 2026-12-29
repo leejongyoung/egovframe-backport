@@ -8,7 +8,7 @@ eGov 자체 빌드의 버전표에서 배포 파일까지 따라가는 예시 �
 
 ### 아이디어 요약 Idea Summary
 
-README의 ‘주요 라이브러리 버전’ 아래에 `v5.1.0-Beta-2`의 `spring-webmvc` 예시 한 건을 추가하면 어떨까요? 루트 POM에서 BOM을 거쳐 센터 Maven 저장소의 모듈 POM과 소스 JAR을 찾는 방법을 안내하고, 조치 내역은 배포 공지와 FAQ에서 따로 확인하도록 제안합니다.
+README의 ‘주요 라이브러리 버전’ 아래에 `v5.1.0-Beta-2`의 `spring-webmvc` 예시 한 건을 추가하면 어떨까요? 기존 Maven 저장소 설정을 반복하지 않고 루트 POM에서 BOM을 거쳐 같은 좌표의 모듈 POM과 `sources` JAR을 찾는 방법만 안내합니다.
 
 ### 제안배경 Suggestion Background
 
@@ -16,11 +16,11 @@ README의 ‘주요 라이브러리 버전’ 아래에 `v5.1.0-Beta-2`의 `spri
 
 **사전 대조 결과(Phase 2, 2026-12-29, 비공식)** — 아래 네 태그의 루트 POM과 가져온 BOM에서 `-egov.1`·`-egov.2` 관리 좌표를 `groupId:artifactId:version`(GAV) 기준으로 중복 제거했습니다. [센터 Maven 저장소](https://maven.egovframe.go.kr/maven/)에서 334개 GAV의 POM을 확인했고, POM 전용 BOM 12개를 제외한 322개 모두에서 바이너리 JAR과 소스 파일이 든 `-sources.jar`를 확인했습니다. 실제 설치 목록이나 동일 소스로 재빌드한 결과는 아닙니다.
 
-**조치 이력 확인 요청** — [2026-11-17 배포 공지](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)와 [FAQ 0944](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944)의 추가 조치만 실행환경·CVE별로 세면 각각 74건과 75건입니다. Micrometer `CVE-2026-40984`는 4.3.2에서 양쪽에, 5.1.0-Beta-2에서는 FAQ에만 있습니다. 5.1.0-Beta-2의 공지에는 백포팅 31건과 Jackson 버전 변경 1건, FAQ에는 각각 32건과 1건이 있습니다. 이 계열의 공식 이력을 인용할 때 어느 목록을 기준으로 삼아야 할까요? 이번 문안은 두 원문을 연결할 뿐 조치 여부를 판정하지 않습니다.
+**별도 확인 요청** — [2026-11-17 배포 공지](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)와 [FAQ 0944](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944)의 추가 조치만 실행환경·CVE별로 세면 각각 74건과 75건입니다. Micrometer `CVE-2026-40984`는 4.3.2에서 양쪽에, 5.1.0-Beta-2에서는 FAQ에만 있습니다. 5.1.0-Beta-2의 공지에는 백포팅 31건과 Jackson 버전 변경 1건, FAQ에는 각각 32건과 1건이 있습니다. 이 계열의 공식 이력을 인용할 때 어느 목록을 기준으로 삼아야 할까요? 이 질문은 소스 조회 예시와 구분하고, README에는 조치 여부나 이력 비교를 싣지 않습니다.
 
 ### 기대효과 Expectations
 
-사용자는 버전표의 숫자만으로 소스나 조치 내용을 추정하지 않고, 같은 GAV의 파일과 실행환경별 공지를 직접 대조할 수 있습니다. 새 배포나 의존성 변경 없이 README 한 곳에 적용할 수 있습니다.
+사용자는 버전표의 숫자만으로 소스나 조치 내용을 추정하지 않고, 같은 GAV의 파일을 직접 대조할 수 있습니다. 새 배포나 의존성 변경 없이 README 한 곳에 적용할 수 있습니다.
 
 ### 자유기술 Free Writing
 
