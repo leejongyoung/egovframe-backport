@@ -1,0 +1,108 @@
+name: Original runtime tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [verify/phase10-native-runners]
+
+permissions:
+  contents: read
+
+jobs:
+  original:
+    name: Original / ${{ matrix.platform.system }} / ${{ matrix.profile.line }}
+    runs-on: ${{ matrix.platform.image }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - {system: linux, image: ubuntu-24.04}
+          - {system: windows, image: windows-2025}
+          - {system: macos, image: macos-15-intel}
+        profile:
+          - {line: line43, java: '8'}
+          - {line: line51, java: '17'}
+    env:
+      LINE: ${{ matrix.profile.line }}
+      PYTHONUTF8: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.profile.java }}
+          settings-path: ${{ runner.temp }}/unused-maven-settings
+      - name: Check tag, Git blobs and root POM before running the full reactor
+        run: |
+          python - <<'PY'
+          import json, os, subprocess, tempfile
+          from pathlib import Path
+          from tools import phase2, repeat_build
+
+          line = os.environ['LINE']
+          temp = Path(os.environ['RUNNER_TEMP'])
+          base = Path(tempfile.mkdtemp(prefix='rt-', dir=temp.anchor if os.name == 'nt' else temp))
+          db = base / 'objects.git'
+          ref = 'refs/tags/' + repeat_build.TAGS[line]
+          subprocess.run(['git', 'init', '--bare', '-q', db], check=True)
+          git = ['git', '-C', db]
+          subprocess.run([*git, 'fetch', '--no-tags', '--depth=1', 'https://github.com/eGovFramework/egovframe-runtime.git',
+                          f'{ref}:{ref}'], check=True)
+          archive = base / 'runtime.tar'
+          pin, files = repeat_build.archive_source(line, db, archive)
+          if subprocess.check_output([*git, 'rev-parse', ref + '^{commit}'], text=True).strip() != pin['commit']:
+              raise SystemExit('Tag and pinned commit differ')
+          repeat_build.extract(archive, base / 'src', files)
+          phase2.checked_xml(base / 'src/pom.xml', pin['root_pom_sha256'])
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
+              print(f'BASE={base.as_posix()}', file=env)
+              print('MVN=mvn.cmd' if os.name == 'nt' else 'MVN=mvn', file=env)
+          pin.update({key: os.environ[key] for key in ('LINE', 'RUNNER_OS', 'RUNNER_ARCH', 'GITHUB_SHA',
+                      'GITHUB_REPOSITORY', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT')})
+          (base / 'revision.json').write_text(json.dumps(pin), encoding='utf-8')
+          PY
+      - name: Prepare verified Maven 3.9.16
+        run: python -m verification.maven.setup --output "$BASE/maven"
+      - name: Warm an isolated cache, then run original tests without network access
+        id: tests
+        run: |
+          python -m verification.runtime.native.run --line "$LINE" --source "$BASE/src" \
+            --maven "$BASE/maven/bin/$MVN" --work "$BASE/work"
+      - name: Separate setup problems from upstream test failures
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          report = json.loads((Path(os.environ['BASE']) / 'work/result.json').read_bytes())
+          status = report['status']
+          counts = report['totals']
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
+              print(f"### {report['line']} · {status} ({report['stage']})", file=out)
+              if status == 'runner-failure':
+                  print('환경 또는 근거 오류. 시험 통과로 집계하지 않습니다.', file=out)
+              else:
+                  passed = sum(row['reactor'] == 'SUCCESS' for row in report['projects'].values())
+                  print(f"원본 프로젝트 {passed}/{len(report['projects'])} · Maven 종료 {report['exit_code']}", file=out)
+                  print(f"\n기본 시험 {counts['passed']}/{counts['tests']} 통과 · 실패 {counts['failures']} · "
+                        f"오류 {counts['errors']} · 건너뜀 {counts['skipped']} · XML {counts['xml']}개", file=out)
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        with:
+          name: original-${{ matrix.platform.system }}-${{ matrix.profile.line }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.BASE }}/revision.json
+            ${{ env.BASE }}/work/result.json
+          if-no-files-found: error
+          retention-days: 14

@@ -87,15 +87,19 @@ def reactor(lines, modules):
         raise ValueError('POM·빌드 계획·요약 불일치: ' + str(sorted(modules.keys() ^ rows.keys())))
     if result != ('FAILURE' if 'FAILURE' in rows.values() else 'SUCCESS'):
         raise ValueError('BUILD 결과 누락 또는 불일치')
-    for i, (name, status) in enumerate(rows.items(), 1):
+    # Maven 3.9 -fae: SKIPPED는 [실행 순번/전체 프로젝트]의 분모에만 포함된다.
+    started = 0
+    for name, status in rows.items():
         if status == 'SKIPPED':
             if name in builds or result == 'SUCCESS':
                 raise ValueError(f'{name}: SKIPPED 불일치')
             builds[name] = {'reason': 'reactor-skipped'}
-        elif builds.get(name, {}).get('index') != i:
-            raise ValueError(f'{name}: 빌드 순번 불일치')
-        elif status == 'SUCCESS' and 'clean' not in builds[name]:
-            raise ValueError(f'{name}: clean 누락')
+        else:
+            started += 1
+            if builds.get(name, {}).get('index') != started:
+                raise ValueError(f'{name}: 빌드 순번 불일치')
+            if status == 'SUCCESS' and 'clean' not in builds[name]:
+                raise ValueError(f'{name}: clean 누락')
         builds[name].update(status=status, packaging=plan[name])
     return result, {name: builds[name] for name in rows}
 

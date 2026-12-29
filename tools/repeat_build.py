@@ -98,7 +98,7 @@ def archive_source(line, objects, archive):
     tag = TAGS[line]
     digest = phase2.releases(releases)[tag]
     commit = next(r['commit'] for r in phase2.rows(releases, ('tag', 'commit', 'sha256')) if r['tag'] == tag)
-    git = ['git', '--no-replace-objects', '-C', objects, '-c', 'core.autocrlf=false']
+    git = ['git', '--no-replace-objects', '-C', objects, '-c', 'core.autocrlf=false', '-c', 'core.eol=lf']
     tree = subprocess.check_output([*git, 'rev-parse', commit + '^{tree}'], text=True).strip()
     listing = subprocess.check_output([*git, 'ls-tree', '-rz', commit])
     files = {}
@@ -120,6 +120,9 @@ def extract(archive, source, files):
         for entry in stream:
             if not (entry.isdir() or entry.isfile() and entry.name in files):
                 raise ValueError(f'Git 아카이브 항목 오류: {entry.name}')
+            # Windows의 stat은 Git 실행 비트를 표현할 수 없어 추출 전에도 대조한다.
+            if entry.isfile() and bool(entry.mode & 0o100) != files[entry.name][0]:
+                raise ValueError(f'Git 원본과 아카이브 실행 권한 불일치: {entry.name}')
             stream.extract(entry, source, filter='data')
     # Git의 blob 식별자는 헤더를 포함한다. export-ignore·줄바꿈 변환도 허용하지 않는다.
     for name, (executable, oid) in files.items():
@@ -128,7 +131,7 @@ def extract(archive, source, files):
         digest = hashlib.sha1(f'blob {info.st_size}\0'.encode())
         with path.open('rb') as stream:
             hashlib.file_digest(stream, lambda: digest)
-        if digest.hexdigest() != oid or bool(info.st_mode & 0o100) != executable:
+        if digest.hexdigest() != oid or (os.name != 'nt' and bool(info.st_mode & 0o100) != executable):
             raise ValueError(f'Git 원본과 추출 파일 불일치: {name}')
 
 
