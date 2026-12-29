@@ -1,6 +1,9 @@
 from hashlib import sha256
 import json
+import unittest
+from unittest.mock import patch
 
+from tests import test_native_compare
 from tests.test_receipt_archive import ReceiptFixture
 from tools import provenance, receipt_archive as archive
 
@@ -89,3 +92,81 @@ class ReceiptRestoreTests(ReceiptFixture):
                 archive.verify(self.restored, self.digest, self.run, self.attempt)
             path.unlink()
             moved.rename(path)
+
+
+class HistoricalRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        # 기존 원본·대조군·진단 ZIP 구성기를 사용하되 영수증 해시는 시험별로 별도 고정한다.
+        data = test_native_compare.NativeComparisonTest()
+        self.addCleanup(data.doCleanups)
+        data.setUp()
+        data.capture()
+        self.captures = dict(original=data.before, control=data.after, diagnostic=data.diagnostic)
+        self.receipts = data.before.parent / 'receipts'
+        self.receipts.mkdir()
+        self.output = data.before.parent / 'recovered'
+        history = {}
+        for variant, (pin, _) in archive.HISTORY.items():
+            path = self.receipts / f"{pin['id']}-{pin['attempt']}.json"
+            digest = archive.archive(self.captures[variant], path, pin['id'], pin['attempt'])
+            history[variant] = (pin, digest)
+        self.enterContext(patch.object(archive, 'HISTORY', history))
+        self.last = self.receipts / f"{history['diagnostic'][0]['id']}-1.json"
+
+    def restore(self):
+        return archive.restore_all(self.captures, self.receipts, self.output)
+
+    def test_relocated_pairs_recheck_without_sources_and_preserve_maven_failures(self):
+        results = self.restore()
+        for path in (*self.captures.values(), self.receipts):
+            path.rename(path.with_suffix('.expired'))
+        moved = self.output.rename(self.output.with_suffix('.moved'))
+        self.assertEqual(results, archive.verify_all(moved))
+        self.assertIn('original', results[0])
+        self.assertIn('0/6', results[0])
+        for pin, digest in archive.HISTORY.values():
+            zips = moved / f"{pin['id']}-zips"
+            receipt = moved / f"{pin['id']}-receipt"
+            self.assertEqual(digest, sha256((zips / 'receipt.json').read_bytes()).hexdigest())
+            self.assertEqual((zips / 'summary.md').read_bytes(), (receipt / 'summary.md').read_bytes())
+        report = receipt / 'summary.md'
+        report.write_bytes(report.read_bytes().replace(b'HOLD', b'PASS'))
+        with self.assertRaisesRegex(ValueError, '요약'):
+            archive.verify_all(moved)
+        receipt.rename(moved.parent / 'removed')
+        with self.assertRaisesRegex(ValueError, '목록'):
+            archive.verify_all(moved)
+
+    def test_incomplete_or_stale_last_capture_leaves_no_earlier_pairs(self):
+        folder = self.captures['diagnostic']
+        path = next(folder.glob('*.zip'))
+        extra = folder / 'stale.ZIP'
+        extra.write_bytes(path.read_bytes())
+        for missing in (False, True):
+            if missing:
+                extra.unlink()
+                path.unlink()
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, 'ZIP 목록'):
+                self.restore()
+            self.assertFalse(self.output.exists())
+
+    def test_missing_or_substituted_receipt_cannot_be_rebuilt_from_valid_zips(self):
+        self.last.unlink()
+        with self.assertRaisesRegex(ValueError, '목록'):
+            self.restore()
+        other = next(self.receipts.iterdir())
+        self.last.write_bytes(other.read_bytes())
+        with self.assertRaisesRegex(ValueError, '외부'):
+            self.restore()
+        self.assertEqual(other.read_bytes(), self.last.read_bytes())
+        self.assertFalse(self.output.exists())
+
+    def test_existing_or_nested_output_is_untouched(self):
+        self.restore()
+        with self.assertRaises(FileExistsError):
+            self.restore()
+        archive.verify_all(self.output)
+        nested = self.captures['diagnostic'] / 'nested'
+        with self.assertRaises(ValueError):
+            archive.restore_all(self.captures, self.receipts, nested)
+        self.assertFalse(nested.exists())

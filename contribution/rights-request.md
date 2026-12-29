@@ -5,6 +5,14 @@
 - [실행환경 기술 문의](supplier.md)는 실제 빌드 입력과 게시 이력, [#503](source-review.md)은 Spring 수정 이력·소스 위치와 README 제안, [#505](boot-review.md)는 Boot 지원 범위를 다룹니다. 여기서 묻는 소스 제공은 **재배포할 때 누구에게 무엇을 제공해야 하는지**입니다. [기존 센터 문의문](center-letter.md)이나 공개 이슈에 이 문안을 덧붙이지 않습니다.
 - [공지](https://egovframe.go.kr/home/ntt/nttList.do?menuNo=74&bbsId=6)·[FAQ](https://www.egovframe.go.kr/home/sub.do?menuNo=68)와 문의 이력에서 같은 파일·질문이 해결됐거나 대기 중이면 제외합니다. 남은 질문이 없으면 중단합니다. 이 본문은 [공개 범위 검사](package.md) 대상이 아닙니다. 수신처 한 곳과 공개 범위·최종 문안의 해시를 정해 [별도 승인](approval.md)받기 전에는 전달하지 않습니다.
 
+## Phase 14 · 57 · 2026-12-29 KST 권리 회신 대조
+
+**JPA 권리 회신은 저장소 자료에서 확인되지 않았습니다.** [공개 이슈와 내부 문의 기록](supplier.md)만으로 비공개 회신 유무를 알 수 없습니다. #503·#505의 댓글 수는 권리 문의의 접수나 답변 여부를 나타내지 않습니다.
+
+[14차 형태별 대조표](../upstream/permissions.md)의 `build/phase14/52/redistribution-review.csv`에서 JPA `3.5.13-egov.2`의 `binary`·`sources` 두 행 모두 `notice.txt:2.7 M2:conflict`입니다. 우선 검토 39개 좌표의 78행 모두 `source_mapping`·`licensing`·`redistribution`이 `absent`이고 `status=hold`입니다. 이 표에는 담당자 회신을 입력하지 않으므로 `absent`는 미회신이나 불허 판정이 아닙니다.
+
+**다음 판단:** 문의는 발송하지 않습니다. 근거가 제공되면 JPA의 POM·기본 JAR·소스 JAR 해시를 먼저 맞추고, 고지 제목에 대한 설명과 수정분의 권리·재배포 조건을 구분합니다. 제목만 해명돼도 나머지 두 질문은 미확인입니다. 4.3.2·5.1.0-Beta-2와 `egov.3` 모두 **HOLD**입니다.
+
 ## 문의 본문
 
 **수신: 표준프레임워크센터 실행환경 배포·라이선스 담당자님**

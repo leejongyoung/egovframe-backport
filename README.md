@@ -6,7 +6,7 @@
 
 [공식 이력](history/README.md) · [검토 목록](advisories/README.md) · [호환성 기준](compatibility/README.md) · [기여 절차](CONTRIBUTING.md)
 
-[통합 업무 포털 실행](verification/transition/portal/README.md) · [Phase 13 결과와 다음 결정](contribution/phase13.md)
+[Phase 14 · 영속 DB 전환과 복귀](contribution/phase14.md) · [통합 업무 포털 실행](verification/transition/portal/README.md) · [Phase 13 · 최초 통합](contribution/phase13.md)
 
 같은 신청·승인 업무를 공개 Boot 3.5.16과 4.1.4에서 비교한다. 네 시험 스타터를 함께 넣되 인증은 Security가 담당하고, Access는 같은 DB를 읽는 서비스로 연결한다. 로컬 예제의 성공은 기존 BOM을 바꾸기만 하면 호환된다는 뜻도, 센터 배포 승인을 받았다는 뜻도 아니다.
 

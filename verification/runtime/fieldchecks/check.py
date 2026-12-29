@@ -47,8 +47,9 @@ PACKAGES = {'antlr': 'antlr', 'commons-validator': 'org.apache.commons.validator
             'slf4j-api': 'org.slf4j'}
 
 
-def dependencies():
-    spring = {('org.springframework', name, '5.3.39-egov.2') for name in ('spring-context', 'spring-jcl')}
+def dependencies(*, extra_spring=()):
+    spring = {('org.springframework', name, '5.3.39-egov.2')
+              for name in ('spring-context', 'spring-jcl', *extra_spring)}
     selected = [ANTLR, VALIDATOR]
     for gav, _, status, digest, size in checksums.entries(checksums.MANIFEST):
         key = tuple(gav.split(':'))
@@ -205,22 +206,22 @@ def compare_mvc(bin_dir, work, mvc, cp, center, rebuilt, classes):
             'mvc_parent_calls': sorted(symbols), 'mvc_classes': outputs}
 
 
-def require_run(status, stdout, stderr, missing):
+def require_run(status, stdout, stderr, missing, *, expected='validateEnglish=true\n'):
     if missing:
         error = f'Exception in thread "main" java.lang.NoClassDefFoundError: {missing}'
         if status != 1 or stdout or error not in stderr.splitlines():
             raise ValueError(f'MVC 실행 누락 대조 실패: {missing}\n{stdout}{stderr}')
-    elif status or stdout != 'validateEnglish=true\n':
+    elif status or stdout != expected:
         raise ValueError(f'MVC 호출 실패:\n{stdout}{stderr}')
 
 
-def run_caller(bin_dir, work, caller, paths, missing=None):
+def run_caller(bin_dir, work, caller, paths, missing=None, *, main='MvcCaller', expected='validateEnglish=true\n'):
     result = subprocess.run(
         [bin_dir / 'java', '-Xverify:all', '-Djava.ext.dirs=' + str(work / 'empty'),
          '-Djava.endorsed.dirs=' + str(work / 'empty'), '-classpath',
-         os.pathsep.join(map(str, [caller, *paths])), 'MvcCaller'],
+         os.pathsep.join(map(str, [caller, *paths])), main],
         cwd=work, env={'JAVA_HOME': str(bin_dir.parent)}, capture_output=True, text=True)
-    require_run(result.returncode, result.stdout, result.stderr, missing)
+    require_run(result.returncode, result.stdout, result.stderr, missing, expected=expected)
 
 
 def link_mvc(bin_dir, work, rebuilt, jars, mvc, outputs):

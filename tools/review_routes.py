@@ -10,8 +10,9 @@ from http.client import HTTPException
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import catalog, phase2, provenance, review_coverage, review_queue, support_calendar, upgrade_compatibility as upgrade
-from .release_history import fetch
+from . import catalog, notice_drift, phase2, provenance, review_coverage, review_queue, support_calendar
+from . import upgrade_compatibility as upgrade
+from .release_history import MAX_BYTES, fetch
 
 AS_OF = date.fromisoformat(support_calendar.REVIEWED)
 ORIGIN = ('cve', 'line', 'project', 'severity', 'coordinates', 'bom_source', 'advisory', 'fix_evidence',
@@ -24,7 +25,9 @@ FIELDS = (*ORIGIN, 'as_of', 'center_family_end', 'center_calendar', 'upstream_os
           *(f'boot_{boot}_{field}' for boot in BOOTS for field in TARGET_FIELDS),
           'public_exact_routes', 'remediation')
 VENDOR_FIELDS = ('vendor_source', 'vendor_schedule', 'enterprise_documentation', 'center_release', 'center_mention',
-                 'oss_mentions', 'oss_not_mentioned', *(f'boot_{boot}_product_mention' for boot in upgrade.TARGETS))
+                 'oss_mentions', 'oss_not_mentioned', 'oss_mention_scope',
+                 *(f'boot_{boot}_product_mention' for boot in upgrade.TARGETS))
+CENTER_FIELDS = ('notice_sha256', 'notice_action', 'faq_sha256', 'faq_action', 'decision_source', 'source_relation')
 
 
 def release_url(project, version):
@@ -115,7 +118,30 @@ def vendor_evidence(row, public, schedules, sources):
         (present if mention(link) == 'mentioned' else absent).append(link)
     return (url, 'same' if same else 'changed', 'listed' if fix in record['versions'] else 'not-listed',
             center, mention(center), ', '.join(present), ', '.join(absent),
+            'none' if not present else 'some' if absent else 'all',
             *(mention(release_url(project, public[boot, project][0])) for boot in upgrade.TARGETS))
+
+
+def center_documents(paths):
+    documents = []
+    for name, path in zip(('notice', 'faq'), paths, strict=True):
+        with path.open('rb') as stream:
+            raw = stream.read(MAX_BYTES + 1)
+        catalog.require(len(raw) <= MAX_BYTES, path, '센터 자료 크기 제한 초과')
+        documents.append((provenance.fingerprint(raw)['sha256'], notice_drift.extract(name, raw.decode('utf-8'))))
+    return documents
+
+
+def center_evidence(row, documents):
+    key = row['line'], row['cve']
+    for digest, actions in documents:
+        detail = actions.get(key)
+        if detail:
+            catalog.require(detail.project == row['project'], key, '센터 조치 목록의 제품 불일치')
+        yield digest
+        yield detail.stage if detail else 'not-listed'
+    yield row['decision_source']
+    yield row['source_relation']
 
 
 def load_boms(repositories, versions):
@@ -229,9 +255,13 @@ def classify(row, center, public, schedules):
     return ', '.join(routes), (*maintenance, *comparisons)
 
 
-def export(output, source, repositories, *, vendor_data=None, online=False):
+def export(output, source, repositories, *, vendor_data=None, online=False, center_html=None):
     root = catalog.ROOT
     catalog.require(output.resolve() != source.resolve(), output, '입력과 출력 경로는 달라야 합니다.')
+    if center_html:
+        catalog.require(vendor_data and not online, output, '--center-html은 보관한 --vendor-data와 함께 사용합니다.')
+        catalog.require(all(output.resolve() != path.resolve() for path in center_html),
+                        output, '센터 자료와 출력 경로는 달라야 합니다.')
     provenance.check(root)
     versions, schedules = support_calendar.managed(root)
     center, public = load_boms(repositories, versions)
@@ -254,8 +284,16 @@ def export(output, source, repositories, *, vendor_data=None, online=False):
                             vendor_data, '공급자 자료와 입출력 경로는 달라야 합니다.')
             rows = list(classified())
             sources = vendor_sources(rows, public, vendor_data, online)
-            review_queue.write_csv(pending, FIELDS + VENDOR_FIELDS, (
-                (*values, *vendor_evidence(row, public, schedules, sources)) for row, values in rows))
+            documents = center_documents(center_html) if center_html else None
+            fields = FIELDS + VENDOR_FIELDS + (CENTER_FIELDS if documents else ())
+
+            def evidence():
+                for row, values in rows:
+                    vendor = vendor_evidence(row, public, schedules, sources)
+                    actions = center_evidence(row, documents) if documents else ()
+                    yield (*values, *vendor, *actions)
+
+            review_queue.write_csv(pending, fields, evidence())
     return counts
 
 
@@ -265,12 +303,15 @@ def main():
     parser.add_argument('--repository', type=Path, action='append', required=True, help='읽기 전용 Maven 저장소 (반복 가능)')
     parser.add_argument('--output', type=Path, required=True, help='저장소 build/ 아래의 경로 비교 CSV')
     parser.add_argument('--vendor-data', type=Path, help='공급자 공개 문서 대조용 JSON (기본: 저장본 읽기)')
+    parser.add_argument('--center-html', type=Path, nargs=2, metavar=('NOTICE', 'FAQ'),
+                        help='보관한 센터 공지·FAQ의 조치 목록과 같은 계열의 검토 근거 대조 (오프라인)')
     parser.add_argument('--online', action='store_true', help='공개 지원표·릴리스 자료를 조회해 --vendor-data에 저장')
     args = parser.parse_args()
     if args.online and not args.vendor_data:
         parser.error('--online에는 --vendor-data가 필요합니다.')
     try:
-        counts = export(args.output, args.input, args.repository, vendor_data=args.vendor_data, online=args.online)
+        counts = export(args.output, args.input, args.repository, vendor_data=args.vendor_data, online=args.online,
+                        center_html=args.center_html)
     except (OSError, HTTPException, ValueError, KeyError, TypeError, ET.ParseError, csv.Error) as exc:
         parser.exit(1, f'검토 경로 대조 중단: {exc}\n')
     for line, totals in counts.items():

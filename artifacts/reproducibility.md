@@ -2,6 +2,37 @@
 
 **네 태그의 관리 포크는 공개 파일을 대조했지만, 같은 바이트를 다시 만들 수 있는지는 미확인입니다.** 아래 반복 빌드는 포크를 내려받아 쓰는 **실행환경 자체**가 대상입니다. 실행환경 태그의 커밋을 Spring 등 포크의 수정 커밋으로 쓰지 않습니다.
 
+## Phase 14 · 46 — ZIP 세 속성만 통일하면 무엇이 같아지는가
+
+2026-12-29 KST · **Beta-2 Linux 독립 컴파일 두 벌은 센터와 같은 규칙으로 정렬·시각·권한을 통일한 뒤 각각 31/31개가 일치했습니다. 원본 그대로는 각각 0/31개입니다.** macOS 전체 빌드는 두 계열 모두 세 속성을 통일해도 센터와 하나도 일치하지 않았습니다. 정규화 결과는 차이의 범위를 설명할 뿐 배포본 재현에 해당하지 않습니다. 두 계열과 `egov.3` 모두 **HOLD**입니다.
+
+| 독립 빌드 A·B | 각 생성 / 대상 | A ↔ B 원시 → 표준화 일치 | 센터 ↔ A 원시 → 표준화 일치 | 센터 ↔ B 원시 → 표준화 일치 |
+|---|---:|---:|---:|---:|
+| [4.3.2 원본 · macOS](reproduction43.md) | 27/28 | 27 → 27 | 0 → 0 | 0 → 0 |
+| 4.3.2 Validation 보충본 · macOS | 28/28 | 28 → 28 | 0 → 0 | 0 → 0 |
+| Beta-2 · macOS 전체 `package` | 31/31 | 31 → 31 | 0 → 0 | 0 → 0 |
+| [Beta-2 · Linux `compile` + `jar:jar`](reproduction51.md) | 31/31 | 31 → 31 | 0 → 31 | 0 → 31 |
+
+- **입력:** 4.3.2는 Phase 14의 원본과 Validation을 따로 조립한 두 파생본을 구분했습니다. 원본의 MVC는 두 번 다 미생성이라 비교 불가(`null`)이며 파생본으로 채우지 않습니다. Beta-2는 아래 기존 macOS 전체 빌드(JAR 플러그인 3.5.0)와 Phase 13의 Linux 독립 컴파일(3.4.1)을 나눠 봤습니다. 같은 31개 좌표이므로 분모를 합치지 않습니다. 운영체제 외에도 빌드 조건이 달라 어느 한 요인의 효과를 측정한 것이 아닙니다.
+- **방법:** [대조기](../tools/repro_profile.py)는 센터·A·B 각각에서 기존 `META-INF/`·`META-INF/MANIFEST.MF`를 먼저 두고 나머지는 경로 이름순으로 정렬합니다. 중앙 디렉터리와 로컬 레코드 순서를 맞추고 이동한 헤더의 위치를 다시 계산합니다. 양쪽 DOS 시각은 `2026-01-01 00:00:00`, UNIX 권한은 특수 비트를 포함해 파일 `0644`·디렉터리 `0755`로 고정합니다. 센터의 속성을 복사하지 않습니다.
+- **보존:** 이 세 속성 외에는 압축 바이트, 매니페스트와 내장 POM, 파일 유형, 주석·추가 필드 등을 그대로 둡니다. 결과 ZIP의 전체 바이트를 순서대로 SHA-256에 넣을 뿐 JAR을 새로 쓰거나 원본·서명을 바꾸지 않습니다. 서명 관련 항목이 있거나 UNIX 권한을 판독할 수 없으면 표준화를 중단합니다. 예를 들어 Linux의 `egovframe-rte-fdl-logging`은 센터 `6c0139ca…`, A·B `ded2d912…`에서 셋 모두 표준화 후 `d7b657398040ce98b7266c90ca8d9228e2439257dbbca2010202fd24285e78be`가 됩니다.
+
+저장소 루트에서 기존 입력만 읽습니다. 각 명령은 새 JSON을 남기며 `--strict`는 **표준화 전** 로컬 반복 조건으로 판단합니다. 아래 4.3.2의 Maven 종료 1·MVC 누락 때문에 두 조합 모두 종료 1입니다.
+
+```sh
+mkdir -p build/phase14/46
+out=$(mktemp -d build/phase14/46/profile-XXXXXXXX)
+mise exec python@3.12.16 -- python -B -m tools.repro_profile \
+  --line43 build/phase14/14/run-aO1KCGvR/original --overlay43 build/phase14/14/run-aO1KCGvR/overlay \
+  --linux51 build/phase13/34/jar-oxpocctr \
+  --repository build/phase7/center --output "$out/linux.json" --strict
+mise exec python@3.12.16 -- python -B -m tools.repro_profile \
+  --line43 build/phase14/14/run-aO1KCGvR/original --line51 build/phase9/11/full51 \
+  --repository build/phase7/center --output "$out/macos.json" --strict
+```
+
+`line43`·`overlay43`·`linux51` 또는 `line43`·`line51`의 `summary.normalized`에서 `a_b`·`center_a`·`center_b`별 비교 수와 원시·표준화 일치 수를 확인합니다. `modules`의 각 좌표 아래 `normalized.raw_sha256`과 `normalized.normalized_sha256`에 세 입력의 해시를 구분했습니다. `overlay43`과 `linux51`의 `local_pass`는 대조군 두 벌의 원시 해시 일치만 판정합니다. 아래 `standard_pass`는 실제 빌드가 ZIP 기준을 지켰는지 보는 기존 판정이며, 표준화한 해시가 같다고 통과로 바뀌지 않습니다.
+
 ## Phase 13 · 35 — ZIP 시각·권한·순서의 공통 기준
 
 2026-12-29 KST · 아래 **기존** macOS arm64 원본 `a`·`b`와 센터 기본 JAR을 읽기 전용으로 대조했습니다. Maven을 다시 실행하거나 배포 JAR을 재포장하지 않았습니다. **생성된 두 로컬 사본끼리는 세 속성이 모두 같았지만, 두 계열 모두 공통 기준 미충족이며 센터 바이너리도 재현하지 못했습니다.** 두 계열과 `egov.3`은 HOLD입니다.

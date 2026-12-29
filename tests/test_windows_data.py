@@ -13,6 +13,14 @@ PLAIN = 'testParameterMapInsert'
 NULLS = 'testParameterMapInsertWithNullValue'
 
 
+def inserted(method):
+    return f'EGOV_INSERT {method} start\nEGOV_INSERT {method} returned'
+
+
+def success(method):
+    return method, 'passed', inserted(method) + '\nEGOV_READBACK ' + method
+
+
 def suite(*rows):
     root = ET.Element('testsuite', name=data.SUITE, tests=str(len(rows)))
     props = ET.SubElement(root, 'properties')
@@ -57,22 +65,55 @@ class WindowsDataTest(unittest.TestCase):
         self.assertIsNone(result['cases'][NULLS]['insert'])
 
     def test_replay_requires_both_readbacks_not_just_successful_xml_counts(self):
-        plain = (PLAIN, 'passed', 'EGOV_READBACK ' + PLAIN)
-        for marker in ['', plain[-1], 'EGOV_READBACK ' + NULLS + '\nEGOV_READBACK ' + NULLS]:
+        plain = success(PLAIN)
+        for marker in ['', plain[-1], inserted(NULLS), 'EGOV_READBACK ' + NULLS,
+                       inserted(NULLS) + '\nEGOV_READBACK ' + PLAIN,
+                       success(NULLS)[2] + '\nEGOV_READBACK ' + NULLS,
+                       '\n'.join(reversed(success(NULLS)[2].splitlines()))]:
             with self.subTest(marker=marker), self.assertRaises(ValueError):
                 data.sql_report(suite(plain, (NULLS, 'passed', marker)), 0, replay=True)
         xml = suite(plain, (NULLS, 'passed', ''))
         self.assertIsNone(data.sql_report(xml, 0)['cases'][NULLS]['readback'])
 
     def test_replay_separates_nullable_assertion_failure_from_insert_error(self):
-        xml = suite((PLAIN, 'passed', 'EGOV_READBACK ' + PLAIN), (NULLS, 'failure', ''))
+        xml = suite(success(PLAIN), (NULLS, 'failure', inserted(NULLS)))
         result = data.sql_report(xml, 1, replay=True)
         self.assertEqual('8/8', result['cases'][PLAIN]['readback'])
-        self.assertEqual(dict(status='failure', readback=None, insert=None), result['cases'][NULLS])
+        self.assertEqual(dict(status='failure', readback=None, insert=None, insert_status='returned'),
+                         result['cases'][NULLS])
         self.assertEqual(1, data.report_status(result))
 
+    def test_repeat_matches_ids_not_order_and_detects_error_moving_to_readback(self):
+        start = f'EGOV_INSERT {NULLS} start'
+        baseline = data.sql_report(suite(success(PLAIN), (NULLS, 'error', start)), 1, replay=True)
+        diagnostic = data.sql_report(suite((NULLS, 'error', start + f'\nEGOV_SQL {NULLS} 42S02 -101'),
+                                           success(PLAIN)), 1, replay=True)
+        later = data.sql_report(suite(success(PLAIN), (NULLS, 'error', inserted(NULLS))), 1, replay=True)
+        first = data.comparison(dict(baseline=baseline, diagnostic=diagnostic), 'Windows', False)
+        second = data.comparison(dict(baseline=baseline, diagnostic=later), 'Windows', False)
+        name = f'{data.SUITE}#{NULLS}'
+        self.assertTrue(first['matching_outcomes'][name])
+        self.assertFalse(second['matching_outcomes'][name])
+        self.assertEqual({f'{data.SUITE}#{PLAIN}': True, name: False},
+                         data.repeated(first, second)['stable']['diagnostic'])
+
+    def test_replay_cannot_attach_insert_exception_to_setup_or_returned_call(self):
+        error = f'EGOV_SQL {NULLS} 23505 -104'
+        for marker in [error, inserted(NULLS) + '\n' + error, f'EGOV_INSERT {PLAIN} start\n' + error]:
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                data.sql_report(suite(success(PLAIN), (NULLS, 'error', marker)), 1, replay=True)
+
+    def test_repeat_rejects_new_jdk_even_when_each_pair_agrees(self):
+        xml = suite(success(PLAIN), success(NULLS))
+        pairs = []
+        for raw in [xml, xml.replace(b'_504', b'_502')]:
+            runs = {label: data.sql_report(raw, 0, replay=True) for label in ('baseline', 'diagnostic')}
+            pairs.append(data.comparison(runs, 'Windows', False))
+        with self.assertRaises(ValueError):
+            data.repeated(*pairs)
+
     def test_cannot_pair_different_jdks_or_label_linux_as_native_windows(self):
-        xml = suite(*[(name, 'passed', 'EGOV_READBACK ' + name) for name in (PLAIN, NULLS)])
+        xml = suite(success(PLAIN), success(NULLS))
         baseline = data.sql_report(xml, 0, replay=True)
         for changed in (xml.replace(b'_504', b'_502'),
                         xml.replace(b'Windows Server 2025', b'Linux').replace(b'amd64', b'aarch64')):

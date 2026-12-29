@@ -1,4 +1,4 @@
-"""호스팅 원본과 시험 전용 대조군의 OS·계열별 reactor 및 Surefire 결과를 대조한다."""
+"""호스팅 원본·시험 전용 대조군·별도 진단의 OS·계열별 Maven 결과와 시험 범위를 대조한다."""
 
 import argparse
 from collections import Counter
@@ -19,6 +19,7 @@ RUNS = {
 }
 DIAGNOSTIC = dict(id='52477356831', attempt='1', sha='b15792aaca3c8da279a65e5e06dbb3803711e7f1')
 SYSTEMS = {'linux': 'Linux', 'macos': 'macOS', 'windows': 'Windows'}
+VARIANTS = {'original': '원본', 'control': '대조군', 'diagnostic': '별도 진단'}
 SOURCES = {
     'line43': dict(tag=phase2.CURRENT['4.3.2'], files=1416, tree='f4528e474eed4f6e5bfb59fb193a992fd4d49252',
                    archive_sha256='5eed2fd9a6c44029bedead50ab143f3cf7e0c1b22313ae30c24192ffb7ac9e98'),
@@ -225,6 +226,18 @@ def check_inventory(root, record, ids):
         ids.add(job['id'])
 
 
+def coverage(projects):
+    """XML이 없는 프로젝트와 성공했지만 XML에 건너뜀이 남은 프로젝트를 구별한다."""
+    gaps = {'without_xml': {}, 'partial': {}, 'all-skipped': {}}
+    for name, row in projects.items():
+        kind = row['classification']
+        if not row['xml']:
+            gaps['without_xml'][name] = kind
+        elif kind in ('partial', 'all-skipped'):
+            gaps[kind][name] = {key: row[key] for key in ('passed', 'tests', 'skipped')}
+    return gaps
+
+
 def verify_archives(roots, pins, digests):
     from . import receipt_archive
 
@@ -252,6 +265,7 @@ def verify_archives(roots, pins, digests):
                 check_cases(evidence, summary['projects'], system, line, expected)
             projects = summary['projects']
             job.update(origin='retained', status=summary['status'], reactor=summary['reactor'],
+                       coverage=coverage(projects),
                        failed_projects=sorted(key for key, row in projects.items() if row['reactor'] == 'FAILURE'),
                        skipped_projects=sorted(key for key, row in projects.items() if row['reactor'] == 'SKIPPED'))
             results[variant, system, line] = (name, summary)
@@ -301,6 +315,43 @@ def compare(original: Path, control: Path, *, diagnostic: Path | None = None) ->
     return report
 
 
+def archive_summary(report):
+    archives = report['archives']
+    count = sum(len(record['jobs']) for record in archives.values())
+    print(f'# x64 호스팅 보관본 {count}건 · 신규 실행 없음 · {report["decision"]}\n')
+    for variant, label in VARIANTS.items():
+        record = archives[variant]
+        jobs = record['jobs']
+        passed = sum(job['maven_exit'] == 0 for job in jobs.values())
+        print(f"- {label} {record['run']} 시도 {record['attempt']} · ZIP·추출본 {len(jobs)}개 일치"
+              f" · Maven 성공 {passed}/{len(jobs)}")
+    print('\n| OS · 계열 | 구분 | Maven | 프로젝트 성공/실패/생략 | XML 있는 프로젝트/전체 | '
+          '사례 통과/전체 | 실패/오류/건너뜀 | 성공 중 일부·전부 건너뜀 (통과/전체) |')
+    print('| --- | --- | --- | --- | --- | --- | --- | --- |')
+    for row in report['matrix']:
+        title = f"{SYSTEMS[row['os']]} · {report['sources'][row['line']]['tag']}"
+        for variant, label in VARIANTS.items():
+            name = row['jobs'][variant]
+            if name is None:
+                print(f'| {title} | {label} | 대상 아님 | — | — | — | — | — |')
+                continue
+            job = archives[variant]['jobs'][name]
+            states, totals, gaps = job['reactor'], job['totals'], job['coverage']
+            projects = sum(states.values())
+            reported = projects - len(gaps['without_xml'])
+            skipped = ', '.join(f"{module} {kind} {counts['passed']}/{counts['tests']}"
+                                for kind in ('partial', 'all-skipped')
+                                for module, counts in sorted(gaps[kind].items()))
+            status = '실패' if job['maven_exit'] else '성공'
+            print(f"| {title} | {label} | {status} | {states['SUCCESS']}/{states['FAILURE']}/{states['SKIPPED']} "
+                  f"| {reported}/{projects} | {totals['passed']:,}/{totals['tests']:,} "
+                  f"| {totals['failures']}/{totals['errors']}/{totals['skipped']} | {skipped or '—'} |")
+    print('\n사례 분모는 각 작업의 XML 기록만 센다. 프로젝트 생략·시험 비활성화·컴파일 실패 등으로 '
+          'XML이 없으면 다른 실행에서 채우지 않는다. Maven 성공도 모든 사례 통과를 뜻하지 않는다.')
+    print('\n원본에는 사례별 기록이 없어 실행 간 동일 사례 통과 여부는 알 수 없다. '
+          '별도 진단은 대조군 − 원본 차이에 포함하지 않는다.')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for option in ('original', 'control', 'output'):
@@ -319,18 +370,14 @@ def main(argv=None):
     except (OSError, ValueError, KeyError, TypeError, csv.Error, BadZipFile, RecursionError) as exc:
         parser.error(str(exc))
     if args.diagnostic is not None:
-        for variant, record in report['archives'].items():
-            print(f"{variant} {record['run']} 시도 {record['attempt']} · ZIP·추출본 {len(record['jobs'])}개 일치")
-        print('보관본 대조 · 신규 실행 없음 · 원본 / 대조군 / 별도 진단')
-        for row in report['matrix']:
-            states = [report['archives'][variant]['jobs'][name]['status'] if name else '대상 아님'
-                      for variant, name in row['jobs'].items()]
-            print(f"{row['os']} {row['line']} | {' / '.join(states)}")
-        print('별도 진단은 아래 전후 차이에 포함하지 않습니다.')
+        archive_summary(report)
+        print('\n```text')
     for pair in report['pairs']:
         delta = pair['delta']
         changes = ' '.join(f'{key}={n:+d}' for group in delta.values() for key, n in group.items())
         print(f"{pair['os']} {pair['line']} {pair['original']['status']} -> {pair['control']['status']} | {changes}")
+    if args.diagnostic is not None:
+        print('```\n')
     print('HOLD · 대조군 − 원본. 비교 완료는 시험 통과나 배포 승인이 아닙니다.')
     return 0
 

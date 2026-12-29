@@ -79,6 +79,77 @@ class OfflineInputs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'line51.*Maven'):
             cache.require_dependencies(plan)
 
+    def test_relocated_inventory_checks_plugins_and_gradle_metadata_without_writing_caches(self):
+        cache = run_matrix.Cache.select(self.work / 'cache')
+        modules = cache.gradle / 'caches/modules-2'
+        for path in (cache.repository / 'org/example/plugin/1/plugin-1.pom',
+                     cache.repository / 'org/example/plugin/1/plugin-1.jar',
+                     modules / 'files-2.1/org.example/api/1/abc/api-1.jar',
+                     modules / 'metadata-2.107/module-metadata.bin'):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'original')
+        lock = modules / 'modules-2.lock'
+        lock.write_bytes(b'old')
+        ledger = self.work / 'ledger.csv'
+        cache.record(ledger)
+        self.assertNotIn(str(self.work), ledger.read_text(encoding='utf-8'))
+        lock.write_bytes(b'new')
+        moved = run_matrix.Cache.select((self.work / 'cache').rename(self.work / 'moved'))
+        self.assertEqual(moved.verify(ledger), {'maven': 2, 'gradle': 2})
+        for path in (moved.repository / 'org/example/plugin/1/plugin-1.pom',
+                     moved.gradle / 'caches/modules-2/metadata-2.107/module-metadata.bin'):
+            path.write_bytes(b'modified')
+            with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                moved.verify(ledger)
+            self.assertEqual(path.read_bytes(), b'modified')
+            path.write_bytes(b'original')
+
+    def test_inventory_rejects_added_missing_and_duplicate_rows_and_preserves_baseline(self):
+        cache = run_matrix.Cache.select(self.work / 'cache')
+        cache.repository.mkdir(parents=True)
+        modules = cache.gradle / 'caches/modules-2'
+        modules.mkdir(parents=True)
+        (cache.repository / 'a.jar').write_bytes(b'plugin')
+        jar = modules / 'a.jar'
+        jar.write_bytes(b'api')
+        ledger = self.work / 'ledger.csv'
+        cache.record(ledger)
+        baseline = ledger.read_bytes()
+        extra = modules / 'b.jar'
+        extra.write_bytes(b'new')
+        with self.assertRaisesRegex(ValueError, '추가'):
+            cache.verify(ledger)
+        with self.assertRaises(FileExistsError):
+            cache.record(ledger)
+        self.assertEqual(ledger.read_bytes(), baseline)
+        extra.unlink()
+        for suffix in (baseline.splitlines(keepends=True)[-1], b'\n' + baseline):
+            ledger.write_bytes(baseline + suffix)
+            with self.assertRaisesRegex(ValueError, '초과'):
+                cache.verify(ledger)
+        ledger.write_bytes(baseline)
+        jar.unlink()
+        with self.assertRaisesRegex(ValueError, '누락'):
+            cache.verify(ledger)
+        self.assertFalse(jar.exists())
+
+    def test_inventory_cannot_write_inside_cache_or_follow_a_link(self):
+        cache = run_matrix.Cache.select(self.work / 'cache')
+        cache.repository.mkdir(parents=True)
+        (cache.gradle / 'caches/modules-2').mkdir(parents=True)
+        for root in (cache.repository, cache.gradle, cache.samples):
+            output = root / 'subdir/ledger.csv'
+            with self.assertRaisesRegex(ValueError, '캐시 밖'):
+                cache.record(output)
+            self.assertFalse(output.parent.exists())
+        try:
+            (cache.repository / 'other').symlink_to(self.source, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f'심볼릭 링크 미지원: {exc}')
+        with self.assertRaisesRegex(ValueError, '링크'):
+            cache.record(self.work / 'ledger.csv')
+        self.assertFalse((self.work / 'ledger.csv').exists())
+
     def test_previous_results_and_unrelated_downloads_cannot_seed_a_new_run(self):
         target = self.source / 'sample/target/line43'
         reports = target / 'surefire-reports'

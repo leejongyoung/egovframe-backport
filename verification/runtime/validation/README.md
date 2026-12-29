@@ -15,6 +15,21 @@ python3 -m unittest verification.runtime.validation.test_recipe
 
 [검사기](recipe.py)는 고정 크기·SHA-256과 Git 모듈 목록 해시부터 확인한다. 파일 누락, 내장 좌표·POM 불일치, 소스 대응·클래스 경로·버전·바이트 불일치, Git 리소스 불일치, 재컴파일 의존성 버전·명시적 외부 import 누락은 종료값 1이다. 네트워크, Ant·Ivy 실행, JAR 작성은 없다. 성공 시 표준 출력 JSON에서 `center`는 배포 증거, `release`는 공개 트리·보관본, `reconstruction`은 별도 실험용 Maven 좌표·해시·import 수다. **성공해도 `original_center_command_verified`는 `false`다.**
 
+## 원본에서 빠진 418개 클래스의 조립 경로 확인하기
+
+[조립 경로 검사기](assembly.py)는 이미 빌드한 두 트리를 읽는다. `--original`은 [Git 원본](../line43.md), `--reconstructed`는 [재컴파일 클래스를 보충한 파생본](../recovery/README.md)의 소스 루트다. 둘 다 `target/classes`와 기본 JAR이 남아 있어야 한다. `--assembly`는 `build.py`의 조립 JAR·`receipt.json`이 있는 폴더다. Maven·JDK·네트워크 없이 저장소 루트에서 실행한다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m verification.runtime.validation.assembly \
+  --original build/phase13/10/run-j3a_jdve/original/source43 \
+  --reconstructed build/phase9/04/rebuilt/source43 \
+  --repository build/phase7/center --assembly build/phase9/03
+```
+
+센터 기본 JAR은 고정 SHA-256으로 확인한 **비교 기준**이다. 원본의 `src/main/resources` → `target/classes` → 기본 JAR에는 Git 리소스 10개만 있고 클래스는 없다. JSON의 `original.missing`은 `FieldChecks.class`를 포함한 센터 클래스 경로 418개다. 파생본은 조립 JAR·영수증을 대조한 뒤 같은 세 지점에서 418개 경로와 **조립본 바이트**가 그대로 유지되는지 확인한다. `reconstructed.missing`과 `extra`가 모두 비어도 센터와의 바이트 일치는 별개다. 위 보관본에서 센터와 경로·major는 418개, 바이트는 209개만 같다. `FieldChecks`도 다르다.
+
+종료 0은 이 차이를 확인했다는 뜻이지 원본 빌드 성공이나 센터의 조립 명령 입증이 아니다. 원본에 클래스가 섞이거나, 파생본에서 내부 클래스 하나라도 빠지거나 바뀌면 종료 1이다. 경로 오류는 단계별로 누락·추가 경로를 함께 표시한다. POM·리소스·영수증 불일치도 실패한다. **원본 판정은 HOLD다.**
+
 ## Ant 1.7.0으로 주 클래스 재구성하기
 
 위 읽기 전용 대조와 같은 입력에 [고정 Docker 이미지](ant/__main__.py)가 로컬에 있어야 한다. 저장소 루트에서 실행한다. 경로 기본값은 위 명령과 같다. 최초 `--fetch-tools`는 Maven Central에서 빠진 도구만 `build/phase11/01/tools`에 받는다. 이미 있으면 해시가 달라도 교체하지 않고 실패한다. 이후 이 옵션을 빼면 오프라인이다.

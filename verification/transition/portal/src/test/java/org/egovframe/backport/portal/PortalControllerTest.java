@@ -100,6 +100,31 @@ class PortalControllerTest {
     }
 
     @Test
+    void retryCannotReplaceTheOriginalApplicationEvenAfterApproval() throws Exception {
+        var editor = login("editor");
+        var token = csrf(editor);
+        String key = UUID.randomUUID().toString();
+        var result = mvc.perform(post("/api/apply").session(editor).param("_csrf", token)
+                        .param("title", "예약 일정 변경").param("requestKey", key))
+                .andExpect(status().isCreated()).andReturn().getResponse();
+        Number id = JsonPath.read(result.getContentAsString(UTF_8), "$.id");
+        store.approve(id.longValue(), "approver");
+        var before = store.list("editor", false);
+        mvc.perform(post("/api/apply").session(editor).param("_csrf", token)
+                        .param("title", "다른 내용").param("requestKey", key))
+                .andExpect(status().isConflict());
+        for (var invalid : List.of("", "키 공백", "a".repeat(65))) {
+            mvc.perform(post("/api/apply").session(editor).param("_csrf", token)
+                            .param("title", "공고").param("requestKey", invalid))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(post("/api/apply").session(editor).param("_csrf", token)
+                        .param("title", "공고").param("requestKey", key, "b"))
+                .andExpect(status().isBadRequest());
+        assertEquals(before, store.list("editor", false));
+    }
+
+    @Test
     void malformedAndAmbiguousInputNeverChangesTheLedger() throws Exception {
         var editor = login("editor");
         var approver = login("approver");

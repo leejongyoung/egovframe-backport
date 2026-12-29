@@ -4,6 +4,39 @@
 
 [PR #12와 병합 후 main](actions-usage.md)의 Catalog·Java 작업 18개는 전부 배정 전 차단됐다. [GitHub 체크 주석](ci-costs.md)은 결제 실패 또는 지출 한도 문제를 가리킨다. 어느 쪽인지, 자체 호스팅 작업이라면 배정될지는 미확인이다. 자체 호스팅도 GitHub Actions의 작업 배정이 필요하므로 차단 해소 수단으로 간주하지 않는다.
 
+## Phase 14 · 03 — 지금 자체 러너에 배정할 수 있는 작업은 0개
+
+[정책 검사기](../tools/runner_policy.py)로 [워크플로 13개](../.github/workflows/)의 이벤트·작업 정의 16개·`runs-on`을 읽었다. 행렬을 펼친 작업 수나 실제 실행 횟수가 아니다. **종료 1(`HOLD`)**이다. 전용 수동 워크플로, 검토한 전체 SHA, 지정 실행자와 전용 그룹 접근 근거가 없다. 호스트를 탐색하거나 러너를 등록하지 않았다.
+
+| 구분 | 현재 워크플로 | 자체 러너를 허용하지 않는 이유 |
+| --- | --- | --- |
+| 자동 실행 가능 7개 | `catalog`, `verification`, `native`, `advisories`, `upstream`, `web-sample`, `weekly-health` | PR·푸시·예약 중 하나 이상으로 시작한다. 특히 [Catalog](../.github/workflows/catalog.yml)는 읽기 권한에 체크아웃 자격 증명도 남기지 않지만 PR이 바꾼 Python과 시험을 실행한다. 현재 `runs-on`만 바꾸면 안 된다. |
+| 수동 전용 6개 | `evidence`, `platform`, `reproducibility`, `runtime`, `services`, `windows-tests` | 전용 그룹을 지정한 작업이 없다. 수동 실행은 선택한 브랜치·작업 코드의 신뢰나 장비의 전용 사용을 보장하지 않는다. |
+
+14개 작업은 호스팅 이미지 이름을 직접 지정한다. 나머지 2개는 [Native](../.github/workflows/native.yml)의 `matrix.platform.image`와 [Platform](../.github/workflows/platform.yml)의 `matrix.runner`로 세 OS의 호스팅 이미지를 선택한다. 라벨만으로 실제 배정 환경을 증명할 수는 없다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m tools.runner_policy
+mise exec python@3.12.16 -- python -B -m unittest tests.test_runner_policy
+```
+
+첫 명령은 각 파일의 `blocked_by`를 포함한 JSON을 출력한다. 두 번째는 PR·추가 단계·자격 증명 보존·다른 커밋·공유 그룹 등을 거부하는 [경계 시험](../tests/test_runner_policy.py)이다. 워크플로를 실행하지 않는다.
+
+### 재검토 방법
+
+소유자가 별도 검토를 요청할 때만 **신뢰하는 검사기 사본**에서 다음 입력을 대조한다. 검토 대상 브랜치의 검사기를 실행하지 않는다. 아래 명령은 보관 자료가 있을 때의 사용법으로, 이번에 그 자료를 만들거나 그룹을 변경하지 않았다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m tools.runner_policy \
+  --workflows "$REVIEW_TREE/.github/workflows" --reviewed-sha "$REVIEWED_SHA" \
+  --operator "$OPERATOR" --access "$ACCESS_JSON"
+```
+
+- `REVIEW_TREE`는 소유자가 독립적으로 확인한 40자리 커밋 `REVIEWED_SHA`의 변경 없는 사본이어야 한다. `OPERATOR`는 소유자가 지정한 GitHub 로그인이다. 검사기는 Git·네트워크를 사용하지 않으므로 파일과 커밋의 대응, 자료 출처와 최신성은 소유자가 확인한다.
+- 허용 대상으로 대조하는 파일명은 `isolated-catalog.yml` 하나다. 기존 블록 표기의 이벤트·작업 목록은 설명용이다. 허용 여부는 [검사기의 `HEADER`](../tools/runner_policy.py)와 [해시 및 명령을 대조한 Catalog](local-ci.md)에서 업로드 전까지의 `steps`를 합친 **전문 일치**로 판단한다. 비공개 원본·보호된 `main`·지정 실행자·수동 첫 시도만 대상으로 한다. 전용 그룹에서 Linux x64 단일 작업, 5분 제한, `contents: read`, SHA로 고정한 액션만 인정한다. 다른 표기나 추가 작업·캐시·비밀 입력도 인정하지 않는다.
+- `ACCESS_JSON`은 [GitHub 러너 그룹 API](https://docs.github.com/en/rest/actions/self-hosted-runner-groups)의 두 보관 응답을 한 JSON 객체로 묶은 것이다. `group` 키에 조직 그룹 단건 응답을, 그 응답의 `selected_repositories_url` **문자열을 키로** 해당 저장소 목록 응답을 넣는다. 토큰이나 요청 헤더는 넣지 않는다. 기본·상속 그룹이 아닌 `egovframe-catalog-jit`에서 `visibility: selected`, 공개 저장소 금지, 비공개 원본 한 곳만 요구한다. `restricted_to_workflows: true`이고 `selected_workflows`가 `leejongyoung/egovframe-backport/.github/workflows/isolated-catalog.yml@<전체 SHA>` 하나여야 한다. [조직 전용 그룹](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/manage-access)이나 워크플로별 제한을 쓸 수 없으면 개인 러너나 공유 그룹으로 대신하지 않는다.
+- 종료 2는 입력 오류, 1은 보류다. **종료 0(`STATIC_MATCH_ONLY`)도 등록·실행 승인이 아니다.** 그룹 정책과 파일의 정적 대조일 뿐이다. `jit` 라벨은 일회용 VM의 증거가 아니며 아래 통신 차단·작업별 폐기·운영 승인 중 하나라도 미확인이라면 배정하지 않는다.
+
 ## 어떤 결과를 얻을 수 있나
 
 | 선택 | 가능한 검증 | 대체할 수 없는 것 |

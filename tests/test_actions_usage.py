@@ -30,6 +30,18 @@ class ActionsUsageTests(unittest.TestCase):
         self.assertIn('미시작 1 · 건너뜀 1 · 미확인 0', text)
         self.assertIn('| 합계 | — | 0 | 0 | 0 |', text)
 
+    def test_reversed_timestamps_are_ignored_only_for_unassigned_skipped_jobs(self):
+        skipped = job(2, conclusion='skipped', runner_id=None, runner_group_id=None,
+                      runner_group_name=None, step_count=0, completed_at='2026-12-29T07:59:59Z')
+        text, complete = usage.report({'10:1': page(job(1), skipped)})
+        self.assertTrue(complete)
+        self.assertIn('건너뜀 | — |', text)
+        self.assertIn('| 1 | 0 | 1 | 0 | 61 | 61 | 2 |', text)
+        for change in (dict(runner_id=12), dict(runner_group_id=7), dict(step_count=1),
+                       dict(conclusion='failure', runner_id=0), dict(status='queued')):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                usage.report({'10:1': page(skipped | change)})
+
     def test_parallel_failed_and_cancelled_jobs_count_individually_across_time_zones(self):
         first = job(1)
         second = job(2, conclusion='cancelled', labels=['macos-15-intel'],

@@ -2,6 +2,55 @@
 
 2026-12-29 기준. **파일 전체가 같은지**, **같은 경로의 클래스·리소스 바이트가 같은지**, **빌드 정보·서명 파일·ZIP 포장이 어떻게 다른지**를 나누어 확인한다. 원본 JAR을 고치거나 풀어 쓰지 않는다. Maven·Java 실행, 디스어셈블, 네트워크 요청은 없다.
 
+## 14차 · macOS와 Linux에서 각각 두 번 만든 기본 JAR
+
+**4.3.2는 네 실행에서 28개 중 같은 27개만 생성됐다. Beta-2는 31개 모두 네 파일의 SHA-256이 같았다. 센터와 일치한 기본 JAR은 두 계열 모두 0개다.** 원본 전체 빌드의 반복 여부와 센터 재현을 분리한다. 두 계열과 `egov.3`는 **HOLD**다.
+
+아래는 보관된 macOS arm64 [원본 반복](../verification/runtime/repeat.md)과 Linux arm64 [컨테이너 반복](../verification/runtime/container/README.md)의 실물 대조다. 같은 좌표의 macOS a·b, Linux a·b **네 파일이 모두 있어야** 네 벌 일치로 센다. 분모는 POM 전용을 뺀 기본 JAR 대상 전체다. 각 OS의 a ↔ b는 해당 OS 안에서만 비교했다.
+
+| 원본 전체 빌드 | macOS a ↔ b | Linux a ↔ b | 네 벌 일치 | 센터 일치 / 생성(각 실행) |
+| --- | ---: | ---: | ---: | ---: |
+| 4.3.2 · Linux 복사 시 권한 통일 | 27/28 | 27/28 | 27/28 | 0/27 |
+| Beta-2 · Linux 복사 시 권한 통일 | 31/31 | 31/31 | 31/31 | 0/31 |
+| 4.3.2 · 이전 Linux 입력 | 27/28 | 27/28 | 0/28 | 0/27 |
+| Beta-2 · 이전 Linux 입력 | 31/31 | 31/31 | 0/31 | 0/31 |
+
+- **4.3.2:** macOS는 [14차 원본](reproduction43.md), Linux는 9차 기록이다. 네 번 모두 MVC 미생성·종료 1이다. 해당 좌표는 비교 불가(`null`)다. 다른 27개 중 JPA·MongoDB·validation은 양쪽 클래스가 없어 바이트코드 일치는 24개다. validation을 보충한 파생본이나 센터 파일로 빈칸을 채우지 않았다.
+- **Beta-2:** 양쪽 모두 9차 원본으로 네 실행이 성공했다. macOS는 두 계열 모두 `clean package`, Linux는 4.3.2 `clean package`, Beta-2 `clean verify`다. Maven 3.9.16·JAR Plugin 3.5.0, UTC·`2026-01-01T00:00:00Z`, 시험 생략 조건이다. JDK는 macOS 8u514·17.0.21.1, Linux 8u504·17.0.20.1로 다르다.
+- **권한:** 이전 Linux 입력(`pinned`)과 macOS의 비압축 파일은 27쌍·31쌍 모두 같지만, 공통 ZIP 항목에서 Unix 권한이 각각 88개·78개 달랐다. `normalized`는 Linux 빌드 **전에** 복사한 파일·디렉터리의 권한을 맞춘 기록이다. [ZIP 사후 정규화](reproducibility.md) 결과가 아니다. 두 Linux 기록의 이미지와 소스 지문도 달라 권한만의 효과라고 단정하지 않는다. 두 행은 같은 macOS 파일을 쓰므로 합산하지 않는다.
+
+### Beta-2 · 별도 컴파일과 재포장은 왜 따로 보는가
+
+[Linux 독립 컴파일](reproduction51.md)은 13차의 `clean compile` 후 `jar:jar` 두 번, **재포장**은 12차의 기존 `target/classes`로 `jar:jar`만 두 번이다. 둘 다 JAR Plugin 3.4.1·커밋 시각·마스크 `022`를 사용했다. 아래 수치는 a와 a, b와 b를 각각 대조한 결과로 두 방향의 수가 같다.
+
+| 대조 | 전체 SHA-256 일치 | 비압축 파일 전부 일치 | 클래스 일치 |
+| --- | ---: | ---: | ---: |
+| macOS 전체 빌드 ↔ Linux 별도 컴파일 | 0/31 | 0/31 | 31/31 |
+| Linux 별도 컴파일 ↔ Linux 재포장 | 31/31 | 31/31 | 31/31 |
+| 센터 ↔ Linux 별도 컴파일 | 0/31 | 31/31 | 31/31 |
+| 센터 ↔ Linux 재포장 | 0/31 | 31/31 | 31/31 |
+
+macOS 전체 빌드와 Linux 별도 컴파일의 비압축 차이는 31개 모두 메타데이터에만 있었다. 중앙 시각도 1,270항목에서 달랐다. **출력 해시가 같아도 재포장을 독립 컴파일 한 번으로 더하지 않는다.** 컴파일 쪽은 두 컨테이너 ID, 목표, 같은 아카이브의 Java 파일 목록, 컴파일러의 입력·생성 기록과 JAR 내용을 다시 대조한다. 재포장은 포장 전용 로그를 확인하고 8차 원본 기본 JAR과 경로·매니페스트 외 파일 내용을 대조한다.
+
+### 보관본으로 다시 비교
+
+저장소 루트에서 아래 명령을 실행한다. [대조기](../tools/artifact_pairs.py)는 센터 원장, 양쪽 원본 실행의 기록·로그·POM·기본 JAR과 아래 두 대조군을 읽는다. 재포장 기준으로 `build/phase8/12/original.json`과 `build/phase8/05/source51`도 필요하다. Linux 전체 빌드에서 보관한 입력 지문은 두 실행 사이의 일치만 확인하며, 해당 소스·캐시 전체를 다시 확보해 검증한 것은 아니다.
+
+```sh
+mkdir -p build/phase14/48
+out=$(mktemp -d build/phase14/48/run-XXXXXXXX)
+for mode in normalized pinned; do
+  mise exec python@3.12.16 -- python -B -m tools.artifact_pairs \
+    --mac43 build/phase14/14/run-aO1KCGvR/original --linux43 "build/phase9/12/line43-$mode" \
+    --mac51 build/phase9/11/full51 --linux51 "build/phase9/12/line51-$mode" \
+    --compile51 build/phase13/34/jar-oxpocctr --repack51 build/phase12/36/jar-pwhxzmuk \
+    --repository build/phase7/center --output "$out/$mode.json" --strict || test "$?" -eq 1
+  jq '.[] | {tag,summary}' "$out/$mode.json"
+done
+```
+
+`modules`에는 좌표별 실제 파일 크기·SHA-256과 비교별 내용·포장 차이를 기록한다. `summary.comparisons`의 `compared`는 생성된 쌍만 센다. `full_pass`는 원본 네 실행이 전부 성공하고 모든 대상이 네 벌 일치해야 참이다. 보통 종료 0은 대조 완료, `--strict` 종료 1은 어느 한 계열이라도 이 기준 미달(실측 두 명령 모두 1), 종료 2는 입력·대조 오류다. 센터 대조와 별도 컴파일·재포장은 이 기준에 합산하지 않는다.
+
 ## 원본 빌드 58쌍 · 센터에 비해 빠진 파일과 추가된 파일
 
 **센터 기본 JAR 59개 모두 원장과 일치했지만, 로컬에서 생성된 58개 중 전체 SHA-256 일치는 0개다.** 4.3.2는 이번 [원본 빌드](../verification/runtime/line43.md) 첫 회(JDK 8u514, Maven 3.9.16, 종료 1)의 27/28개, Beta-2는 [기존 보관 빌드](../verification/runtime/line51.md)(JDK 17, Maven 3.9.16)의 31/31개를 직접 대조했다. 새 Linux 빌드 두 회의 결과는 아니다. 4.3.2 `org.egovframe.rte.ptl.mvc` 한 개는 미생성이므로 아래 파일 수에는 넣지 않았다. 센터 원본 누락은 두 계열 모두 0개다.

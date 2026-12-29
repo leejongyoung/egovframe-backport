@@ -20,6 +20,16 @@ class CompilerPairs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '클래스 경로'):
             pairs.difference({'Outer$1.class': b'x'}, {'Outer$2.class': b'x'}, {})
 
+    def test_alternate_compiler_can_replace_a_synthetic_class(self):
+        center = {'Outer$1.class': b'old', 'Outer$2.class': b'new'}
+        left = {'Outer$1.class': b'old'}
+        right = {'Outer$2.class': b'new', 'Outer$3.class': b'extra'}
+        delta = pairs.difference(left, right, center, allow_path_changes=True)
+        self.assertEqual(delta['lost_vs_center'], ['Outer$1.class'])
+        self.assertEqual(delta['gained_vs_center'], ['Outer$2.class'])
+        self.assertEqual(delta['changed_both_unmatched'], 1)
+        self.assertEqual(delta['changed_paths'], sorted(center) + ['Outer$3.class'])
+
     def test_ant_echo_must_agree_with_image_probe(self):
         log = '''    java.home = /image/jre
     java.version = 1.8.0_504

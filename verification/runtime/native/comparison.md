@@ -1,17 +1,23 @@
 # 3개 OS의 원본·시험 전용 대조군·별도 진단
 
-**보관본 15건, 신규 호스팅 실행 0건.** 각 칸은 해당 작업의 Maven 결과다. 진단은 세 작업만 편성됐다. ‘대상 아님’은 실패나 프로젝트 생략이 아니다.
+**x64 보관본 15건 중 Maven 성공은 Linux Beta-2 대조군 1건뿐이다. 두 계열 모두 HOLD다.** 이번 대조에서 호스팅 신규 실행은 0건이다. Windows와 Intel macOS도 과거 결과이며 현재 환경에서 다시 시험한 값이 아니다.
 
-| OS · 계열 | 원본 | 대조군 | 별도 진단 | 진단 프로젝트 성공/실패/생략 | 진단 사례 통과/전체 |
-| --- | --- | --- | --- | --- | --- |
-| Linux · 4.3.2 | 실패 | 실패 | 대상 아님 | — | — |
-| Linux · Beta-2 | 실패 | 성공 | 대상 아님 | — | — |
-| macOS · 4.3.2 | 실패 | 실패 | 대상 아님 | — | — |
-| macOS · Beta-2 | 실패 | 실패 | 실패 | 31/1/2 | 2,981/2,987 |
-| Windows · 4.3.2 | 실패 | 실패 | 실패 | 20/8/3 | 1,826/1,846 |
-| Windows · Beta-2 | 실패 | 실패 | 실패 | 33/1/0 | 3,095/3,104 |
+각 칸은 **Maven 결과 · XML 사례 통과/전체 · XML이 있는 프로젝트 수**다. 프로젝트 전체는 4.3.2가 31개, Beta-2가 34개다. ‘대상 아님’은 진단을 편성하지 않은 조합으로, 실패나 프로젝트 생략이 아니다.
 
-macOS Beta-2 진단은 [AI core 실패](../controls/macos-ai.md)로 연동 두 프로젝트가 생략됐다. 대조군의 117건으로 채우지 않는다. Windows 4.3.2도 Excel·배치·JPA가 생략됐고, Windows Beta-2에는 [배치 오류](../controls/windows-batch.md) 1건이 남았다.
+| OS · 계열 | 원본 | 대조군 | 별도 진단 |
+| --- | --- | --- | --- |
+| Linux · 4.3.2 | 실패 · 1,848/1,878 · 22개 | 실패 · 1,888/1,904 · 23개 | 대상 아님 |
+| Linux · Beta-2 | 실패 · 2,821/2,827 · 22개 | **성공 · 3,099/3,104 · 24개** | 대상 아님 |
+| macOS · 4.3.2 | 실패 · 1,848/1,878 · 22개 | 실패 · 1,888/1,904 · 23개 | 대상 아님 |
+| macOS · Beta-2 | 실패 · 2,697/2,710 · 20개 | 실패 · 3,092/3,104 · 24개 | 실패 · 2,981/2,987 · 22개 |
+| Windows · 4.3.2 | 실패 · 1,812/1,846 · 20개 | 실패 · 1,826/1,846 · 20개 | 실패 · 1,826/1,846 · 20개 |
+| Windows · Beta-2 | 실패 · 2,816/2,827 · 22개 | 실패 · 3,094/3,104 · 24개 | 실패 · 3,095/3,104 · 24개 |
+
+## Maven 성공과 시험 범위 읽기
+
+- **일부 건너뜀(`partial`)**은 프로젝트가 성공했지만 XML에 통과와 건너뜀이 함께 있는 경우다. 15건 중 7건에서 파일 처리 모듈이 해당한다. 4.3.2의 Linux·macOS 대조군은 57/61, Beta-2의 Linux·macOS 대조군과 macOS 진단은 186/191, Windows Beta-2 대조군·진단은 183/191이다. 따라서 Linux Beta-2도 5건은 통과가 아니다. 원본처럼 오류도 있으면 `partial`이 아니라 `test-issues`다.
+- **XML에 전부 건너뜀(`all-skipped`)**으로 기록된 프로젝트는 이번 15건에 없다. 이는 XML 자체가 없는 경우와 다르다. Linux Beta-2 대조군의 성공 34개 중 10개는 POM 3개, 시험 비활성화 4개, 시험 없음 3개로 XML이 없다. XML 유무는 코드 커버리지나 모든 시험 ID의 일치를 뜻하지 않는다.
+- **진단의 분모는 해당 작업에 한정한다.** macOS Beta-2 진단은 프로젝트 성공/실패/생략이 31/1/2다. [AI core 실패](../controls/macos-ai.md)로 생략된 연동 두 프로젝트를 대조군의 117건으로 채우지 않는다. Windows 4.3.2는 20/8/3으로 Excel·배치·JPA가 생략됐고, Windows Beta-2는 33/1/0으로 [배치 오류](../controls/windows-batch.md) 1건이 남았다.
 
 ## 원본과 대조군의 차이
 
@@ -58,11 +64,15 @@ mise exec python@3.12.16 -- python -m tools.native_compare \
 
 ```bash
 base=build/phase11/hosted-NO5kPZz7
+mkdir -p build/phase14/06
+out=$(mktemp -d build/phase14/06/run-XXXXXXXX) &&
 mise exec python@3.12.16 -- python -B -m tools.native_compare \
   --original build/phase10/hosted-M3p5dBem/52468091367 --control "$base/52474598740" \
-  --diagnostic "$base/52477356831" --output build/phase13/52/comparison.json
+  --diagnostic "$base/52477356831" --output "$out/comparison.json" > "$out/summary.md"
 ```
 
+- 종료 0일 때 `summary.md`에서 실행별 Maven 성공 수와 OS·계열별 세 작업을 함께 읽는다. 표의 프로젝트 생략은 Maven이 실행하지 않은 프로젝트 수, 사례 건너뜀은 XML에 기록된 사례 수다. 마지막 열은 **성공한 프로젝트 중에서만** 미실행 사례를 보여 준다. 표 아래 차이는 대조군에서 원본을 뺀 값이다.
+- JSON의 각 보관 작업에서 `coverage.without_xml`은 XML이 없는 프로젝트별 사유(프로젝트 생략·컴파일 실패 포함), `coverage.partial`과 `coverage.all-skipped`는 해당 프로젝트의 통과·전체·건너뜀 수다. `totals.xml`은 프로젝트 수가 아니라 XML 파일 수다.
 - 원장의 실행·시도·커밋과 산출물 목록의 ID·이름·크기·다이제스트를 확인하고, [ZIP 판독기](../../../tools/receipt_archive.py)로 원본 해시와 항목, `revision.json`, Maven 종료 코드·사례·XML 합계를 대조한다. 대조군과 진단은 `work/cases.json`도 확인한다. 진단은 OS별 추가 수정안과 미통과 사례의 진단 분류를 구분한다.
 - `matrix`의 OS·계열별 `jobs`에서 `original`, `control`, `diagnostic` 산출물 이름으로 `archives[실행 구분].jobs[이름]`을 찾는다. 작업마다 출처 `origin=retained`(보관본), Maven `status`, 실패·생략 프로젝트 목록 `failed_projects`·`skipped_projects`, 집계와 원장 정보가 있다. 진단 대상 밖만 `null`이다. 예정된 작업이 빠지면 보고서를 만들지 않는다. `pairs`에는 원본·대조군 여섯 쌍만 들어간다.
 - 출력은 입력 폴더 밖의 **새 JSON**이어야 한다. 누락·불일치나 기존 출력 경로는 종료 2다. 종료 0은 보관본 사이의 일치를 뜻하며, 서명된 출처 증명이나 원본 XML 재검증이 아니다. **HOLD 유지.**

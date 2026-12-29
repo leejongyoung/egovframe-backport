@@ -59,6 +59,39 @@ mvn -pl :org.egovframe.rte.ptl.mvc,:org.egovframe.rte.psl.dataaccess,:org.egovfr
 2. 센터 [0.9 POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.pom)은 Git과 같지만 [기본 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.jar)은 475,072바이트, `.class` 418개이며 `FieldChecks.class`가 있습니다. [소스 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9-sources.jar)에도 `FieldChecks.java`를 포함한 `.java` 314개와 `valang.jj`, JavaCC 생성 표시가 있는 `ValangParser.java`가 있습니다.
 3. **공개 소스가 없는 것이 아니라 Git 모듈에 어떻게 반영했는지가 미확인**입니다. 원본 트리와 변경분, 소스·리소스 배치, 제공된 파서 사용 여부 또는 생성기 버전·옵션, 컴파일 의존성과 조립 절차가 필요합니다. 배포 JAR을 별도 입력으로 쓰는 소비 시험은 가능하지만 그 경우 0.9 자체를 재빌드했다고 세지 않습니다.
 
+### Phase 14 · 45 — 센터 기본 JAR의 포장 도구를 어디까지 식별할 수 있나
+
+**센터 59개 모두 `Created-By: Maven JAR Plugin 3.4.1`, `Build-Jdk-Spec: 17`입니다. Maven 본체나 압축 라이브러리의 실제 버전은 미확인입니다.** 2026-12-29 KST에 [원장](build-inputs.json)의 크기·SHA-256과 일치하는 기본 JAR 4.3.2 계열 28개(Validation 0.9 포함)와 Beta-2 31개를 읽었습니다. 이 표기는 실행환경 JAR에 한정하며 내장 의존성이나 Spring 포크의 제작 도구로 확대하지 않습니다.
+
+| 독립 반복 A·B의 입력 | 로컬 로그의 JAR 플러그인 / 매니페스트의 JDK 규격 | 로컬 A ↔ B 전체 해시 | 센터와 매니페스트 일치 | 센터와 ZIP 필드 일치 / 공통 항목 | 센터와 압축 데이터 일치 / 같은 내용의 파일 | 센터와 전체 해시 일치 |
+|---|---|---:|---:|---:|---:|---:|
+| [4.3.2 macOS 원본](reproduction43.md) | 3.5.0 / 1.8 | 27/27 | 0/27 | 954/954 | 109/109 | 0/27 |
+| [Beta-2 macOS 원본](reproducibility.md) | 3.5.0 / 17 | 31/31 | 0/31 | 1,270/1,270 | 778/778 | 0/31 |
+| [Beta-2 Linux 독립 컴파일](reproduction51.md) | 3.4.1 / 17 | 31/31 | 31/31 | 1,270/1,270 | 809/809 | 0/31 |
+
+센터 대비 수치는 A와 B **각각**의 결과입니다. 4.3.2는 두 번 다 종료 1로 MVC가 없어 비교하지 못했습니다. Validation 보충 빌드와 섞지 않았습니다. Beta-2 두 행은 같은 좌표의 별도 실험입니다.
+
+- **플러그인과 본체:** 세 실험 모두 Maven **3.9.16**입니다. macOS `package`의 `default-jar`와 Linux `jar:jar`의 `default-cli`는 서로 다른 버전을 사용했습니다. [이전 대조](manifest-build.md)에서는 Maven **3.9.12**의 기본 바인딩도 3.4.1이었습니다. 즉 같은 매니페스트를 두 Maven 버전으로 만들 수 있습니다. `Build-Jdk-Spec`만으로 컴파일 대상·공급사·패치 수준을 정할 수도 없습니다.
+- **플러그인 설명자:** 로컬 캐시의 `META-INF/maven/plugin.xml`에서 Maven Archiver / Plexus Archiver / Commons Compress 선언은 3.4.1이 **3.6.2 / 4.9.2 / 1.26.1**, 3.5.0이 **3.6.5 / 4.10.4 / 1.28.0**입니다. 캐시의 선언이지 센터나 로컬 JVM이 실제로 읽은 클래스의 출처 증명은 아닙니다.
+- **ZIP 필드:** 센터 파일 1,853개와 디렉터리 883개의 [중앙 디렉터리](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT)에서 생성 호스트 코드 3(UNIX), 생성 형식 20, 플래그 `0x0800`이었습니다. 추출 형식은 파일 20·디렉터리 10, 중앙·로컬 압축 방식은 각각 파일 8(DEFLATE)·디렉터리 0(무압축), 추가 필드 길이는 모두 0이었습니다. 표는 종류까지 포함한 이 필드만 경로별로 비교합니다. **다른 플러그인에서도 같아** OS·빌드 도구를 특정할 수 없습니다. 생성 형식 20은 ZIP 2.0을 뜻합니다.
+- **압축 데이터:** 같은 경로에서 비압축 SHA-256이 같은 파일만 압축 방식과 압축 바이트의 SHA-256을 대조했습니다. 매니페스트 차이처럼 입력부터 다른 파일은 압축기 차이로 세지 않습니다. 압축 수준·구현 버전을 역산할 근거는 없으며, [시각·권한·순서](reproducibility.md)까지 재현한 것도 아닙니다.
+
+센터 확인에는 배포 해시와 연결된 **유효 POM·실행 명령과 로그, Maven·JDK 배포본 해시, 실제 플러그인과 해석된 의존성 해시, 조립 전후 처리 내역**이 필요합니다. 두 계열 및 `egov.3` 모두 **HOLD**입니다.
+
+저장소 루트에서 [판독기](../tools/packager_evidence.py)로 기존 두 벌과 센터 파일을 읽습니다. 빌드나 다운로드는 하지 않습니다.
+
+```sh
+mkdir -p build/phase14/45
+out=$(mktemp -d build/phase14/45/run-XXXXXXXX)
+mise exec python@3.12.16 -- python -B -m tools.packager_evidence \
+  --line43 build/phase14/14/run-aO1KCGvR/original --line51 build/phase9/11/full51 \
+  --linux51 build/phase13/34/jar-oxpocctr --repository build/phase7/center \
+  --plugins build/phase7/maven51 --linux-plugins build/phase7/cache-jdk17-51 \
+  --output "$out/report.json"
+```
+
+`reference_plugins`에는 대조용 플러그인의 좌표·SHA-256·선언 버전을, `lines`에는 실험별 `builds`(로그), `modules`(좌표별 입력과 비교), `summary`(쌍별 합계)를 기록합니다. 생성되지 않은 입력과 해당 비교는 `null`입니다. 종료 0은 판독 완료일 뿐 일치나 출처 인증이 아닙니다. 원장·로그 불일치, 기존 출력 경로 등 입력·출력 오류는 종료 2입니다.
+
 ## 3. 비교용 도구와 실행 조건
 
 [도구별 URL·공개 체크섬](build-inputs.json)의 `reference_tools`는 **비교 실험용 선택**입니다. Maven은 `bin.tar.gz` SHA-512, Gradle은 `bin.zip`, Eclipse Temurin HotSpot은 Linux x64 JDK `tar.gz`의 SHA-256입니다. `checksum_url`은 각 공급자의 버전별 원문입니다. 체크섬을 조회했으며 이 배포본 전부를 내려받아 시험한 것은 아닙니다. 위 부분 빌드나 센터의 실제 설치본을 가리키지 않습니다.

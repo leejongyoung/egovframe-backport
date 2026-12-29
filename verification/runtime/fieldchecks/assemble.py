@@ -19,13 +19,13 @@ SUBSET = {'bytes': 39617, 'sha256': 'db06060530c218f72834d75f9f50a117fac5db937e4
 MEMBERS = tuple(sorted(name + '.class' for name in check.CLASSES))
 
 
-def package(data, destination, expected):
+def package(data, destination, expected, *, members=MEMBERS):
     with ZipFile(BytesIO(data)) as source, ZipFile(destination, 'x') as target:
-        for name in MEMBERS:
+        for name in members:
             target.writestr(ZipInfo(name), source.read(name))
     with ZipFile(destination) as archive:
-        if tuple(archive.namelist()) != MEMBERS or {
-                name: inputs.fingerprint(archive.read(name)) for name in MEMBERS} != expected:
+        if tuple(archive.namelist()) != members or {
+                name: inputs.fingerprint(archive.read(name)) for name in members} != expected:
             raise ValueError('FieldChecks JAR 경로 또는 클래스 지문 불일치')
     return inputs.fingerprint(destination.read_bytes())
 

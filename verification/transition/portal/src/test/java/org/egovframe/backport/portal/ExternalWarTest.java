@@ -12,6 +12,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.io.TempDir;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -49,6 +51,8 @@ class ExternalWarTest {
     private final HttpClient client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
             .connectTimeout(TIMEOUT).followRedirects(HttpClient.Redirect.NEVER).build();
     private URI root;
+
+    private record Session(String cookie, String csrf) {}
 
     private static URL source(Class<?> type) {
         return type.getProtectionDomain().getCodeSource().getLocation();
@@ -85,8 +89,12 @@ class ExternalWarTest {
         assertFalse(servlet.getResourcePaths("/WEB-INF/lib/").stream().anyMatch(path ->
                 path.startsWith("/WEB-INF/lib/tomcat-embed-") || path.startsWith("/WEB-INF/lib/jakarta.servlet-api-")),
                 "WAR가 컨테이너 구현 또는 Servlet API를 중복 포함합니다.");
+        // 부모 우선 로딩 때문에 숨은 중복 API도 WAR의 실제 클래스 경로에서 검사한다.
+        assertFalse(app.getResources().getClassLoaderResource("/jakarta/servlet/Servlet.class").exists());
         ClassLoader loader = app.getLoader().getClassLoader();
-        assertSame(Servlet.class, loader.loadClass(Servlet.class.getName()));
+        Class<?> servletApi = loader.loadClass(Servlet.class.getName());
+        assertSame(Servlet.class, servletApi);
+        assertEquals(source(Tomcat.class), source(servletApi));
         assertSame(loader, loader.loadClass(PortalApplication.class.getName()).getClassLoader());
         assertSame(loader, loader.loadClass("org.springframework.boot.SpringApplication").getClassLoader());
         assertThrows(ClassNotFoundException.class, () -> loader.loadClass(getClass().getName()));
@@ -116,18 +124,30 @@ class ExternalWarTest {
                 root = URI.create("http://" + HOST + ":" + connector.getLocalPort() + "/");
                 Context first = deploy(server, war);
                 ClassLoader previous = first.getLoader().getClassLoader();
-                String session = login();
+                Session previousEditor = login("editor", "EDITOR");
+                Session previousApprover = login("approver", "APPROVER");
+                applyAndApprove(previousEditor, previousApprover, "최초 배포 신청", "first");
                 host.removeChild(first);
                 assertEquals(LifecycleState.DESTROYED, first.getState());
-                request("public/csrf", session, null, 404);
+                request("public/csrf", previousEditor.cookie(), null, 404);
 
                 Context second = deploy(server, war);
                 assertNotSame(previous, second.getLoader().getClassLoader());
-                var anonymous = request("api/me", session, null, 302);
-                assertTrue(root.resolve("public/login.html").equals(
-                        root.resolve(anonymous.headers().firstValue("Location").orElseThrow())),
-                        "이전 배포의 세션으로 접근하면 로그인 화면으로 이동해야 합니다.");
-                assertFalse(session.equals(login()), "이전 배포의 인증 세션이 재사용되었습니다.");
+                requireLogin(previousEditor);
+                requireLogin(previousApprover);
+                String title = "재배포 후 신청";
+                String form = application(title, "second") + "&" + previousEditor.csrf();
+                var expired = request("api/apply", previousEditor.cookie(), form, 302);
+                assertEquals(root.resolve("public/login.html"),
+                        root.resolve(expired.headers().firstValue("Location").orElseThrow()));
+
+                Session editor = login("editor", "EDITOR");
+                Session approver = login("approver", "APPROVER");
+                assertFalse(previousEditor.cookie().equals(editor.cookie()));
+                assertFalse(previousApprover.cookie().equals(approver.cookie()));
+                // 새 인증 쿠키에 이전 배포의 토큰을 붙여도 같은 신청 키를 소비하면 안 된다.
+                request("api/apply", editor.cookie(), form, 403);
+                applyAndApprove(editor, approver, title, "second");
             } finally {
                 try {
                     server.stop();
@@ -139,20 +159,58 @@ class ExternalWarTest {
         }
     }
 
-    private String login() throws Exception {
-        var csrf = request("public/csrf", null, null, 200);
-        String token = JsonPath.read(csrf.body(), "$.token");
+    private void requireLogin(Session previous) throws Exception {
+        var anonymous = request("api/me", previous.cookie(), null, 302);
+        assertEquals(root.resolve("public/login.html"),
+                root.resolve(anonymous.headers().firstValue("Location").orElseThrow()),
+                "이전 배포의 세션으로 접근하면 로그인 화면으로 이동해야 합니다.");
+    }
+
+    private String csrfField(HttpResponse<String> response) {
+        String token = JsonPath.read(response.body(), "$.token");
         assertFalse(token.isBlank());
+        return "_csrf=" + URLEncoder.encode(token, UTF_8);
+    }
+
+    private Session login(String username, String role) throws Exception {
+        var csrf = request("public/csrf", null, null, 200);
         String anonymous = sessionCookie(csrf);
-        String csrfField = "_csrf=" + URLEncoder.encode(token, UTF_8);
-        String form = "username=editor&password=" + password + "&" + csrfField;
+        String beforeLogin = csrfField(csrf);
+        String form = "username=" + username + "&password=" + password + "&" + beforeLogin;
         String session = sessionCookie(request("loginProcess", anonymous, form, 302));
         assertFalse(anonymous.equals(session), "로그인 후 세션 ID가 바뀌지 않았습니다.");
         // 로그인 전 토큰으로 보낸 로그아웃은 거절되고 인증 상태가 유지되어야 한다.
-        request("logout", session, csrfField, 403);
+        request("logout", session, beforeLogin, 403);
         var me = request("api/me", session, null, 200);
-        assertEquals(Map.of("username", "editor", "role", "EDITOR", "boot", BOOT), JsonPath.read(me.body(), "$"));
-        return session;
+        assertEquals(Map.of("username", username, "role", role, "boot", BOOT), JsonPath.read(me.body(), "$"));
+        return new Session(session, csrfField(request("public/csrf", session, null, 200)));
+    }
+
+    private String application(String title, String key) {
+        return "title=" + URLEncoder.encode(title, UTF_8) + "&requestKey=" + key;
+    }
+
+    private void applyAndApprove(Session editor, Session approver, String title, String key) throws Exception {
+        String form = application(title, key) + "&" + editor.csrf();
+        var created = request("api/apply", editor.cookie(), form, 201);
+        Map<String, Object> item = JsonPath.read(created.body(), "$");
+        Number id = assertInstanceOf(Number.class, item.get("id"));
+        var pending = Map.of("id", id, "title", title, "owner", "editor", "status", "PENDING");
+        assertEquals(pending, item);
+        request("api/apply", editor.cookie(), form, 409);
+        List<?> inbox = JsonPath.read(request("api/requests", approver.cookie(), null, 200).body(), "$");
+        assertTrue(inbox.contains(pending));
+
+        String approval = "id=" + id + "&" + approver.csrf();
+        var result = request("api/approve", approver.cookie(), approval, 200);
+        var approved = Map.of("id", id, "title", title, "owner", "editor", "status", "APPROVED");
+        assertEquals(approved, JsonPath.read(result.body(), "$"));
+        request("api/approve", approver.cookie(), approval, 409);
+        List<?> mine = JsonPath.read(request("api/requests", editor.cookie(), null, 200).body(), "$");
+        assertTrue(mine.contains(approved));
+        var audit = request("api/requests/" + id + "/audit", editor.cookie(), null, 200);
+        assertEquals(List.of("APPLY", "APPROVE"), JsonPath.read(audit.body(), "$[*].action"));
+        assertEquals(List.of("editor", "approver"), JsonPath.read(audit.body(), "$[*].actor"));
     }
 
     private String sessionCookie(HttpResponse<String> response) {

@@ -60,7 +60,7 @@ class PortalFlowTest {
         }
     }
 
-    private static final class Browser {
+    static final class Browser {
         private static final Duration TIMEOUT = Duration.ofSeconds(10);
         private final URI base;
         private final HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
@@ -93,7 +93,7 @@ class PortalFlowTest {
             redirect(get("/api/me", 302), "/public/login.html");
         }
 
-        private void redirect(HttpResponse<String> response, String target) {
+        void redirect(HttpResponse<String> response, String target) {
             assertEquals(base.resolve(target), base.resolve(response.headers().firstValue("Location").orElseThrow()));
         }
 
@@ -106,7 +106,12 @@ class PortalFlowTest {
         }
 
         HttpResponse<String> post(String path, String fields, int expected) throws Exception {
-            String form = "_csrf=" + URLEncoder.encode(csrf, UTF_8) + (fields.isEmpty() ? "" : "&" + fields);
+            return post(path, fields, expected, this);
+        }
+
+        HttpResponse<String> post(String path, String fields, int expected, Browser tokenSource) throws Exception {
+            String form = "_csrf=" + URLEncoder.encode(tokenSource.csrf, UTF_8)
+                    + (fields.isEmpty() ? "" : "&" + fields);
             return send(HttpRequest.newBuilder(base.resolve(path))
                     .header("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
                     .POST(HttpRequest.BodyPublishers.ofString(form)), expected);

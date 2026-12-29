@@ -1,7 +1,8 @@
-"""macOS Intel Beta-2 Mockito 보관 기록을 대조하고 선택 시 같은 OS에서 두 시험군을 재실행한다."""
+"""macOS Intel Beta-2 Mockito 보관 기록을 대조하고 선택 시 같은 OS에서 모듈별로 재실행한다."""
 
 import argparse
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -10,7 +11,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from zipfile import BadZipFile
 
-from tools import native_compare, receipt_archive
+from tools import excel_coverage, native_compare, receipt_archive, repeat_build
 from tools.phase2 import ROOT
 from verification.runtime.native import run
 
@@ -19,9 +20,12 @@ from . import intel
 
 COMMIT = '617153f5854ed707b93a3783f2b95743035460b1'
 RUNS = dict(native_compare.RUNS, diagnostic=native_compare.DIAGNOSTIC)
-WORK = ROOT / 'build/phase13/16'
-MODULES = ('Foundation/org.egovframe.rte.fdl.reactive', 'Boot/org.egovframe.boot.starter.logging',
-           'Foundation/org.egovframe.rte.fdl.excel')
+WORK = ROOT / 'build/phase14/20'
+MODULES = {
+    'Foundation/org.egovframe.rte.fdl.reactive': 'macos-reactive.patch',
+    'Boot/org.egovframe.boot.starter.logging': 'macos-logging.patch',
+    'Foundation/org.egovframe.rte.fdl.excel': 'macos-excel.patch',
+}
 FILE_TEST = ('Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/'
              'filehandling/FilehandlingServiceTest.java')
 ARG_LINE = ('@{argLine} "-javaagent:${settings.localRepository}/org/mockito/mockito-core/'
@@ -54,16 +58,16 @@ def hosted(folder, variant, pins):
 
 def configuration(db, source, pin, expected):
     def git(*args):
-        return subprocess.check_output(['git', '--no-replace-objects', '-C', db, *args], stderr=subprocess.DEVNULL)
+        return repeat_build._git(db, *args, stderr=subprocess.DEVNULL)
 
     if (pin['commit'] != COMMIT or pin['tag'] != 'v5.1.0-Beta-2' or
             git('rev-parse', 'refs/tags/v5.1.0-Beta-2^{commit}').decode().strip() != COMMIT):
         raise ValueError('Beta-2 태그 불일치')
     root = source / 'pom.xml'
-    for file in ('pom.xml', FILE_TEST, *(f'{module}/pom.xml' for module in MODULES)):
-        path = source / file
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(git('show', f'{COMMIT}:{file}'))
+    paths = [f'{module}/{path}' for module in MODULES for path in ('pom.xml', 'src/test/java')]
+    data = git('archive', '--format=tar', COMMIT, 'pom.xml', FILE_TEST, *paths)
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        archive.extractall(source, filter='data')
     if hashlib.sha256(root.read_bytes()).hexdigest() != pin['root_pom_sha256']:
         raise ValueError('루트 POM 불일치')
     if any(ET.parse(source / module / 'pom.xml').find('.//argLine', NS) is not None for module in MODULES):
@@ -85,12 +89,21 @@ def configuration(db, source, pin, expected):
             raise ValueError('Surefire 시작 계측 설정 불일치')
 
 
-def replay(args):
+def check_issues(methods, tests, issues):
+    remaining = set(methods)
+    if len(remaining) != tests:
+        raise ValueError('원본 시험 수와 보관 집계 불일치')
+    for row in issues:
+        key = row['classname'] + '#' + row['name']
+        if key not in remaining:
+            raise ValueError('보관 미통과 사례 중복 또는 원본에 없는 메서드')
+        remaining.remove(key)
+
+
+def replay(args, configured):
     pins = native_compare.sources()
     runs = {key: hosted(getattr(args, key), key, pins) for key in RUNS}
-    WORK.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=WORK) as tmp:
-        configuration(args.db, Path(tmp), pins['line51'], runs['diagnostic'][2]['patches'])
+    configuration(args.db, configured, pins['line51'], runs['diagnostic'][2]['patches'])
     report = {}
     for module in MODULES:
         name = Path(module).name
@@ -99,9 +112,12 @@ def replay(args):
         if (not control['tests'] or not control['xml'] or
                 any(control[key] != after[key] for key in ('xml', 'tests'))):
             raise ValueError('시험 범위 불일치')
-        report[name] = dict(runs=rows, passed_delta=after['passed'] - control['passed'],
-                            issues={key: [row for row in runs[key][1]['issues'] if row['module'] == name]
-                                    for key in ('control', 'diagnostic')})
+        methods = excel_coverage.beta_inventory(configured / module)['methods']
+        issues = {key: [row for row in runs[key][1]['issues'] if row['module'] == name]
+                  for key in ('control', 'diagnostic')}
+        for key, problems in issues.items():
+            check_issues(methods, rows[key]['tests'], problems)
+        report[name] = dict(runs=rows, passed_delta=after['passed'] - control['passed'], issues=issues)
     return dict(evidence='archived-macos-15-intel', decision='HOLD', source=COMMIT,
                 runs={key: row[2] for key, row in runs.items()},
                 configuration=dict(mockito='5.24.0', jacoco='prepare-agent', argLine=ARG_LINE), modules=report)
@@ -112,13 +128,27 @@ def main():
     parser.add_argument('--db', type=Path, default=ROOT / 'build/phase5/runtime/objects.git', help='로컬 원본 Git DB')
     for key, pin in RUNS.items():
         parser.add_argument(f'--{key}', type=Path, required=True, help=f"{pin['id']} 시도 {pin['attempt']} ZIP 폴더")
-    parser.add_argument('--rerun', action='store_true', help='로컬 macOS 15 Intel에서 대조군·진단군 실행')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--preflight', action='store_true', help='로컬 Intel 시험 환경만 확인')
+    mode.add_argument('--rerun', action='store_true', help='로컬 macOS 15 Intel에서 모듈별 대조군·진단군 실행')
     parser.add_argument('--repo', type=Path, default=ROOT / 'build/phase7/maven51', help='오프라인 Maven 캐시')
     args = parser.parse_args()
     try:
-        report = replay(args)
-        if args.rerun:
-            report['local'] = intel.rerun(args.db, args.repo, WORK, MODULES, report)
+        WORK.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=WORK) as tmp:
+            configured = Path(tmp)
+            report = replay(args, configured)
+            if args.preflight or args.rerun:
+                try:
+                    java, mvn, host = intel.preflight(WORK, args.repo)
+                except intel.ReplayError as exc:
+                    report['preflight'] = dict(status='unavailable', reason=str(exc), required=intel.REQUIRED)
+                    print(json.dumps(report, ensure_ascii=False, indent=2))
+                    return 2
+                report['preflight'] = dict(status='ready', environment=host)
+                if args.rerun:
+                    report['local'] = intel.rerun(args.db, args.repo.resolve(), WORK, MODULES, report,
+                                                  configured, java, mvn)
     except intel.ReplayError as exc:
         parser.exit(2, f'로컬 재실행 불가: {exc}\n')
     except (OSError, ValueError, KeyError, TypeError, BadZipFile, ET.ParseError, subprocess.SubprocessError,

@@ -6,6 +6,7 @@ import java.util.Map;
 
 import org.egovframe.backport.portal.WorkStore.Item;
 import org.egovframe.boot.access.service.EgovAccessService;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.util.MultiValueMap;
@@ -43,7 +44,7 @@ public class PortalController {
     }
 
     // 로그인 후 권한이 회수되거나 바뀌었다면 이전 세션으로 메뉴와 업무를 이용할 수 없다.
-    private static String currentRole(Authentication actor, List<Map<String, Object>> rows) {
+    static String currentRole(Authentication actor, List<Map<String, Object>> rows) {
         if (actor == null || !actor.isAuthenticated()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
@@ -102,18 +103,34 @@ public class PortalController {
         return values.get(0);
     }
 
+    static String validTitle(String input) {
+        String title = input.strip();
+        if (title.isEmpty() || title.length() > 80 || title.chars().allMatch(Character::isSpaceChar)
+                || title.chars().anyMatch(Character::isISOControl)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return title;
+    }
+
     @PostMapping("/apply")
     @ResponseStatus(HttpStatus.CREATED)
     Item apply(Authentication actor, @RequestParam MultiValueMap<String, String> form) throws Exception {
         if (!currentRole(actor, access.getAuthorityUser()).equals("EDITOR")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        String title = parameter(form, "title").strip();
-        if (title.isEmpty() || title.length() > 80 || title.chars().allMatch(Character::isSpaceChar)
-                || title.chars().anyMatch(Character::isISOControl)) {
+        String title = validTitle(parameter(form, "title"));
+        String key = form.containsKey("requestKey") ? parameter(form, "requestKey") : null;
+        if (key == null) {
+            return store.apply(actor.getName(), title);
+        }
+        if (!key.matches("[A-Za-z0-9_-]{1,64}")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
-        return store.apply(actor.getName(), title);
+        try {
+            return store.apply(actor.getName(), title, key);
+        } catch (DuplicateKeyException duplicate) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
     }
 
     @PostMapping("/approve")

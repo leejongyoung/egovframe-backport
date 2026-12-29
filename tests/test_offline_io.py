@@ -54,3 +54,49 @@ class OfflineInputTest(unittest.TestCase):
         ET.SubElement(self.stream, 'flakyError')
         with self.assertRaises(ValueError):
             self.read()
+
+    def test_external_error_requires_the_original_host_and_stream_call(self):
+        error = ET.SubElement(self.stream, 'error', type='java.net.UnknownHostException', message='commons.apache.org')
+        error.text = f'\tat {control.SUITE}.testIOUtils(FilehandlingServiceTest.java:503)\n'
+        with self.assertRaises(ValueError):
+            control.external_failure(self.suite, 502)
+        error.set('message', 'another.example')
+        with self.assertRaises(ValueError):
+            control.external_failure(self.suite, 503)
+
+    def test_nested_class_cannot_supply_selected_case(self):
+        self.stream.set('classname', control.SUITE + '$Nested')
+        with self.assertRaises(ValueError):
+            self.read()
+
+
+class OfflineComparisonTest(unittest.TestCase):
+    def setUp(self):
+        self.local = control.SUITE + '#testLineIterator'
+        self.windows = {'Files#onlyOnWindows'}
+        self.original = {control.STREAM: 'error', self.local: 'passed', 'Files#onlyOnWindows': 'skipped'}
+        self.control = {**self.original, control.STREAM: 'passed'}
+
+    def compare(self):
+        return control.comparison(self.original, self.control, self.windows)
+
+    def test_only_external_input_changes_result(self):
+        result = self.compare()
+        self.assertTrue(result['matches'])
+        self.assertEqual(result['changed'], {control.STREAM: ('error', 'passed')})
+        self.assertEqual(result['unchanged'], 2)
+
+    def test_equal_totals_cannot_mask_renamed_method(self):
+        self.control['Other#testLineIterator'] = self.control.pop(self.local)
+        with self.assertRaises(ValueError):
+            self.compare()
+
+    def test_skip_moving_to_local_input_invalidates_delta(self):
+        self.control.update({self.local: 'skipped', 'Files#onlyOnWindows': 'passed'})
+        result = self.compare()
+        self.assertFalse(result['matches'])
+        self.assertEqual(result['unexpected'].keys(), {self.local, 'Files#onlyOnWindows'})
+
+    def test_matching_local_failures_do_not_count_as_success(self):
+        self.control[self.local] = self.original[self.local] = 'failure'
+        self.assertFalse(self.compare()['matches'])

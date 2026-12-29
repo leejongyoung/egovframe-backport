@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from zipfile import ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from tools import cache, jar_compare, rebuild_report, repro_profile
 
@@ -89,6 +89,70 @@ class RepeatProfileTest(unittest.TestCase):
         self.assertFalse(delta['local_order_changed'])
         self.assertEqual(repro_profile.zip_delta(first, self.inventory(mode=0o755))['permission_changed'], 1)
         self.assertIsNone(repro_profile.zip_delta(None, second))
+
+    def test_zip_normalization_matches_independently_written_bytes_and_keeps_residuals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def make(name, *, canonical=False, payload=b'body', level=6, comment=b'', signed=False, host=3):
+                path = Path(tmp) / name
+                entries = [('META-INF/', b''), (jar_compare.MANIFEST, b'Manifest-Version: 1.0\r\n\r\n'),
+                           ('A', payload * 100), ('Z', b'z')]
+                if signed:
+                    entries.append(('meta-inf/sample.Sf', b'signature'))
+                with ZipFile(path, 'w') as archive:
+                    archive.comment = comment
+                    for key, data in (entries if canonical else reversed(entries)):
+                        entry = ZipInfo(key, (2026 if canonical else 2024, 1, 1, 0, 0, 0))
+                        entry.create_system = host
+                        mode = 0o40755 if entry.is_dir() else 0o100644
+                        entry.external_attr = (mode if canonical else mode ^ 0o4177) << 16
+                        archive.writestr(entry, data, compress_type=ZIP_DEFLATED, compresslevel=level)
+                return path
+
+            paths = {'center': make('center', canonical=True), 'a': make('a'), 'b': make('b', payload=b'Body')}
+            original = {label: path.read_bytes() for label, path in paths.items()}
+            jars = {key: jar_compare.inventory(path) for key, path in paths.items()}
+            result = repro_profile.normalized_pair(paths, jars)
+            expected = jars['center'].summary['sha256']
+            self.assertEqual(result['normalized_sha256']['a'], expected)
+            self.assertEqual(result['center_a'], {'raw_identical': False, 'normalized_identical': True})
+            self.assertFalse(result['center_b']['normalized_identical'])
+            self.assertFalse(result['a_b']['normalized_identical'])
+            self.assertEqual({label: path.read_bytes() for label, path in paths.items()}, original)
+            for options in ({'level': 0}, {'comment': b'untouched'}):
+                changed = make('changed', **options)
+                self.assertNotEqual(repro_profile.normalized_sha256(changed, jar_compare.inventory(changed)), expected)
+            missing = repro_profile.normalized_pair(paths, {**jars, 'a': None, 'b': None})
+            summary = repro_profile.normalized_summary({'x': {'normalized': result}, 'y': {'normalized': missing}})
+            self.assertEqual(summary['center_a'], {'compared': 1, 'raw_identical': 0, 'normalized_identical': 1})
+            self.assertIsNone(missing['a_b'])
+            for options, reason in (({'signed': True}, '서명'), ({'host': 0}, 'UNIX')):
+                path = make('unsupported', **options)
+                before = path.read_bytes()
+                with self.assertRaisesRegex(ValueError, reason):
+                    repro_profile.normalized_sha256(path, jar_compare.inventory(path))
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_independent_local_and_central_orders_do_not_turn_a_raw_difference_into_a_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = {label: Path(tmp) / label for label in ('center', 'a', 'b')}
+            for path in paths.values():
+                with ZipFile(path, 'w') as archive:
+                    for name in ('A', 'Z'):
+                        entry = ZipInfo(name, repro_profile.CENTRAL_TIME)
+                        entry.create_system = 3
+                        entry.external_attr = 0o100644 << 16
+                        archive.writestr(entry, name.encode())
+            with ZipFile(paths['b']) as archive:
+                start = archive.start_dir
+            raw = bytearray(paths['b'].read_bytes())
+            raw[10] ^= 1  # 로컬 시각만 다르다.
+            middle = start + 47  # 중앙 헤더 46바이트와 파일명 한 글자
+            raw[start:middle + 47] = raw[middle:middle + 47] + raw[start:middle]
+            paths['b'].write_bytes(raw)
+            summary = repro_profile.comparison_profile('linux-compile', {self.gav: paths})['summary']
+            self.assertEqual(summary['normalized']['a_b'],
+                             {'compared': 1, 'raw_identical': 0, 'normalized_identical': 1})
+            self.assertFalse(summary['local_pass'])
 
     def test_second_log_cannot_substitute_another_jdk_or_plugin(self):
         row = rebuild_report.Row('sample', gav=self.gav, target={'path': 'target/sample-5.1.0.jar'})

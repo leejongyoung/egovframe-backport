@@ -44,6 +44,30 @@ out=$(mktemp -d build/phase13/09/run-XXXXXXXX)
 
 **#10과의 경계:** 이 JAR은 단일 호출 대조용이다. validation 0.9 전체나 MVC 원본 JAR이 아니며 Maven에 설치하지 않는다. MVC 소스 전체 재빌드·패키징, 배포본 일치 및 원본 빌드 실패 해소는 여기서 판정하지 않는다. **HOLD 유지.**
 
+## FieldChecks 전체 의존성 복원 (Phase 14-11)
+
+[의존성 조립기](closure.py)는 위 선별 목록을 시작점으로 쓰지 않는다. Phase 12-09의 고정된 조립 JAR(418개 클래스)에서 `FieldChecks` 하나로 시작해 `Class` 상수와 선언·멤버 참조의 JVM 서술자에 등장하는 validation 타입을 더 이상 늘지 않을 때까지 따라간다. 배열 원소도 포함하고 문자열·디버그 정보는 제외한다.
+
+- 실제 조립본에서 `FieldChecks` → `MessageUtils`, `ValidWhenLexer`, `ValidWhenParser` → 두 파서 관련 클래스가 공통으로 참조하는 `ValidWhenParserTokenTypes`까지 **5개**였다. 클래스별 지문과 새로 조립한 JAR의 바이트가 Phase 13-09 선별본과 같다. 기존 JAR에 내부 클래스가 부족했던 것은 아니다.
+- JDK와 validation을 제외한 참조 **34개**를 아래 표의 validation 의존성 **4개**에 각각 한 번씩 연결했다. 이 네 JAR에서 고정한 POM의 명시적 `compile`·`runtime` 의존성을 따라가면 **11개**다. 추가된 것은 `commons-beanutils:1.11.0`(4.3.2 루트 관리 버전), `commons-collections:3.2.2`, `commons-digester:2.1`과 Spring `aop`, `beans`, `core`, `expression`(모두 `5.3.39-egov.2`)이다. Commons Logging API는 `spring-jcl`만 공급한다. MVC 전용 SLF4J는 이전 경로 대조에만 쓴다.
+- 이는 이 버전 조합의 의존성 복원이다. 11개가 모든 호출에서 각각 필수라는 뜻은 아니다. 선택 의존성·별도 설정에 따른 동적 로딩, 센터의 원래 빌드 절차나 배포 가능 여부를 판정하지 않는다. **HOLD 유지.**
+
+```bash
+set -euo pipefail
+py=$(mise exec python@3.12.16 -- which python3)
+export JAVA_HOME="$("$py" -B -m tools.jdks --home 8)"
+mkdir -p build/phase14/11
+out=$(mktemp -d build/phase14/11/run-XXXXXXXX)
+"$py" -B -m verification.runtime.fieldchecks.closure \
+  --baseline build/phase12/09/run-EQjvgVCl \
+  --repository build/phase13/10/run-j3a_jdve/subset/maven --work "$out/local"
+"$py" -B -m unittest tests.test_fieldchecks_closure verification.runtime.fieldchecks.test_check
+```
+
+`--repository`는 4.3.2 MVC의 JAR과 POM이 모두 있는 오프라인 캐시다. `--work`는 입력과 분리된 `build/` 아래 없는 경로여야 한다. 성공하면 `fieldchecks-closure.jar`와 `lib/`의 외부 JAR을 분리해 남긴다. 사용 시 클래스 경로는 `"$out/local/fieldchecks-closure.jar:$out/local/lib/*"`다. 기존 `assemble` 명령·산출물은 그대로다.
+
+[호출자](DependencyCaller.java)는 센터·전체 조립본·MVC를 클래스 경로에 넣지 않고 실제 폼의 속성을 읽어 `validateValidWhen`을 두 번 호출한다. `Backport`는 통과하고 `Other`는 `value` 필드의 거절 값·오류 코드 `probe.invalid`·메시지 인수 `probe.value`까지 맞아야 한다. `-Xverify:all` 실행에서 새 JAR만 빼면 `FieldChecks`, 이전 외부 JAR 5개로 되돌리면 Commons `Field` 생성 중 `FastHashMap` 누락이어야 한다. 세 대조가 모두 맞아야 `closure.json`에 클래스별 참조·외부 공급자·POM 요청과 실제 적용 좌표·파일 지문·호출 결과를 쓰고 종료 0이다. 입력·대조 불일치와 경로 재사용은 종료 2다.
+
 ## 전체 검사 재현
 
 저장소 루트, Python 3.12.16, `javac 1.8.0_514`, Bash 기준이다. `runtime`은 [공식 실행환경 저장소](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9)를 해당 커밋으로 풀어 둔 디렉터리다. 루트·MVC POM, 두 MVC 소스와 validation 모듈을 SHA-256으로 확인한다. 전체 Git 트리의 출처 증명은 아니다.

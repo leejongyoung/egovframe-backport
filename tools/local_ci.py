@@ -1,7 +1,9 @@
-"""현재 작업 트리의 사본에서 Catalog를 검사하고 선택적으로 Java 통합 시험을 실행한다."""
+"""현재 작업 트리의 사본에서 Catalog를 실행하거나 보관된 로컬 CI 결과를 재검증한다."""
 
 import argparse
+import csv
 import hashlib
+import io
 import json
 import os
 import platform
@@ -10,14 +12,16 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
+from . import catalog, module_manifest, provenance, report, review_coverage, review_queue, sbom, sbom_diff, submission
 from .catalog import ROOT
 from .phase2 import CURRENT
 
-BUILD = ROOT / 'build/phase13/02'
+BUILD = ROOT / 'build/phase14/02'
 WORKFLOW = Path('.github/workflows/catalog.yml')
 # 워크플로 변경 시 실행 목록과 필수 산출물을 함께 검토한다. YAML은 실행 입력이 아니다.
 WORKFLOW_SHA256 = '19f06347ae1e2318412ab0ea8474059757c5a2aa761a097d9fdaa16f03ead707'
@@ -105,23 +109,38 @@ def catalog_parity(workflow, steps):
     return {'workflow_sha256': digest, 'commands': len(commands), 'upload_patterns': paths[0].split()}
 
 
-def snapshot(work):
+def inputs():
     names = subprocess.check_output(['git', '--no-optional-locks', 'ls-files', '-z', '--cached', '--others',
                                      '--exclude-standard', '--deduplicate', '--', '.', ':(exclude)build'], cwd=ROOT)
+    return names.rstrip(b'\0').split(b'\0')
+
+
+def retained_inputs(work):
+    def fail(error):
+        raise error
+
+    for folder, dirs, files in work.walk(on_error=fail):
+        # Java 빌드와 하위 Python 프로세스가 만드는 캐시는 입력에 포함하지 않는다.
+        dirs[:] = [name for name in dirs if name not in ('build', 'target', '.gradle', '__pycache__')]
+        for name in files:
+            if folder != work or name != 'catalog.md':
+                yield os.fsencode((folder / name).relative_to(work).as_posix())
+
+
+def input_digest(root, names, *, copy_to=None):
     digest = hashlib.sha256()
-    for raw in sorted(names.split(b'\0')):
-        if not raw:
-            continue
+    for raw in sorted(names):
         name = Path(os.fsdecode(raw))
-        source = ROOT / name
+        source = root / name
         if source.resolve() != source or not source.is_file():
             raise ValueError(f'작업 트리의 일반 파일이 아닙니다: {name}')
         data = source.read_bytes()
         digest.update(raw + b'\0' + hashlib.sha256(data).digest())
-        target = work / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open('xb') as stream:
-            stream.write(data)
+        if copy_to is not None:
+            target = copy_to / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open('xb') as stream:
+                stream.write(data)
     return digest.hexdigest()
 
 
@@ -177,6 +196,108 @@ def execute(work, steps, records):
             row['elapsed_ms'] = round((time.monotonic() - start) * 1000)
 
 
+def read_summary(path):
+    if path.name != 'summary.json' or path.resolve() != path or not path.is_file():
+        raise ValueError('실행 폴더의 summary.json 일반 파일을 지정하세요.')
+    data = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=provenance.unique_object)
+    fields = {'started_utc', 'python', 'system', 'machine', 'integrations', 'status', 'steps',
+              'inputs_sha256', 'catalog_parity'}
+    if not isinstance(data, dict) or data.get('status') != 'passed' or data.keys() != fields:
+        raise ValueError('로컬 CI 통과 요약이 아니거나 필드가 다릅니다.')
+    if (not all(isinstance(data[key], str) and data[key].strip()
+                for key in ('started_utc', 'system', 'machine', 'python', 'inputs_sha256'))
+            or not re.fullmatch(r'3\.12\.[0-9]+', data['python'])
+            or not re.fullmatch(r'[0-9a-f]{64}', data['inputs_sha256'])
+            or not isinstance(data['integrations'], bool)):
+        raise ValueError('실행 환경 또는 입력 지문 형식 오류')
+    started = datetime.fromisoformat(data['started_utc'])
+    if started.tzinfo != UTC or started.isoformat() != data['started_utc'] or started > datetime.now(UTC):
+        raise ValueError('실행 시작 시각 오류')
+    parity = catalog_parity((ROOT / WORKFLOW).read_text(encoding='utf-8'), CATALOG)
+    if data['catalog_parity'] != parity or type(data['catalog_parity']['commands']) is not int:
+        raise ValueError('현재 Catalog와 요약의 대조 기록이 다릅니다.')
+    return data
+
+
+def verify_steps(work, steps, records):
+    if not isinstance(records, list) or len(records) != len(steps):
+        raise ValueError('실행 단계 수 불일치')
+    for step, row in zip(steps, records, strict=True):
+        fields = {'command', 'status', 'exit', 'elapsed_ms', 'outputs'}
+        if step.command.startswith('-m unittest '):
+            fields.add('tests')
+        if (not isinstance(row, dict) or row.keys() != fields or row['command'] != step.command
+                or row['status'] != 'passed' or type(row['exit']) is not int or row['exit'] != 0
+                or type(row['elapsed_ms']) is not int or row['elapsed_ms'] < 0
+                or ('tests' in fields and (type(row['tests']) is not int or row['tests'] <= 0))):
+            raise ValueError(f'실행 순서·통과 기록 오류: {step.command}')
+        if row['outputs'] != [artifact(work, pattern) for pattern in step.outputs]:
+            raise ValueError(f'필수 산출물 경로 불일치: {step.command}')
+
+
+def csv_bytes(fields, rows):
+    stream = io.StringIO()
+    writer = csv.writer(stream, lineterminator='\n')
+    writer.writerow(fields)
+    writer.writerows(rows)
+    return stream.getvalue().encode()
+
+
+def catalog_products(work):
+    # 보관한 명령이나 코드를 실행하지 않고 현재 생성기로 기대 바이트를 계산한다.
+    yield 'build/phase8/10/modules.json', provenance.encode(module_manifest.manifest())
+    data = report.load_data()
+    current, _, notes, decisions = data
+    candidates = sorted(catalog.select(current, 'core'),
+                        key=lambda r: (r['project'], catalog.SEVERITIES.index(r['severity']), r['cve']))
+    yield 'build/phase4/review-queue.csv', csv_bytes(
+        review_queue.FIELDS, review_queue.review_rows(candidates, notes, decisions))
+    yield 'build/phase6/review-scope.csv', csv_bytes(
+        review_queue.SCOPE_FIELDS, review_queue.scope_rows(candidates, notes, decisions))
+    counts = {line: Counter() for line in catalog.LINES}
+    yield 'build/phase7/coverage.csv', csv_bytes(
+        review_coverage.FIELDS, review_coverage.coverage_rows(ROOT, counts, detailed=True))
+    yield 'build/phase5/submission.zip', submission.package(ROOT)
+    for line, bom in sbom.managed(ROOT):
+        yield f'build/sbom/managed-{line}.cdx.json', (json.dumps(bom, ensure_ascii=False, indent=2) + '\n').encode()
+    inventories = (sbom_diff.load(work / f'build/sbom/managed-{line}.cdx.json') for line in CURRENT)
+    yield 'build/sbom/lines.md', sbom_diff.report(*inventories)[0].encode()
+    yield 'build/reports/index.html', ('\n'.join(report.dashboard(*data)) + '\n').encode()
+    yield 'catalog.md', ('\n'.join(report.markdown(*data)) + '\n').replace('\n', os.linesep).encode()
+
+
+def verify_products(work):
+    expected = {name for step in CATALOG for name in step.outputs}
+    for name, content in catalog_products(work):
+        if name not in expected or (work / name).read_bytes() != content:
+            raise ValueError(f'현재 입력과 산출물 내용 불일치: {name}')
+        expected.remove(name)
+    if expected or len(list(work.glob('build/sbom/managed-*.cdx.json'))) != len(CURRENT):
+        raise ValueError('Catalog 산출물 목록 불일치')
+
+
+def verify(path):
+    path = path.absolute()
+    summary = read_summary(path)
+    work = path.parent / 'work'
+    steps = CATALOG + ((JAVA,) if summary['integrations'] else ())
+    verify_steps(work, steps, summary['steps'])
+    digest = summary['inputs_sha256']
+    if digest != input_digest(ROOT, inputs()) or digest != input_digest(work, retained_inputs(work)):
+        raise ValueError('현재 작업 트리·보관 사본·요약의 입력 지문 불일치')
+    verify_products(work)
+    if summary['integrations']:
+        from . import classpath_parity, verification_summary
+
+        output = work / summary['steps'][-1]['outputs'][0]
+        text, passed = verification_summary.report(output.parent)
+        if not passed or output.read_bytes() != text.encode():
+            raise ValueError('Java 시험 결과·영수증·보고서 불일치')
+        if not classpath_parity.report(output.parent, classpath_parity.plan())[1]:
+            raise ValueError('Java 클래스 경로 대조 실패')
+    print(f'로컬 CI 재검증 통과: {len(steps)}단계 · 배포 판단은 별도')
+
+
 def run(integrations):
     if BUILD.resolve() != BUILD:
         raise ValueError('출력 경로에 링크를 사용할 수 없습니다.')
@@ -188,7 +309,7 @@ def run(integrations):
                'status': 'failed', 'steps': []}
     work = output / 'work'
     try:
-        summary['inputs_sha256'] = snapshot(work)
+        summary['inputs_sha256'] = input_digest(ROOT, inputs(), copy_to=work)
         summary['catalog_parity'] = catalog_parity((work / WORKFLOW).read_text(encoding='utf-8'), CATALOG)
         execute(work, CATALOG + ((JAVA,) if integrations else ()), summary['steps'])
         summary['status'] = 'passed'
@@ -207,15 +328,18 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--integrations', action='store_true', help='Catalog 통과 후 Java 조합·통합 시험 추가')
     mode.add_argument('--check-parity', action='store_true', help='실행 없이 Catalog 명령·산출물 대응만 대조')
+    mode.add_argument('--verify', type=Path, metavar='SUMMARY', help='재실행 없이 기존 summary.json과 필수 산출물 대조')
     args = parser.parse_args()
     if sys.version_info[:2] != (3, 12):
         parser.error('Catalog와 같은 Python 3.12가 필요합니다.')
     try:
         if args.check_parity:
             print(json.dumps(catalog_parity((ROOT / WORKFLOW).read_text(encoding='utf-8'), CATALOG), indent=2))
+        elif args.verify is not None:
+            verify(args.verify)
         else:
             run(args.integrations)
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, csv.Error, RuntimeError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f'로컬 CI 실패: {exc}\n')
 
 

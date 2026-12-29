@@ -18,10 +18,11 @@ function node(tag, text, className) {
 }
 
 async function read(path, form) {
+  const upload = form instanceof FormData;
   const response = await fetch(new URL(path, root), {
     method: form ? 'POST' : 'GET',
-    headers: {Accept: 'application/json'},
-    body: form && new URLSearchParams({...form, _csrf: csrf}),
+    headers: upload ? {'X-CSRF-TOKEN': csrf} : {Accept: 'application/json'},
+    body: upload ? form : form && new URLSearchParams({...form, _csrf: csrf}),
     cache: 'no-store'
   });
   if (!login && (response.redirected || response.status === 401)) {
@@ -30,9 +31,10 @@ async function read(path, form) {
   }
   if (!response.ok) {
     const reason = {400: '입력한 내용을 확인하세요.', 403: '이 작업을 수행할 권한이 없습니다.',
-      409: '이미 처리된 신청입니다. 새로고침해 현황을 확인하세요.'};
+      409: '이미 처리된 신청입니다. 새로고침해 현황을 확인하세요.', 413: '파일 크기 또는 신청 건수 제한을 초과했습니다.'};
     throw new Error(reason[response.status] || `요청을 처리하지 못했습니다. (${response.status})`);
   }
+  if (upload && response.status === 201 && !response.headers.get('Content-Type')?.includes('json')) return;
   return response.json();
 }
 
@@ -42,6 +44,105 @@ async function bindSession() {
   if (!csrf) throw new Error('세션을 만들 수 없습니다. 페이지를 새로고침하세요.');
   form.elements._csrf.value = csrf;
   form.querySelector('button').disabled = false;
+}
+
+function showAttachment(id, attached, pending) {
+  byId('download').href = new URL(`api/requests/${id}/attachment`, root);
+  byId('download').hidden = !attached;
+  byId('attach').hidden = attached || !pending || profile.role !== 'EDITOR';
+  byId('no-attachment').hidden = attached || !byId('attach').hidden;
+}
+
+async function openDetail(item) {
+  const dialog = byId('detail');
+  const timeline = byId('timeline');
+  const info = byId('detail-info');
+  const form = byId('attach');
+  const path = `api/requests/${item.id}`;
+  byId('detail-title').textContent = item.title;
+  byId('description').textContent = `신청 ${item.id} · ${item.owner} · ${statusNames[item.status]}`;
+  form.reset();
+  for (const id of ['attach', 'download', 'no-attachment']) byId(id).hidden = true;
+  timeline.replaceChildren();
+  info.textContent = '이력을 불러오는 중입니다.';
+  dialog.showModal();
+  const actions = {APPLY: '신청 접수', APPROVE: '승인 완료', ATTACH: '파일 첨부'};
+  const refresh = async () => {
+    const entries = await read(path + '/audit');
+    if (form.dataset.id !== String(item.id)) return;
+    timeline.replaceChildren();
+    for (const entry of entries) {
+      const line = node('li', `${actions[entry.action] || entry.action} · ${entry.actor}`);
+      line.append(node('time', entry.createdAt.replace('T', ' ')));
+      timeline.append(line);
+    }
+    if (!entries.length) timeline.append(node('li', '기록된 이력이 없습니다.'));
+    showAttachment(item.id, entries.some(e => e.action === 'ATTACH'), item.status === 'PENDING');
+    info.textContent = '';
+  };
+  form.dataset.id = item.id;
+  form.onsubmit = event => uploadFile(event, path + '/attachment', info, async () => {
+    await refresh();
+    info.textContent = '파일을 첨부했습니다.';
+  });
+  try { await refresh(); } catch (error) { info.textContent = error.message; }
+}
+
+async function uploadFile(event, path, message, onSuccess) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('[type=submit]');
+  const file = form.elements.file.files[0];
+  if (!file || !file.size || file.size > 1024 * 1024) {
+    message.textContent = '1 MiB 이하의 비어 있지 않은 파일을 선택하세요.';
+    return;
+  }
+  button.disabled = true;
+  message.textContent = '파일을 확인하고 있습니다.';
+  try {
+    const result = await read(path, new FormData(form));
+    await onSuccess(result);
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function bindTools() {
+  for (const button of document.querySelectorAll('[data-close]')) {
+    button.onclick = () => button.closest('dialog').close();
+  }
+  byId('import').hidden = profile.role !== 'EDITOR';
+  byId('import').onclick = () => {
+    byId('sheet').reset();
+    byId('sheet-error').textContent = '';
+    byId('spreadsheet').showModal();
+  };
+  byId('sheet').onsubmit = event => uploadFile(event, 'api/requests.xlsx', byId('sheet-error'), async result => {
+    byId('spreadsheet').close();
+    feedback.textContent = `${result.imported}건을 신청했습니다.`;
+    filter = 'ALL';
+    try {
+      requests = await read('api/requests');
+      renderRequests(false);
+    } catch (error) {
+      feedback.textContent += ' 목록을 새로고침하세요.';
+    }
+  });
+  const aggregate = byId('aggregate');
+  aggregate.hidden = profile.role !== 'APPROVER';
+  aggregate.onclick = async () => {
+    aggregate.disabled = true;
+    try {
+      const result = await read('api/summary', {});
+      feedback.textContent = `${result.day} 집계 · 승인 대기 ${result.pending}건 · 승인 완료 ${result.approved}건`;
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      aggregate.disabled = false;
+    }
+  };
 }
 
 function renderRequests(home) {
@@ -58,6 +159,7 @@ function renderRequests(home) {
   byId('request-title').textContent = home ? '최근 신청' : '신청 목록';
   byId('all-requests').hidden = !home;
   byId('filters').hidden = home;
+  byId('tools').hidden = home;
   for (const button of byId('filters').children) {
     button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
   }
@@ -65,7 +167,9 @@ function renderRequests(home) {
   if (!items.length) list.append(node('li', '조건에 맞는 신청이 없습니다.', 'empty'));
   for (const item of items) {
     const row = document.createElement('li');
-    const label = node('div', item.title, 'subject');
+    const label = node('button', item.title, 'subject');
+    label.setAttribute('aria-haspopup', 'dialog');
+    label.onclick = () => openDetail(item);
     label.append(node('small', `신청 ${String(item.id).padStart(3, '0')}  ·  ${item.owner}`));
     row.append(label, node('span', statusNames[item.status], 'tag ' + item.status));
     if (profile.role === 'APPROVER' && item.status === 'PENDING') {
@@ -154,6 +258,7 @@ async function init() {
     }
   }
   renderBoard(posts);
+  bindTools();
   const dialog = byId('entry');
   const form = byId('new-request');
   for (const button of document.querySelectorAll('[data-filter]')) {
@@ -162,6 +267,7 @@ async function init() {
   byId('all-requests').onclick = () => { filter = 'ALL'; };
   byId('apply').onclick = () => {
     byId('entry-error').textContent = '';
+    form.dataset.key = crypto.randomUUID();
     dialog.showModal();
   };
   byId('cancel').onclick = () => dialog.close();
@@ -174,7 +280,7 @@ async function init() {
     }
     byId('send').disabled = true;
     try {
-      const item = await read('api/apply', {title});
+      const item = await read('api/apply', {title, requestKey: form.dataset.key});
       requests.unshift(item);
       filter = 'ALL';
       renderRequests(!location.hash || location.hash === '#home');

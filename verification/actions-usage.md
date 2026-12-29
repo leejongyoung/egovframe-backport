@@ -1,10 +1,28 @@
 # Actions 사용량과 비용의 확인 범위
 
-**2026-12-29 KST · 비공개 · HOLD.** [PR #12](https://github.com/leejongyoung/egovframe-backport/pull/12)와 병합 후 `main`의 작업은 각각 9개, **총 18개 모두 미시작**이다. GitHub Actions가 결제 실패 **또는** 지출 한도 문제로 시작을 차단했다. 어느 쪽인지는 미확인이다. 코드나 시험의 실패가 아니며 호스팅 검증을 통과한 것도 아니다.
+**2026-12-29 KST · 비공개 · HOLD.** [PR #13](https://github.com/leejongyoung/egovframe-backport/pull/13)과 병합 직후 `main`의 작업 20개 중 **실행 0개, 결제·한도 문제로 미시작 19개, 조건상 건너뜀 1개**다. 네 워크플로의 `failure`는 코드나 시험의 실패를 뜻하지 않는다. 호스팅 검증도 통과하지 않았다. [차단 사유와 재개 조건](ci-costs.md)을 확인하기 전에는 재시도하지 않는다.
+
+## PR #13과 병합 직후 main
+
+GitHub에서 PR의 `head.sha`와 `merge_commit_sha`를 각 실행의 이벤트·`head_sha`와 대조했다. 모두 **시도 1**, `completed / failure`다.
+
+- `pull_request` · PR #13: `becebe4b538606a19dc9a425a933e23f4a535b40`
+- `push` · `main`: `d9c0325c96dceb358dbef2c7f2617e2653753cb4` (21:51:40 KST 병합)
+
+| 실행 | 생성 시각(KST) | 실행 / 미시작 / 건너뜀 | 미시작 작업의 API 시각 차 합계(초) |
+| --- | ---: | ---: | ---: |
+| [PR #13 Catalog 52524479804](https://github.com/leejongyoung/egovframe-backport/actions/runs/52524479804/attempts/1) | 21:51:31 | 0 / 1 / 0 | 2 |
+| [PR #13 Java 52524479816](https://github.com/leejongyoung/egovframe-backport/actions/runs/52524479816/attempts/1) | 21:51:31 | 0 / 9 / 0 | 55 |
+| [main Catalog 52524511508](https://github.com/leejongyoung/egovframe-backport/actions/runs/52524511508/attempts/1) | 21:51:43 | 0 / 1 / 0 | 1 |
+| [main Java 52524511506](https://github.com/leejongyoung/egovframe-backport/actions/runs/52524511506/attempts/1) | 21:51:43 | 0 / 8 / 1 | 48 |
+
+- 실패 19개는 모두 `runner_id=0`, `runner_group_id=0`, `steps=[]`다. 요청한 Ubuntu 라벨과 API 시각 차 **106초**(PR 57초, main 49초)는 러너 실행 근거가 아니다. 미확인 0개, **집계 대상 러너 시간 0초**이며 청구액은 미확인이다.
+- [main의 select-java](https://github.com/leejongyoung/egovframe-backport/actions/runs/52524511506/job/162502062383)는 [PR 전용 조건](https://github.com/leejongyoung/egovframe-backport/blob/d9c0325c96dceb358dbef2c7f2617e2653753cb4/.github/workflows/verification.yml#L22-L24)으로 `skipped`다. 러너·그룹 ID가 `null`이고 단계가 없다. 시작 21:51:44, 종료 21:51:43 KST로 역전된 시각은 그대로 보존하되 차이를 계산하지 않는다. 차단 건수에도 넣지 않는다.
+- PR에서는 `select-java`도 차단됐다. 문서 전용 변경으로 판정한 것이 아니다. PR과 `main` 모두 Java 행렬 7개와 `matrix-report`가 등록됐지만 실행되지 않았다.
 
 ## PR #12와 병합 직후 main
 
-PR의 `head.sha`와 `merge_commit_sha`를 실행의 `head_sha` 및 이벤트와 대조했다. 아래 네 실행은 모두 **시도 1**이며 워크플로와 모든 작업의 결론은 `failure`다.
+[PR #12](https://github.com/leejongyoung/egovframe-backport/pull/12)와 병합 후 `main`의 이전 기록이다. 아래 네 실행은 모두 **시도 1**이며 워크플로와 모든 작업의 결론은 `failure`다.
 
 - `pull_request` · PR #12: `44c69248246b9df9b2843afbab9031d5197c3da5`
 - `push` · `main`: `c784dcea9b3300bc26c9f1e00081c484b74d1f85` (18:38:56 KST 병합)
@@ -46,6 +64,21 @@ PR의 `head.sha`와 `merge_commit_sha`를 실행의 `head_sha` 및 이벤트와 
 
 [집계 도구](../tools/actions_usage.py)는 `--online`에서만 `gh api`로 이 저장소의 [시도별 작업 목록](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)을 GET 한다. Actions 읽기 권한이 필요하다. 작업 실행·재시도, 로그·산출물 다운로드, 결제 API 호출은 없다. `--save-input`은 선택 사항이다. 작업명·단계 내용·러너 이름·사용자 정의 라벨을 제외한 JSON만 `build/` 아래 새 파일에 보관한다. 기존 파일이 있으면 해당 `--online` 명령을 생략한다.
 
+**PR #13과 main**: PR·실행 메타데이터는 읽기 권한으로 대조한다. 저장한 작업 목록의 오프라인 집계도 종료 0, 미시작 19개·건너뜀 1개·미확인 0개여야 한다.
+
+```sh
+repo=leejongyoung/egovframe-backport
+gh api --method GET "repos/$repo/pulls/13" --jq '{head:.head.sha,base:.base.ref,merged_at,merge_commit_sha}'
+for run in 52524479804 52524479816 52524511508 52524511506; do
+  gh api --method GET "repos/$repo/actions/runs/$run/attempts/1" \
+    --jq '{id,run_attempt,name,event,head_branch,head_sha,created_at,status,conclusion}'
+done
+mise exec python@3.12.16 -- python -B -m tools.actions_usage --online \
+  --run 52524479804:1 --run 52524479816:1 --run 52524511508:1 \
+  --run 52524511506:1 --save-input build/phase14/01/attempts.json
+mise exec python@3.12.16 -- python -B -m tools.actions_usage --input build/phase14/01/attempts.json
+```
+
 **PR #12와 main**: `--input`에는 도구가 저장한 `실행 ID:시도 번호`별 JSON을 넣는다. 마지막 명령은 각 시도에서 러너·그룹 ID와 단계 수가 모두 0인 실패 작업 수를 센다. 차례대로 1, 8, 8, 1이다.
 
 ```sh
@@ -72,4 +105,4 @@ mise exec python@3.12.16 -- python -B -m tools.actions_usage --input build/phase
 
 - **종료 0:** 제공된 작업의 분류가 끝났다. CI 통과를 뜻하지 않는다. 완료한 작업 중 러너 ID가 양수이고 단계와 양쪽 시각이 있는 작업만 실행 시간에 포함한다. 러너와 단계가 없는 명시적 건너뜀은 미시작과 구분한다.
 - **종료 1:** 진행 중이거나 배정·단계·시각 근거가 불충분한 작업이 있다. 미확인 작업은 시간 합계에서 제외한다.
-- **종료 2:** 인수·권한·입출력 오류, 빈 목록, 한 페이지(100개)로 완결되지 않는 응답, 출처·시도·커밋 충돌, 작업 ID 중복 또는 시각 역전 등으로 집계하지 않았다.
+- **종료 2:** 인수·권한·입출력 오류, 빈 목록, 한 페이지(100개)로 완결되지 않는 응답, 출처·시도·커밋 충돌, 작업 ID 중복 또는 시각 역전 등으로 집계하지 않았다. 러너와 그룹이 배정되지 않고 단계가 없는 `completed / skipped` 작업만 시각 차를 계산하지 않아 역전을 허용한다.

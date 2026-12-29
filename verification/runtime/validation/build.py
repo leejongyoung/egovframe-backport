@@ -87,9 +87,13 @@ def compile_sources(temp, javac, jars, sources, *, debug=('-g',)):
     return [{'source_target': level, 'java': len(files)} for level, files in batches]
 
 
+def class_paths(files):
+    return {name for name in files if name.endswith('.class')}
+
+
 def compare(files, center, resources):
-    expected = {name for name in center if name.endswith('.class')}
-    actual = {name for name in files if name.endswith('.class')}
+    expected = class_paths(center)
+    actual = class_paths(files)
     if expected != actual:
         raise ValueError(f'센터와 클래스 경로 불일치: 누락 {sorted(expected - actual)}, 추가 {sorted(actual - expected)}')
     if files.keys() - actual != resources.keys() or any(files[name] != data for name, data in resources.items()):

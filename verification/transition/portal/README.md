@@ -4,7 +4,27 @@
 
 [실제 데스크톱·모바일 화면](screens/README.md) · [WAR별 의존성](../../../sbom/portal-dependencies.md) · [포장 명세](../../../sbom/portal.md) · [출처 관측서](../../../artifacts/portal-observation.md)
 
-## 통합 실행 결과
+## 영속 DB에서 업무 전환과 복귀
+
+[Phase 14](../../../contribution/phase14.md)의 두 WAR는 같은 신청·첨부·감사 이력을 읽는다. 미리보기는 외부 DB 없이 H2를 사용한다. [외부 Tomcat과 세 DB에서 복귀 확인](persistent/war.md)은 준비한 두 WAR와 일회용 시험 DB로 따로 실행한다. 전환 전에 받은 백업을 다른 DB에 복원하므로, 이행판에서 승인한 내용은 복귀한 기준판에 나타나지 않아야 한다. 해당 시점 이후의 운영 데이터를 자동 병합하는 절차가 아니다.
+
+- 최초 기동 시 신청 다섯 건과 합성 계정만 등록한다. [스키마 이행](src/main/java/org/egovframe/backport/portal/PortalSchema.java)은 버전이 기록된 1판을 2판으로 올린다. 이미 이행한 DB를 다시 초기화하거나, 버전이 없는 기존 DB를 임의로 갱신하지 않는다.
+- 신청자가 `requestKey`를 보내면 같은 계정에서 같은 키로 두 번째 신청을 할 수 없다(HTTP 409). 제목은 중복 가능하다. 두 승인자가 한 건을 동시에 처리해도 먼저 승인한 한 건만 기록한다.
+- 업무 신청함에서 신청 제목을 눌러 이력을 확인한다. 신청자는 대기 중인 본인 신청에만 파일 한 개를 올릴 수 있다. Excel 첫 열의 제목으로 일괄 신청하면 모든 행이 같은 트랜잭션에 들어간다. 신청·파일·승인 변경과 해당 감사 기록도 함께 확정하거나 취소한다.
+- 승인자는 오늘 집계를 다시 실행할 수 있다. 같은 날에는 기존 집계가 갱신된다. 기본 예약 시각은 한국 시간 자정이며 `portal.summary.cron`으로 변경한다. [화면별 사용법](screens/README.md)에서 제한과 권한을 확인한다.
+
+## Phase 14 실측
+
+| 공개 Boot | 외부 Tomcat | 공통 시험 | WAR 내장 JAR | 시험 경로에만 있는 JAR | 로그인한 JDK |
+| --- | --- | ---: | ---: | ---: | --- |
+| 3.5.16 | 10.1.55 | 54/54 | 63 | 33 | 17, 21, 25 |
+| 4.1.4 | 11.0.30 | 54/54 | 74 | 36 | 17, 21, 25 |
+
+두 판의 [JDK별 기동·로그인](jdks.md)은 6/6이다. 전체 시험은 JDK 17에서 실행했다. [Jakarta 대조](jakarta.md)에서는 각 판의 94개 클래스가 같은 Jakarta API 13종을 참조했다. [기동·메모리·응답 측정](measure.md)은 같은 장비에서 재는 방법이며 성능 보증이 아니다.
+
+[전환 자동화](upgrade.md)로 **PostgreSQL 17.6, MySQL 8.0.46, MariaDB 11.4.14 모두 복귀**를 확인했다. Linux의 MySQL 계열에서 대소문자를 구분하므로 두 스타터 모두 스키마와 같은 소문자 테이블 이름을 사용한다. 각 DB에서 기준판 신청과 첨부가 이행판에 보였고 승인 후에는 별도로 복원한 DB를 최초 WAR로 열어 승인 전 상태·재승인·신규 신청을 확인했다. 아래 `rollback` 명령은 H2에서 버전만 되돌리는 시험이다. 세 DB 복구 판정에는 `persistent.run`의 결과가 필요하다.
+
+## Phase 13 최초 실행 기록
 
 | 공개 Boot | 외부 Tomcat | 같은 시험 메서드 | WAR 내장 JAR | 시험 경로에만 있는 JAR |
 | --- | --- | ---: | ---: | ---: |
@@ -37,8 +57,9 @@ python3 -m verification.transition.portal.preview --run "$RUN" --phase migrated 
 다음 명령은 새 출력 파일을 지정해 실행한다. `parity`는 Maven·XML의 메서드와 의존성을, `rollback`은 실제 세 번의 JVM 기동과 계정 응답을 확인한다.
 
 ```sh
-python3 -m verification.transition.portal.parity --run "$RUN" --output build/phase13/23/parity.json
-python3 -m verification.transition.portal.rollback --run "$RUN" --output build/phase13/32/rollback.json
+python3 -m verification.transition.portal.parity --run "$RUN" --output build/phase14/parity.json
+python3 -m verification.transition.portal.rollback --run "$RUN" --output build/phase14/rollback.json
+python3 -m verification.transition.portal.persistent.run --run "$RUN" --engine all
 ```
 
 ## 네 모듈을 함께 쓸 때

@@ -1,0 +1,55 @@
+package org.egovframe.backport.portal;
+
+import java.time.Clock;
+import java.time.LocalDate;
+
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class WorkSummary {
+    public record Report(String day, long pending, long approved) {}
+
+    private static final String INSERT = """
+            insert into work_summary (report_day, pending_count, approved_count) values (?, 0, 0)
+            """;
+    private final JdbcTemplate jdbc;
+    private final Clock clock;
+    private final String reserve;
+
+    public WorkSummary(JdbcTemplate jdbc, Clock clock) {
+        this.jdbc = jdbc;
+        this.clock = clock;
+        String product = jdbc.execute((ConnectionCallback<String>) connection ->
+                connection.getMetaData().getDatabaseProductName());
+        this.reserve = switch (product) {
+            case "H2" -> """
+                    merge into work_summary (report_day, pending_count, approved_count)
+                    key (report_day) values (?, 0, 0)
+                    """;
+            case "PostgreSQL" -> INSERT + "on conflict (report_day) do update set pending_count = 0";
+            case "MySQL", "MariaDB" -> INSERT + "on duplicate key update pending_count = 0";
+            default -> throw new IllegalStateException("지원하지 않는 포털 DB: " + product);
+        };
+    }
+
+    @Scheduled(cron = "${portal.summary.cron:0 0 0 * * *}", zone = WorkSummarySchedule.ZONE)
+    @Transactional
+    public Report refresh() {
+        LocalDate day = LocalDate.now(clock);
+        // 정기·수동 실행이 겹쳐도 같은 날짜의 행을 먼저 잠근 뒤 최신 현황을 한 번에 읽는다.
+        jdbc.update(reserve, day);
+        Report report = jdbc.queryForObject("""
+                select count(case when status = 'PENDING' then 1 end),
+                       count(case when status = 'APPROVED' then 1 end)
+                from work_request
+                """, (row, index) -> new Report(day.toString(), row.getLong(1), row.getLong(2)));
+        jdbc.update("""
+                update work_summary set pending_count = ?, approved_count = ? where report_day = ?
+                """, report.pending(), report.approved(), day);
+        return report;
+    }
+}

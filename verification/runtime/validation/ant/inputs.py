@@ -1,4 +1,4 @@
-"""validation 0.9의 보관 기록을 대조한다. --home 두 경로를 지정하면 새 실험도 실행한다."""
+"""validation 0.9 보관 기록 대조. --controls는 로컬 컴파일러, --home은 Ant·Docker 대조도 실행한다."""
 
 import argparse
 import json
@@ -126,6 +126,8 @@ def audit(source, repository, historical, deps, assembly, ant_dir, variants):
     omitted = sorted(compiler['ivy'].keys() - {gav.split(':')[1] for gav in selected})
     return {
         'decision': 'HOLD', 'original_center_command_verified': False, 'recompiled': False,
+        'original_compile_inputs': {'status': 'UNAVAILABLE', 'compiler': None, 'jdk': None,
+                                    'bootclasspath': None, 'debug': None},
         'records_sha256': {'ant': ANT_REPORT, 'options': VARIANTS, 'receipt': rebuilt['receipt_sha256']},
         'git': {'commit': recovery['commit'], 'module_sha256': vi.MODULE_SHA256},
         'center': {key.name: pins[key] for key in (vi.POM, vi.SOURCES, vi.BINARY)},
@@ -154,16 +156,26 @@ def main():
     parser.add_argument('--deps', type=Path, default=ROOT / 'build/phase9/03/deps')
     parser.add_argument('--ant-dir', type=Path, default=ant.WORK)
     parser.add_argument('--variants', type=Path, default=options.WORK / 'options.json')
-    parser.add_argument('--home', nargs=2, type=Path, metavar=('BASE', 'OTHER'),
-                        help='같은 업데이트·다른 공급자의 JDK 8 절대 경로 두 개. 로컬 Docker 이미지도 필요')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--home', nargs=2, type=Path, metavar=('BASE', 'OTHER'),
+                      help='같은 업데이트·다른 공급자의 JDK 8 절대 경로 두 개. 로컬 Docker 이미지도 필요')
+    mode.add_argument('--controls', nargs=2, type=Path, metavar=('BASE', 'OTHER'),
+                      help='같은 업데이트·다른 공급자의 JDK 8 절대 경로 두 개. 컴파일러·실행 JDK·디버그 반복 대조')
+    parser.add_argument('--ecj', type=Path, help='--controls용 Tomcat 9.0.125의 ecj-4.20.jar')
     args = parser.parse_args()
-    homes = args.home
-    del args.home
+    homes, controls, ecj = args.home, args.controls, args.ecj
+    del args.home, args.controls, args.ecj
+    if ecj and not controls:
+        parser.error('--ecj는 --controls와 함께 지정하세요.')
     try:
         result = audit(**vars(args))
         if homes:
             from .pairs import experiment
             result['paired'] = experiment(result, homes, args.repository, args.historical, args.deps, args.ant_dir)
+            result['recompiled'] = True
+        elif controls:
+            from .pairs import compiler_controls
+            result['controls'] = compiler_controls(result, controls, args.repository, args.historical, args.deps, ecj)
             result['recompiled'] = True
     except (OSError, KeyError, ValueError, BadZipFile, ParseError, subprocess.SubprocessError) as exc:
         parser.exit(1, f'validation 0.9 입력 대조 실패: {exc}\n')

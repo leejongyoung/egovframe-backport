@@ -183,3 +183,23 @@ mise exec python@3.12.16 -- python -B -m verification.runtime.mvc43.run \
 ```
 
 `build/phase13/10/run-*/` 아래 각 조건의 `maven.log`와 `result.json`을 구분해 읽는다. B·C의 `source43/Presentation/org.egovframe.rte.ptl.mvc/target/org.egovframe.rte.ptl.mvc-4.3.2.jar`에서는 컴파일 출력, 내장 POM, `taglib.tld`를 확인한다. `mvc.differences`는 **센터 MVC 배포본 대비** 압축 해제 차이이며 두 대조군끼리의 일치와 구별한다. 최상위 `result.json`과 도구 종료 0은 위 세 판정이 맞았다는 뜻이다. **원본 빌드 실패는 그대로이며 후보는 HOLD**다.
+
+## 6. Validation을 제외하지 않고 MVC 리액터 복원하기
+
+5절 B·C와 달리 **원본과 파생본 모두** `-pl :org.egovframe.rte.ptl.mvc -am clean package`로 루트·logging·cmmn·Validation·MVC 다섯 프로젝트를 선택한다. JDK와 Maven, 오프라인 설정, 시험 생략 조건은 5절과 같다. `--assembly`에는 [Java 314개로 별도 조립한 Validation](../verification/runtime/validation/README.md)의 `spring-modules-validation-0.9.jar`와 `receipt.json`이 있는 디렉터리를 지정한다. 센터의 기본 JAR은 대조용이다.
+
+```bash
+export JAVA_HOME="$(mise exec python@3.12.16 -- python -B -m tools.jdks --home 8)"
+mise exec python@3.12.16 -- python -B -m verification.runtime.mvc43.run \
+  --objects build/phase5/runtime/objects.git --cache build/phase7/mvc-control.12xLvchD/repo-git \
+  --center build/phase7/center --assembly build/phase9/03
+```
+
+`build/phase14/12/run-*/`에 독립된 Git 사본과 캐시 두 개가 생긴다. `original`은 손대지 않는다. `reconstructed`에서만 조립본의 클래스 경로·major와 Git 리소스 10개, 조립 영수증을 대조한 뒤 `Presentation/spring-modules-validation/src/main/resources/`에 **클래스 418개만 추가**한다. 기존 파일·POM·MVC 코드는 바꾸지 않는다. `clean` 뒤에 Maven이 복사한 `target/classes`와 만든 Validation JAR의 클래스·리소스를 입력과 바이트 단위로 대조한다. 두 캐시 모두 실행 전후 Validation 0.9 좌표가 없어야 한다. 되돌리려면 해당 실행 디렉터리만 폐기한다.
+
+| `result.json`의 `runs` | Validation에서 복사하는 파일 | 도구가 요구하는 Maven 결과 |
+|---|---|---|
+| `original` | Git 리소스 10개 | Validation 성공, MVC만 `RteFieldChecks.java` 21·43행에서 실패(종료 1), MVC JAR 없음 |
+| `reconstructed` | 같은 10개와 조립 클래스 418개 | 5/5 성공(종료 0), MVC 소스 26개 컴파일, `RteFieldChecks.class` 포함 29개 클래스 패키징 |
+
+도구 종료 0은 **누락된 클래스를 보충한 파생본**에서만 같은 리액터 선택으로 MVC를 만들었다는 뜻이다. `supplement`는 별도 컴파일한 입력, `validation`은 이번 리액터가 만든 JAR, `mvc.differences`는 센터 MVC와의 차이다. 이는 원본만으로 빌드 성공, 센터의 실제 조립 명령 확인, 전체 모듈 복원 또는 회귀 시험 통과가 아니다. **4.3.2·5.1.0-Beta-2와 `egov.3` 모두 HOLD**다.

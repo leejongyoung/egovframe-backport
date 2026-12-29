@@ -95,7 +95,7 @@ mise exec python@3.12.16 -- python -m tools.receipt_archive archive \
   --input "$CAPTURE" --output "$FILE" --run "$RUN" --attempt "$ATTEMPT"
 ```
 
-[보관기](../tools/receipt_archive.py)는 ZIP 해시와 항목 목록, `revision.json`의 실행·러너·원본 정보를 확인하고 `work/result.json`의 프로젝트별 상태와 XML 합계·Maven 종료 코드를 [기존 판독기](../tools/native_compare.py)와 원장으로 대조한다. 실행기 오류나 일부 작업만 남은 시도는 거부한다. 원본·1차 대조군은 각각 3 OS × 2계열, 추가 진단은 Windows 두 계열과 macOS Beta-2만 대상이다.
+[보관기](../tools/receipt_archive.py)는 ZIP 해시와 항목 목록, `revision.json`의 실행·러너·원본 정보를 확인하고 `work/result.json`의 프로젝트별 상태와 XML 합계·Maven 종료 코드를 [기존 판독기](../tools/native_compare.py)와 원장으로 대조한다. 실행기 오류, 일부 작업만 남은 시도, 다른 시도의 ZIP이 섞인 폴더는 거부한다. 원본·1차 대조군은 각각 3 OS × 2계열, 추가 진단은 Windows 두 계열과 macOS Beta-2만 대상이다.
 
 - 영수증에는 실행·시도·검증 커밋, 구분, OS·아키텍처, 계열·원본 태그와 커밋, 산출물 ID·ZIP 해시, Maven 종료 코드, 프로젝트와 XML의 집계만 남긴다. 프로젝트 `SKIPPED`는 사례 `skipped`와 다르다. 실행되지 않은 프로젝트를 분모에 더하지 않는다.
 - `cases.json` 내용, 메서드명, 예외, 경로, 로그, 원시 XML, ZIP, 캐시나 소스는 옮기지 않는다. 기존 파일을 덮어쓰지 않는다. 같은 근거의 출력은 보관 시각과 경로에 관계없이 같다.
@@ -140,3 +140,23 @@ cat "$DEST/summary.md"
 | [추가 진단 52477356831](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1) | 3 | `2180ddcdba21bc9e2252ccb15e73affde590543a7079b82115944b1fd1c3d288` |
 
 세 시도를 원본 ZIP 15개와 보관 영수증 3개에서 각각 따로 복구했다. 복구본 6개의 오프라인 `verify`는 모두 종료 0이었다. 시도별 두 요약과 영수증은 각각 바이트 단위로 일치했고 입력 파일의 SHA-256은 바뀌지 않았다. [당시 Maven 성공](runtime/native/comparison.md)은 원본 **0/6**, 1차 대조군 **1/6**, 추가 진단 **0/3** 그대로다.
+
+### 세 시도 일괄 복구와 재대조
+
+`restore-all`은 위 표의 세 시도만 대상으로 한다. `ORIGINAL`, `CONTROL`, `DIAG`는 순서대로 원본·1차 대조군·추가 진단의 ZIP 폴더다. `RECEIPTS`에는 별도 보관한 `52468091367-1.json`, `52474598740-1.json`, `52477356831-1.json`만 둔다. 해시는 입력에서 새로 계산하지 않고 위 표의 고정값을 사용한다.
+
+```sh
+set -eu
+: "${ORIGINAL:?}" "${CONTROL:?}" "${DIAG:?}" "${RECEIPTS:?}"
+mkdir -p build/phase14/05
+BASE=$(mktemp -d build/phase14/05/recovery.XXXXXXXX)
+DEST="$BASE/paired"
+mise exec python@3.12.16 -- python -B -m tools.receipt_archive restore-all \
+  --original "$ORIGINAL" --control "$CONTROL" --diagnostic "$DIAG" \
+  --receipts "$RECEIPTS" --output "$DEST"
+mise exec python@3.12.16 -- python -B -m tools.receipt_archive verify-all --input "$DEST"
+```
+
+- 새 `DEST`에 시도별로 `실행ID-zips`와 `실행ID-receipt` 두 폴더를 만든다. 두 경로에서 독립적으로 복구한 영수증과 요약이 일치해야 세 시도의 당시 Maven 성공 수를 출력한다. 입력이 누락되거나 다른 시도의 자료가 섞이면 새 복구본 전체를 남기지 않는다. 이미 있는 폴더에 덮어쓰지 않는다.
+- 옮긴 복구본이나 이전에 같은 이름으로 보관한 여섯 폴더는 원본 없이 `verify-all`만 실행한다. 폴더·파일 추가나 누락, 링크, 고정 해시·원장·검증 커밋·요약과의 불일치는 실패다. ZIP이 만료되어 영수증만 남았다면 일괄 복구가 아니라 위의 **실행 시도별 복구**를 사용한다.
+- 두 명령 모두 종료 0은 **자료 일치**, 1은 처리 실패, 2는 인자 오류다. 실제 ZIP 15개와 영수증 3개로 일괄 복구하고 새 복구본과 기존 복구본을 각각 재대조한 결과 모두 종료 0이었다. 입력 18개의 SHA-256은 그대로였다. 새 호스팅 실행이나 배포 승인이 아니며 두 계열과 `egov.3` 모두 **HOLD**다.

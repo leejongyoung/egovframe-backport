@@ -1,6 +1,74 @@
 # 4.3.2 원본 전체 반복 빌드와 JAR 차이
 
-**2026-12-29 KST · 새 원본 빌드 두 번 모두 MVC 컴파일에서 실패했다.** 생성한 기본 JAR끼리는 27개 모두 같지만 전체 대상은 28개다. 센터와의 전체 SHA-256 일치는 0/27이다. [후보 판정](../contribution/candidate-board.md)은 **HOLD**다.
+**2026-12-29 KST · 새 원본 빌드 두 번 모두 MVC 컴파일에서 실패했다.** 기본 JAR 28개 중 27개만 반복 생성됐다. 누락 클래스를 따로 보충한 파생본끼리는 28개 모두 일치하지만 센터와 전체 SHA-256이 같은 JAR은 두 조건 모두 없다. [후보 판정](../contribution/candidate-board.md)은 **HOLD**다.
+
+## 14차 · 원본과 독립 조립 파생본을 각각 두 번 빌드
+
+`build/phase14/14/run-aO1KCGvR`의 네 실행은 같은 macOS arm64 호스트에서 소스·Maven 저장소·홈·임시 폴더를 분리했다. 13차 산출물이나 센터의 컴파일된 클래스를 빌드에 투입하지 않았다. JDK 8u514, Maven 3.9.16, UTC, `umask 022`, 고정 시각과 오프라인 `clean package` 조건은 아래 13차와 같다. **시험은 생략**했으며 독립 호스트 간 대조가 아니다.
+
+| 입력 | Maven 종료 a / b | 각 실행 성공 프로젝트 | a ↔ b 전체 SHA-256 일치 / 대상 | 각 실행 클래스 | 각 실행 센터 해시 일치 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Git 원본 | 1 / 1 | 30/31 | 27/28 | 460 | 0/27 |
+| validation 0.9 재컴파일 파생본 | 0 / 0 | 31/31 | 28/28 | 907 | 0/28 |
+
+- 원본 validation에는 클래스가 없고 `RteFieldChecks.java` 21·43행에서 `FieldChecks`를 찾지 못했다. MVC의 양쪽 미생성은 `missing-both`로 남겼다. 31개 프로젝트 중 POM 전용 3개만 JAR 분모에서 제외했다.
+- 파생본은 매번 [센터 소스의 Java 314개를 별도 컴파일](../verification/runtime/validation/README.md)했다. 각 조립 JAR의 SHA-256은 `b3c06ac97846a959057ab1ae196ee5f534ff9f7acb5a3f2373a351b4bc9f50a8`이다. 두 조립물과 08번 별도 대조 기록이 일치했다. 리소스 10개와 클래스 418개가 각 트리의 리소스 경로, `target/classes`, 최종 validation JAR에 같은 바이트로 들어갔다. **조립 JAR과 Maven이 만든 최종 JAR은 다른 파일**이다.
+- 네 실행에서 기본 JAR 26개는 그대로였다. 나머지는 validation 내용 변경과 MVC 29개 클래스 신규 생성이다. 파생본의 907개 클래스 경로는 센터와 같지만 바이트가 같은 것은 validation 209개와 dataaccess 3개다. MVC는 29개 모두 다르다. 클래스가 없는 JPA·MongoDB는 바이트코드 일치로 세지 않는다. `fdl.access`·`crypto`·`security`는 센터에 없는 리소스가 각 3개씩 있다.
+
+### 실제 기본 JAR 28개
+
+각 해시는 해당 조건의 a·b가 공유하는 전체 SHA-256의 앞 12자리다. 마지막 두 열은 파생본의 클래스 수와 센터의 같은 경로에서 **바이트가 다른 클래스 수**다. 같은 그룹이나 버전을 가정하지 않고 POM 좌표를 표시했다.
+
+| GAV | 원본 | 파생본 | 클래스 | 센터와 다름 |
+| --- | --- | --- | ---: | ---: |
+| `org.egovframe.boot:org.egovframe.access.spring.boot.starter:4.3.2` | e84b5f683c76 | e84b5f683c76 | 14 | 14 |
+| `org.egovframe.boot:org.egovframe.crypto.spring.boot.starter:4.3.2` | 9b837f23dd00 | 9b837f23dd00 | 16 | 16 |
+| `org.egovframe.boot:org.egovframe.security.spring.boot.starter:4.3.2` | c38246cc0d4d | c38246cc0d4d | 20 | 20 |
+| `org.egovframe.rte:org.egovframe.rte.bat.core:4.3.2` | 11166981a42c | 11166981a42c | 61 | 61 |
+| `org.egovframe.rte:org.egovframe.rte.fdl.access:4.3.2` | a9197a9b106e | a9197a9b106e | 16 | 16 |
+| `org.egovframe.rte:org.egovframe.rte.fdl.cmmn:4.3.2` | a265ebf39c2e | a265ebf39c2e | 21 | 21 |
+| `org.egovframe.rte:org.egovframe.rte.fdl.crypto:4.3.2` | 1a6b6b3dfdc4 | 1a6b6b3dfdc4 | 17 | 17 |
+| `org.egovframe.rte:org.egovframe.rte.fdl.excel:4.3.2` | dadc2e60e697 | dadc2e60e697 | 8 | 8 |
+| `org.egovframe.rte:org.egovframe.rte.fdl.filehandling:4.3.2` | d31b15e95f2a | d31b15e95f2a | 17 | 17 |
+| `org.egovframe.rte:org.egovframe.rte.fdl.idgnr:4.3.2` | aed7a82227d6 | aed7a82227d6 | 17 | 17 |
+| `org.egovframe.rte:org.egovframe.rte.fdl.logging:4.3.2` | b115d8646197 | b115d8646197 | 5 | 5 |
+| `org.egovframe.rte:org.egovframe.rte.fdl.property:4.3.2` | 550cf32cebea | 550cf32cebea | 5 | 5 |
+| `org.egovframe.rte:org.egovframe.rte.fdl.reactive:4.3.2` | 9c8365ab4203 | 9c8365ab4203 | 3 | 3 |
+| `org.egovframe.rte:org.egovframe.rte.fdl.security:4.3.2` | 3d4704415569 | 3d4704415569 | 37 | 37 |
+| `org.egovframe.rte:org.egovframe.rte.fdl.string:4.3.2` | 757ee47567fa | 757ee47567fa | 5 | 5 |
+| `org.egovframe.rte:org.egovframe.rte.fdl.xml:4.3.2` | 01704c4a1585 | 01704c4a1585 | 16 | 16 |
+| `org.egovframe.rte:org.egovframe.rte.itl.integration:4.3.2` | 39d4535c98e3 | 39d4535c98e3 | 66 | 66 |
+| `org.egovframe.rte:org.egovframe.rte.itl.webservice:4.3.2` | b9de60d19543 | b9de60d19543 | 39 | 39 |
+| `org.egovframe.rte:org.egovframe.rte.psl.data.jpa:4.3.2` | 55e0ed4c6c03 | 55e0ed4c6c03 | 0 | 0 |
+| `org.egovframe.rte:org.egovframe.rte.psl.data.mongodb:4.3.2` | ab24165c6e30 | ab24165c6e30 | 0 | 0 |
+| `org.egovframe.rte:org.egovframe.rte.psl.dataaccess:4.3.2` | 9b6f37e66cde | 9b6f37e66cde | 36 | 33 |
+| `org.egovframe.rte:org.egovframe.rte.psl.reactive.cassandra:4.3.2` | 520b96ca2f26 | 520b96ca2f26 | 2 | 2 |
+| `org.egovframe.rte:org.egovframe.rte.psl.reactive.mongodb:4.3.2` | 30b409fa7c3a | 30b409fa7c3a | 2 | 2 |
+| `org.egovframe.rte:org.egovframe.rte.psl.reactive.r2dbc:4.3.2` | e07425eedfff | e07425eedfff | 2 | 2 |
+| `org.egovframe.rte:org.egovframe.rte.psl.reactive.redis:4.3.2` | 65cceff19c02 | 65cceff19c02 | 2 | 2 |
+| `org.egovframe.rte:org.egovframe.rte.ptl.mvc:4.3.2` | 미생성 | cba44398630c | 29 | 29 |
+| `org.egovframe.rte:org.egovframe.rte.ptl.reactive:4.3.2` | 4461c51b6c1d | 4461c51b6c1d | 33 | 33 |
+| `org.egovframe.rte:spring-modules-validation:0.9` | be093b8a2ce6 | 1ef6ed907a48 | 418 | 209 |
+
+### 네 실행과 오프라인 재대조
+
+저장소 루트에서 [원본 캐시와 컴파일 의존성 12개](../verification/runtime/repeat.md), [08번 조립 경로 검사](../verification/runtime/validation/assembly.py)의 JSON을 준비한다. `--assembly`는 대조 전용 기록으로 Maven 입력이 아니다.
+
+```sh
+mkdir -p build/phase14/14
+out=$(mktemp -d build/phase14/14/run-XXXXXXXX)
+JAVA_HOME=$(mise exec python@3.12.16 -- python -B -m tools.jdks --home 8)
+export JAVA_HOME
+mise exec python@3.12.16 -- python -B -m tools.repeat_build --line line43 \
+  --repository build/phase7/maven43 --work "$out/original" || test "$?" -eq 1
+mise exec python@3.12.16 -- python -B -m tools.repeat_build --line line43 \
+  --repository build/phase7/maven43 --work "$out/overlay" \
+  --rebuild-validation build/phase9/03/deps --center build/phase7/center
+mise exec python@3.12.16 -- python -B -m verification.runtime.repro43.pair \
+  --work "$out" --assembly build/phase14/08/assembly-GFJgXQIb
+```
+
+보관본만 재대조하려면 `out=build/phase14/14/run-aO1KCGvR`로 마지막 명령만 사용한다. [대조기](../verification/runtime/repro43/pair.py)는 원본과 파생본의 Git 파일·로그·실제 산출물·센터 원장을 다시 읽고 파생본에는 확인한 조립 클래스만 허용한다. `build/phase14/14/comparison-zrrvp5f9/report.json`의 `modules`에 좌표별 네 파일의 해시와 미생성, 센터 해시, 각 해시의 비압축 내용 차이를 기록했다. 새 실행은 별도 폴더를 만든다. 종료 0은 두 조건 모두 로컬 반복 충족, **1은 반복 미충족(이번 원본 MVC 미생성)**, 2는 입력·대조 오류다. 파생본 성공은 원본 실패를 지우거나 센터의 조립 방법을 증명하지 않는다.
 
 ## 13차 · 태그 그대로 전체 모듈 두 번 빌드
 

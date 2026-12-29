@@ -11,9 +11,10 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
+from tools.excel_coverage import OUTCOMES, beta_inventory
 from tools.phase2 import ROOT
 from tools.runtime43_tests import tree_sha256
-from tools.windows_cases import MODULE, PACKAGE, REVISION, TESTS
+from tools.windows_cases import MODULE, PACKAGE, REVISION, TESTS, windows_methods
 from verification.runtime.native.run import apply_controls
 
 
@@ -27,6 +28,8 @@ TREES = {'original': '71393f39e36b629a2e66e9f2df5b2309705ca71e7736eabeb54ee75995
          'control': '510f56e137d73f12cc2609136174f71942e5a903373852447a96fbb8cc3d388b'}
 METHODS = ('testIOUtils', 'testLineIterator', 'testUserAuthentication', 'testCaching', 'testCaching1', 'testCaching3')
 SELECTOR = JAVA.stem + '#' + '+'.join(METHODS)
+STREAM = SUITE + '#testIOUtils'
+RUNTIME = {'os.name': 'Linux', 'os.arch': 'aarch64', 'java.specification.version': '17'}
 
 
 def audit(source, kind):
@@ -74,28 +77,87 @@ def prepare(work, run):
     return dict(original_input=original, control_input=audit(source, 'control'), patches=patches)
 
 
-def outcomes(xml):
-    suite = ET.fromstring(xml)
-    required = {'os.name': 'Linux', 'os.arch': 'aarch64', 'java.specification.version': '17',
-                'basedir': '/tmp/control/' + MODULE.as_posix(), 'test': SELECTOR, 'egov.offline.control': PATCH_SHA}
-    for key, expected in required.items():
-        if [p.get('value') for p in suite.findall(f"properties/property[@name='{key}']")] != [expected]:
-            raise ValueError(f'로컬 대조군 실행 속성 불일치: {key}')
+def suite_cases(suite, owner, required):
+    properties = suite.findall('properties/property')
+    props = {p.get('name'): p.get('value') for p in properties}
+    if (len(props) != len(properties) or any(props.get(k) != v for k, v in required.items())
+            or ('test' not in required and ('test' in props or 'egov.offline.control' in props))):
+        raise ValueError(f'{owner}: 실행 속성 중복·불일치')
     results = {}
     for case in suite.findall('testcase'):
-        name = case.get('name')
+        cls = case.get('classname', '')
+        key = f"{cls}#{case.get('name')}"
         states = [node.tag for node in case if node.tag not in ('system-out', 'system-err')]
-        if (case.get('classname') != SUITE or name in results or len(states) > 1
-                or states and states[0] not in ('failure', 'error', 'skipped')):
-            raise ValueError('다른 시험·중복·재시도 또는 결과 유형 불일치')
-        results[name] = states[0] if states else 'passed'
+        if (cls.partition('$')[0] != owner or key in results or len(states) > 1
+                or states and states[0] not in OUTCOMES):
+            raise ValueError(f'{key}: 다른 시험·중복·재시도 또는 결과 유형 불일치')
+        results[key] = states[0] if states else 'passed'
     counts = Counter(results.values())
-    if (suite.tag != 'testsuite' or suite.get('name') != SUITE or set(results) != set(METHODS)
-            or suite.get('tests') != str(len(METHODS)) or suite.get('flakes', '0') != '0'
-            or any(suite.get(key) != str(counts[state]) for key, state in
-                   [('errors', 'error'), ('failures', 'failure'), ('skipped', 'skipped')])):
-        raise ValueError('선별 시험 명단·집계 불일치')
+    if (suite.tag != 'testsuite' or suite.get('name') != owner or not results
+            or suite.get('tests') != str(len(results)) or suite.get('flakes', '0') != '0'
+            or any(suite.get(field) != str(counts[state]) for state, field in OUTCOMES.items())):
+        raise ValueError(f'{owner}: 시험 명단·집계 불일치')
     return results
+
+
+def outcomes(xml):
+    required = {**RUNTIME, 'basedir': '/tmp/control/' + MODULE.as_posix(),
+                'test': SELECTOR, 'egov.offline.control': PATCH_SHA}
+    results = suite_cases(ET.fromstring(xml), SUITE, required)
+    if results.keys() != {f'{SUITE}#{method}' for method in METHODS}:
+        raise ValueError('선별 시험 명단 불일치')
+    return {key.partition('#')[2]: state for key, state in results.items()}
+
+
+def external_failure(suite, line):
+    error = suite.find(f"testcase[@classname='{SUITE}'][@name='testIOUtils']/error")
+    frame = f'at {SUITE}.testIOUtils({JAVA.name}:{line})'
+    if (error is None or error.get('type') != 'java.net.UnknownHostException'
+            or error.get('message') != 'commons.apache.org'
+            or not any(row.strip() == frame for row in (error.text or '').splitlines())):
+        raise ValueError('외부 주소 해석 오류와 원본 위치 불일치')
+    return dict(type=error.get('type'), host=error.get('message'), line=line)
+
+
+def retained(source, kind):
+    inputs = audit(source, kind)
+    module = source / MODULE
+    inventory = beta_inventory(module)
+    reports = module / 'target/surefire-reports'
+    expected = {f'TEST-{owner}.xml': owner for owner in inventory['suites']}
+    if {path.name for path in reports.glob('TEST-*.xml')} != expected.keys():
+        raise ValueError(f'{kind}: 소스 선언과 XML 목록 불일치')
+    required = {**RUNTIME, 'basedir': str(module.resolve()), 'java.version': '17.0.20.1'}
+    cases, hashes = {}, {}
+    evidence = dict(source=inputs, xml=len(expected))
+    for name, owner in expected.items():
+        xml = (reports / name).read_bytes()
+        hashes[name] = sha256(xml).hexdigest()
+        suite = ET.fromstring(xml)
+        cases.update(suite_cases(suite, owner, required))
+        if kind == 'original' and owner == SUITE and cases.get(STREAM) == 'error':
+            evidence['external_failure'] = external_failure(suite, inputs['sites']['testIOUtils']['line'])
+    if sorted(cases) != inventory['methods']:
+        raise ValueError(f'{kind}: @Test 선언과 XML의 클래스#메서드 불일치')
+    evidence.update(xml_tree_sha256=tree_sha256(hashes), totals=dict(Counter(cases.values())))
+    return cases, evidence
+
+
+def comparison(original, control, windows):
+    if original.keys() != control.keys() or STREAM not in original or not windows <= original.keys():
+        raise ValueError('원본·대조군 시험 ID 불일치')
+    changed, unexpected = {}, {}
+    ids = sorted(original)
+    for key in ids:
+        state = 'skipped' if key in windows else 'passed'
+        pair = (original[key], control[key])
+        if pair[0] != pair[1]:
+            changed[key] = pair
+        expected = ('error', 'passed') if key == STREAM else (state, state)
+        if pair != expected:
+            unexpected[key] = pair
+    return dict(case_ids=ids, unchanged=len(ids) - len(changed), changed=changed,
+                windows_only=sorted(windows), unexpected=unexpected, matches=not unexpected)
 
 
 SCRIPT = r'''
@@ -149,6 +211,8 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--audit-original', type=Path, help='원본 소스 루트, 읽기 전용')
     mode.add_argument('--audit-control', type=Path, help='대조군 소스 루트, 읽기 전용')
+    mode.add_argument('--compare', type=Path, nargs=2, metavar=('ORIGINAL', 'CONTROL'),
+                      help='보존한 원본·대조군 소스 루트의 모듈 전체 시험 ID와 XML 결과 대조')
     mode.add_argument('--prepare', action='store_true', help='태그 사본에 대조 패치만 적용·확인')
     mode.add_argument('--run', action='store_true', help='새 사본에서 격리 시험까지 실행')
     args = parser.parse_args()
@@ -157,8 +221,15 @@ def main():
         status = 0
         if args.audit_original or args.audit_control:
             result['input'] = audit(args.audit_original or args.audit_control, 'original' if args.audit_original else 'control')
+        elif args.compare:
+            original, result['original'] = retained(args.compare[0], 'original')
+            control, result['control'] = retained(args.compare[1], 'control')
+            windows = {f'{cls}#{method}' for cls, names in windows_methods(args.compare[0]).items() for method in names}
+            delta = comparison(original, control, windows)
+            result.update(evidence='retained-linux-arm64-pair', decision='HOLD', comparison=delta)
+            status = int(not delta['matches'])
         else:
-            out = BUILD / 'phase13/18'
+            out = BUILD / 'phase14/22'
             out.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=out) as tmp:
                 work = Path(tmp)

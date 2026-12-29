@@ -3,6 +3,7 @@ import unittest
 from collections import Counter
 
 from tools import catalog, review_coverage, review_routes, support_calendar
+from tools.reconcile import Detail
 
 
 class ReviewRouteTests(unittest.TestCase):
@@ -104,11 +105,32 @@ class ReviewRouteTests(unittest.TestCase):
         self.assertEqual(details['enterprise_documentation'], 'not-listed')
         self.assertEqual(details['oss_mentions'], note)
         self.assertEqual(details['oss_not_mentioned'], other)
+        self.assertEqual(details['oss_mention_scope'], 'some')
         self.assertEqual(details['boot_4.1.4_product_mention'], 'not-mentioned')
         self.assertEqual(details['center_mention'], 'not-mentioned')
         del sources[other]
         with self.assertRaises(KeyError):
             review_routes.vendor_evidence(row, self.public, self.schedules, sources)
+
+    def test_center_actions_are_document_and_line_specific_not_decision_sources(self):
+        old, beta = self.rows['4.3.2'], self.rows['5.1.0-Beta-2']
+        key = beta['line'], beta['cve']
+        actions = {key: Detail('egov.2', beta['project'], beta['severity'])}
+        docs = [('notice', {}), ('faq', actions)]
+
+        def evidence(row):
+            values = review_routes.center_evidence(row, docs)
+            return dict(zip(review_routes.CENTER_FIELDS, values, strict=True))
+
+        self.assertEqual(evidence(old)['faq_action'], 'not-listed')
+        details = evidence(beta)
+        self.assertEqual(details['notice_action'], 'not-listed')
+        self.assertEqual(details['faq_action'], 'egov.2')
+        self.assertEqual(details['decision_source'], '')
+        self.assertEqual(details['source_relation'], 'absent')
+        actions[key] = actions[key]._replace(project='Spring Security')
+        with self.assertRaisesRegex(ValueError, '제품 불일치'):
+            evidence(beta)
 
     def test_patch_order_is_numeric_and_only_within_listed_minor(self):
         compare = review_routes.compare_public

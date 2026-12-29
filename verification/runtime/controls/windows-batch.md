@@ -53,6 +53,38 @@ mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-pat
 - `path_matrix`는 일반 경로 사본에서만 수행한다. 드라이브 절대·상대 경로, UNC, 상위 경로는 파싱만 한다. 원문·`file:///C:/inputs/x.csv`·드라이브 뒤 추가 콜론은 설정 단계에서 Windows의 `InvalidPathException`과 위치를 확인한다. UNC 접근이나 외부 파일 쓰기는 없다.
 - 임시 사본은 `build/phase13/14` 아래에 만들고 정리한다. Linux 쓰기는 각 컨테이너의 `/tmp`, Windows 쓰기는 사본별 임시 디렉터리에만 둔다. 종료 0은 **선택한 대조 조건 일치**(예상 실패 포함), 1은 시험·파일 대조 실패, 2는 플랫폼·입력·컴파일·실행 환경 오류다. Windows 전체 171건의 해결 근거가 아니다.
 
+## Phase 14 · 18 — 경로별 읽기와 이식 가능한 대조
+
+**Windows x64 신규 실행 미실시 · HOLD.** 이전 실행의 169·169·170/171은 그대로 둔다. [실행기](batch-path/run.py)는 Phase 13과 같은 ZIP 3개와 Beta-2 입력을 읽고, 새 임시 사본만 `build/phase14/18`에 만든다. 안내문 원문과 예시 한 곳만 바꾼 사본에서 각각 원래 6개 메서드를 대조한다. 과거 ZIP만 읽는 `--history-only`는 새 시험이 아니다.
+
+| [JDK 17 대조](batch-path/Guidance.java) | Linux arm64 기대값 | Windows x64 기대값 |
+| --- | --- | --- |
+| 원문 `file:./inputs/csvData.csv` | 6/6, 의도와 다른 `file:.` 하위에 기록 | 5/6, 105행 단언 실패와 설정 시 `InvalidPathException` 위치 4, 쓰기 없음 |
+| `./inputs/csvData.csv` 사본 | 6/6, 일반 경로·역슬래시·한글·공백·한글과 공백·URI 변환 6개 읽기 | 6/6, 같은 6종. 역슬래시는 파일명 일부가 아닌 폴더 구분자 |
+| 절대 파일 URI 문자열과 `file:///C:/inputs/x.csv` | 상대 경로로 해석, 쓰지 않음 | 위치 4에서 거부, 쓰지 않음 |
+| UNC | 역슬래시 포함 상대 경로로 파싱만 | 기본은 UNC 루트 확인만, 선택 시 같은 파일을 로컬 공유로 다시 읽음 |
+
+`path_matrix`는 경로별 설정·파싱 결과다. 드라이브 절대·상대, 상위 경로, 추가 콜론도 비교한다. `readback`에는 실제 writer 종료 후 확인한 상대 대상과 원시 바이트의 16진수가 남는다. `sample,17` 한 줄과 Linux LF 또는 Windows CRLF가 정확히 일치해야 한다. `decoded-uri`는 한글·공백·`+`·문자 그대로의 `%20`이 있는 파일의 절대 URI를 `Path.of(uri)`로 한 번만 변환해 writer에 넘긴다. 제품이 URI를 자동 변환한다는 의미가 아니다.
+
+```bash
+# 저장소 루트에서, 새 결과 파일 사용. Linux arm64는 위의 로컬 Docker 조건을 따른다.
+mkdir -p build/phase14/18
+out=$(mktemp build/phase14/18/linux-XXXXXXXX)
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-path.run > "$out"
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-path.run --compare "$out"
+```
+
+Windows는 위 `--native-windows`를 사용한다. 기본은 `unc_readback: not-run`이다. 별도 승인된 일회용 Windows x64 환경에서만, **이미 존재하는** `\\127.0.0.1\egov-batch`가 이 작업 전용 `build\phase14\18\readback` 로컬 폴더를 가리키며 해당 계정만 루프백으로 읽을 수 있을 때 아래 명령을 쓴다. 외부 공유·관리 공유·네트워크 격리 해제는 사용하지 않는다. 공유를 만들거나 접근 권한을 바꾸지 않는다. 로컬 경로로만 쓰고 닫은 뒤 두 디렉터리와 파일의 동일성을 `Files.isSameFile`로 검사하고 UNC 경로로 다시 읽는다. **UNC 쓰기 검사가 아니다.** 경로·권한 문제를 건너뛰거나 대체하지 않는다.
+
+```powershell
+# PowerShell 7, 저장소 루트
+$out = "build/phase14/18/windows-$([guid]::NewGuid()).json"
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-path.run --native-windows --loopback-unc > $out
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-path.run --compare $out --require-unc
+```
+
+`--compare`는 어느 OS에서든 같은 ZIP·원장·원본 Batch 소스, Linux 결과라면 기존 이미지 ID 파일을 기준으로 저장한 JSON 한 개를 다시 대조한다. Java나 Docker를 실행하거나 기록의 실행 호스트를 인증하지 않는다. `--require-unc`는 파싱만 했거나 Linux에서 실행한 결과를 거부한다. 종료 0은 선택한 대조 일치, 1은 시험·경로·내용 불일치 또는 필수 UNC 읽기 미실행, 2는 잘못된 입력·환경이다. 전체 Batch 통과나 배포 승인과 구분한다.
+
 ## 같은 작업의 근거만 읽기
 
 [진단기](windows_batch.py)는 시험이나 셸 명령을 실행하지 않는다. `Batch/org.egovframe.rte.bat.core`의 POM과 `src/` 270개 파일을 경로·SHA-256으로 고정하고 [Surefire 3.6.0의 기본 선택](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L1097-L1108)에 해당하는 `*Test.java` 48개·`@Test` 171개의 클래스·메서드와 선언 행을 구한다. `*Tests.java` 표본이나 [#497](../../../contribution/review-497.md)의 선별 실행은 더하지 않는다.

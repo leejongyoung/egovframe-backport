@@ -23,13 +23,14 @@ python3 -m unittest discover -s tests -p 'test_rights_gate.py'
 ## SPDX 선언과 LICENSE·NOTICE 근거 분리
 
 ```sh
-out=build/phase13/41
+out=build/phase14/52
 mise exec python@3.12.16 -- python -B -m tools.license_evidence --repository build/phase3/maven \
   --parent-repository build/phase7/maven43 --parent-repository build/phase7/maven51 \
   --release-poms build/release-poms --central build/phase9/15/central \
   --output "$out/license-evidence.csv" --text-index "$out/license-texts.csv" \
   --source-index "$out/source-headers.csv" --review-groups "$out/review-groups.csv" \
-  --file-review "$out/file-review.csv" --priority-review "$out/priority-review.csv"
+  --file-review "$out/file-review.csv" --priority-review "$out/priority-review.csv" \
+  --redistribution-review "$out/redistribution-review.csv"
 mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_license_evidence.py'
 ```
 
@@ -60,6 +61,24 @@ mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_lic
 - 총 **34,926개 파일**, 단서가 있는 첫 주석 **283종**입니다. 같은 GAV에서 여러 유형이 나올 수 있습니다. 조사한 파일에 `apache-phrases`만 나온 GAV는 94개, `no-clue`도 나온 경우 216개, `other-clues`도 나온 경우 4개, 세 유형 모두 나온 경우 8개입니다.
 - `source-headers.csv`는 GAV·`finding`·`header_sha256`별로 `files`를 셉니다. 소스 JAR의 `sources_sha256`과 `example_entry`의 전체 파일 해시 `example_file_sha256`을 먼저 대조합니다. `header_sha256`은 UTF-8 BOM과 앞 공백을 제외하고 첫 `/* … */` 또는 연속된 `//` 주석의 구분자를 포함한 원본 바이트 기준입니다. 내부 개행·공백 차이도 구별합니다. **본문은 저장하지 않습니다.** 단서가 없거나 주석을 읽지 못하면 주석 해시는 비웁니다. 두 번째 주석·코드 본문·다른 파일 형식은 조사 범위가 아닙니다.
 - 첫 주석의 SPDX 표시는 Apache-2.0 단일 표기(`spdx-apache`)와 복합식 등 별도 대조 대상(`spdx-review`)을 구분합니다. 이번 조사에서는 두 유형 모두 0건입니다. `unreadable`(주석 해독 불가), `archive-unknown`(원장 해시 또는 캐시 누락), `no-jvm-source`(대상 확장자 없음)도 각각 0건입니다. 뒤 두 경우는 파일 수 0으로 표시하며, 미조사 자료를 `no-clue`로 세지 않습니다.
+
+### 우선 39개의 재배포 근거 · Phase 14-52
+
+**2026-12-29 대조 결과: 4.3.2 38개와 Beta-2 1개 모두 보류입니다.** `--redistribution-review`는 같은 실행의 `--priority-review`에서 뽑은 GAV마다 기본 JAR(`binary`)과 소스 JAR(`sources`)을 한 행씩 기록합니다. 78행은 검토할 형태를 나눈 것이지 78개 모듈이나 별도 승인 건수가 아닙니다. 위 명령으로 만든 기존 여섯 표는 `build/phase13/41/` 보관본과 바이트까지 같았습니다.
+
+| 대상 | 확인한 근거 | 미확인 사항과 다음 요청 |
+| --- | --- | --- |
+| Integration 37개 · 기본 JAR | 모두 주 LICENSE 문구와 배포 버전이 맞는 NOTICE가 있습니다. 공개판과 LICENSE는 같지만 NOTICE의 저작권 연도가 다릅니다. 16개에서 공개판과 클래스 내용 40개가 다르고 공개판에만 있는 클래스는 2개입니다. | 공급자에게 37개 각각의 연도 변경 근거를 요청합니다. 클래스가 다른 16개는 경로별로 빌드 입력·옵션과 변경 내역을 확인합니다. 클래스 차이를 곧바로 소스 수정으로 보지 않습니다. |
+| Integration 37개 · 소스 JAR | 공개판과 센터판 모두 NOTICE가 없고, LICENSE도 36개는 양쪽 미발견, SFTP만 양쪽에 같은 JSch 사본이 있습니다. 공개판과 1,905개 소스가 같고 Core 5개 파일은 내용이 다르지만 첫 주석의 Apache 문구와 주석 해시는 같습니다. | 37개 모두 주 사본과 NOTICE의 별도 제공 위치 또는 비대상 근거가 필요합니다. Core 5개는 파일별 수정 주체·권리와 변경 표시 위치를 묻습니다. 첫 주석 외 위치의 표시 여부는 미확인입니다. SFTP는 소스의 JSch 조건 유지와 기본 JAR 동봉 문서의 재현을 나눠 확인합니다. |
+| Data Commons · 양쪽 | 두 NOTICE의 `2.7.18`은 기본 버전만 나타냅니다. 소스 522개 모두 클래스가 가리키지만, 반대로 클래스 867개 중 6개는 같은 경로의 소스가 없습니다. | `trace_entries`의 클래스 6개별 원본·생성 과정과 고지, 부모 선언과 기본 버전 고지의 센터 수정분 적용 범위를 확인합니다. 소스의 `https//` 표기는 별도로 대조합니다. |
+| Data JPA · 양쪽 | 클래스 877개와 소스 199개 모두 경로가 연결됩니다. 두 NOTICE는 본문까지 같아도 제목 `2.7 M2`가 배포 버전과 다릅니다. | [JPA 문의안](../contribution/rights-request.md)처럼 제목의 대상·판본과 각 형태에 유지할 원문, 수정 표시를 요청합니다. Commons와 JPA 모두 부모 선언이 수정분에도 적용되는지, 조건부 소스 제공 대상과 방법이 무엇인지 확인합니다. |
+
+`redistribution-review.csv`는 다음 순서로 사용합니다.
+
+1. **대상 고정:** [잠금 원장](../artifacts/provenance.md)과 원본 태그를 대조한 뒤 `priority-review.csv`와 GAV·POM·기본 JAR·소스 JAR SHA-256으로 연결합니다. 39개 모두 `pair=match`였지만 이는 수정 커밋·빌드 대응의 증명이 아닙니다. `assessment_sha256`은 [권리 관문](#비공개-최신-검토표-연결)의 좌표별 대조값이며 새 표나 실제 전달 후보의 해시가 아닙니다.
+2. **형태별 관측:** `texts`는 해당 JAR 안의 본문 위치와 해시입니다. `apache_text`의 `phrases`는 기본 39개·소스 2개이며 전문 일치나 배포 시 사본 제공을 보증하지 않습니다. `notice_titles`는 `경로:제목 버전:대조 결과`입니다. `linked_entries`는 [SourceFile 경로가 연결된](notice-audit.md) 클래스 3,852개 또는 소스 2,397개입니다. `trace_entries`는 미연결 경로입니다. 소스 쪽 34개 GAV의 234개는 모두 `package-info.java`로, 패키지 설명·주석과 빌드 포함 범위를 확인합니다. 기본 JAR 쪽 6개와 상계하지 않습니다.
+3. **공개판 차이:** `public_*`는 [Integration](integration.md)만 **동일 형태끼리** 대조합니다. 빈칸은 대상 밖이고 `absent`는 양쪽 미발견입니다. `public_jar_sha256`은 비교 기준일 뿐 실제 분기 원본으로 확정하지 않습니다. `equal_code`는 같은 경로·내용의 파일 수, `changed_code`는 같은 경로에서 내용이 다른 파일, `public_only`·`center_only`는 한쪽에만 있는 경로입니다. `changed_source_headers`는 `경로:공개판 단서:주석 SHA-256:센터판 단서:주석 SHA-256`입니다. 목록은 `;`로 구분합니다.
+4. **남은 근거:** `form_requests`는 공급자와 개발·법무가 확인할 항목입니다. `delivery_requests`에 따라 배포 담당자는 원본 전달과 수정·재포장을 구분해 실제 후보 해시·수신처·용도와 사본·변경 표시·귀속 위치를 대조합니다. 별도 담당자 기록을 입력받지 않으므로 39개 모두 `source_mapping`·`licensing`·`redistribution`은 `absent`, `status=hold`입니다. 양쪽 중 한쪽만 설명한 회신으로 해제하지 않습니다. **권리 충족 0/322, 두 계열과 `egov.3` 모두 보류**입니다.
 
 ### 현행 우선 39개: 기본·소스 JAR별 요청 · Phase 13
 
@@ -136,7 +155,7 @@ mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_lic
 `parent_check=verified`인 Spring Data 4건에서 모듈부터 첫 선언까지 **상위 참조 6개, 서로 다른 부모 POM 4개**를 오프라인으로 대조했습니다. Commons 두 버전은 한 단계, MongoDB와 JPA는 센터 중간 부모를 거쳐 두 단계입니다. Commons·MongoDB는 `spring-data-parent:2.7.18`, JPA는 `spring-data-parent:3.5.13`에서 `Apache License, Version 2.0`과 [공식 주소](https://www.apache.org/licenses/LICENSE-2.0)를 함께 확인했습니다. `parent_chain`은 자식에 가까운 순서로 `GAV@SHA-256`을 나열하며, `parent_license_url`은 원문 대조 때만 채웁니다.
 
 - `--parent-repository`는 [부모 POM 4개](notices.md#직접-라이선스-선언이-없는-spring-data-4건)를 보관한 Maven 저장소마다 한 번 지정합니다. 각 단계의 좌표·해시·참조와 부모의 `pom` 패키징을 확인하고, 중간에 다른 선언이 있거나 필수 POM 누락·동일 좌표 사본 간 불일치가 있으면 종료 코드 2로 중단합니다. 기존 CSV를 새 결과로 쓰지 마세요.
-- `--priority-review` 없이 부모 저장소 옵션을 생략하면 자식 POM 해시에 연결된 조사 기록만 인용합니다(`recorded`, `parent-chain` 재대조 필요). 부모 근거가 없는 행의 `parent_check`는 비웁니다. `--output`의 기본값은 `build/phase13/41/license-evidence.csv`입니다. 나머지 출력은 같은 디렉터리에 서로 다른 파일명으로 지정합니다. 종료 0은 조사 완료이지 승인이 아닙니다. 입력·출력 오류(종료 2) 시 이전 표를 사용하지 말고 전부 다시 생성하세요.
+- `--priority-review` 없이 부모 저장소 옵션을 생략하면 자식 POM 해시에 연결된 조사 기록만 인용합니다(`recorded`, `parent-chain` 재대조 필요). 부모 근거가 없는 행의 `parent_check`는 비웁니다. `--output`의 기본값은 `build/phase14/52/license-evidence.csv`입니다. 나머지 출력은 같은 디렉터리에 서로 다른 파일명으로 지정합니다. `--redistribution-review`는 `--priority-review`가 필요합니다. 종료 0은 조사 완료이지 승인이 아닙니다. 입력·출력 오류(종료 2) 시 이전 표를 사용하지 말고 전부 다시 생성하세요.
 - `verified`는 POM 문서 간 연결을 뜻합니다. `relativePath`를 따라 빌드하거나 Maven 유효 모델을 계산하지 않습니다. **센터 수정분에도 같은 조건이 적용되는지는 미확정**입니다.
 
 ### 검토 요청 나누기

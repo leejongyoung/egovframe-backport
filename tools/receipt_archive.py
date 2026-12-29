@@ -1,6 +1,7 @@
-"""원장에 등록한 호스팅 시험 한 시도의 최소 집계를 오프라인으로 보관·복구·대조한다."""
+"""원장에 등록한 호스팅 시험의 최소 집계를 오프라인으로 보관·복구·대조한다."""
 
 import argparse
+from contextlib import contextmanager
 import csv
 import hashlib
 import json
@@ -17,6 +18,12 @@ HEADER = ('run', 'attempt', 'commit', 'artifact', 'id', 'zip_sha256', 'maven_exi
           'xml', 'tests', 'passed', 'failures', 'errors', 'skipped')
 ARTIFACT = re.compile(r'(original|control|diagnostic)-(linux|macos|windows)-(line43|line51)-([1-9][0-9]*)')
 DIAGNOSTIC = {('windows', 'line43'), ('windows', 'line51'), ('macos', 'line51')}
+# verification/retention.md에 별도 기록한 native-receipt-v1 해시. 입력 사본에서 계산하지 않는다.
+HISTORY = {
+    'original': (native.RUNS['original'], '08b97c607cedd736435e9bfe8ad26f6d34ff7a114b5272ec65582486b4c4dde0'),
+    'control': (native.RUNS['control'], '10eaf2fe067ffee610dc5eb33b02addbdea0a750f4fc3b0d5a6c4af7069d9327'),
+    'diagnostic': (native.DIAGNOSTIC, '2180ddcdba21bc9e2252ccb15e73affde590543a7079b82115944b1fd1c3d288'),
+}
 
 
 def approved(run, attempt, pins):
@@ -91,6 +98,8 @@ def from_zips(source, run, attempt):
         raise ValueError('일반 ZIP 폴더 필요')
     pins = native.sources()
     record = approved(run, attempt, pins)
+    if {p.name for p in source.iterdir() if p.suffix.lower() == '.zip'} != {f'{n}.zip' for n in record['jobs']}:
+        raise ValueError('원장과 ZIP 목록 불일치')
     for name, job in record['jobs'].items():
         summary, _ = read_job(source / f'{name}.zip', record, job, pins[job['line']])
         job['reactor'] = summary['reactor']
@@ -164,6 +173,24 @@ def verify(path, digest, run, attempt):
     return raw, record
 
 
+@contextmanager
+def new_folder(output):
+    output.mkdir(mode=0o700)
+    complete = False
+    try:
+        yield
+        complete = True
+    finally:
+        if not complete:
+            shutil.rmtree(output)
+
+
+def write_recovery(output, raw, record):
+    for name, data in (('receipt.json', raw), ('summary.md', summary(record))):
+        with (output / name).open('xb') as stream:
+            stream.write(data)
+
+
 def restore(source, output, digest, run, attempt):
     """ZIP이 남아 있으면 영수증을 재구성하고, 만료 후에는 보관한 영수증만 사용한다."""
     if source.is_dir():
@@ -174,17 +201,58 @@ def restore(source, output, digest, run, attempt):
         check_digest(raw, digest)
     else:
         raw, record = verify(source, digest, run, attempt)
-    output.mkdir(mode=0o700)
-    complete = False
-    try:
-        for name, data in (('receipt.json', raw), ('summary.md', summary(record))):
-            with (output / name).open('xb') as stream:
-                stream.write(data)
+    with new_folder(output):
+        write_recovery(output, raw, record)
         verify(output, digest, run, attempt)
-        complete = True
-    finally:
-        if not complete:
-            shutil.rmtree(output)
+
+
+def verify_all(root):
+    """이전 복구본도 원본 ZIP·보관 영수증 없이 여섯 폴더 그대로 대조한다."""
+    expected = {f"{pin['id']}-{kind}" for pin, _ in HISTORY.values() for kind in ('zips', 'receipt')}
+    if root.is_symlink() or {p.name for p in root.iterdir()} != expected:
+        raise ValueError('전체 복구 폴더 목록 불일치')
+    results = []
+    for variant, (pin, digest) in HISTORY.items():
+        run, attempt = pin['id'], pin['attempt']
+        zips, receipt = root / f'{run}-zips', root / f'{run}-receipt'
+        if not zips.is_dir() or not receipt.is_dir():
+            raise ValueError('두 경로의 복구 폴더 필요')
+        raw, record = verify(zips, digest, run, attempt)
+        saved, _ = verify(receipt, digest, run, attempt)
+        # verify가 각 요약을 영수증에서 재생성해 바이트 단위로 확인했다.
+        if record['variant'] != variant or record['commit'] != pin['sha'] or raw != saved:
+            raise ValueError('실행 구분·커밋 또는 두 복구본 불일치')
+        jobs = record['jobs']
+        passed = sum(job['maven_exit'] == 0 for job in jobs.values())
+        results.append(f'{variant} · 실행 {run} · 시도 {attempt} · 영수증·요약 일치 · 당시 Maven 성공 {passed}/{len(jobs)}')
+    return results
+
+
+def restore_all(captures, receipts, output):
+    """세 시도를 ZIP과 영수증에서 독립적으로 복구한다. 일부만 남기지 않는다."""
+    expected = {f"{pin['id']}-{pin['attempt']}.json" for pin, _ in HISTORY.values()}
+    if receipts.is_symlink() or {p.name for p in receipts.iterdir()} != expected:
+        raise ValueError('보관 영수증 목록 불일치')
+    target = output.resolve()
+    if any(target.is_relative_to(path.resolve()) for path in (receipts, *captures.values())):
+        raise ValueError('입력 폴더 밖에 새 복구 폴더 필요')
+    with new_folder(output):
+        for variant, (pin, digest) in HISTORY.items():
+            run, attempt = pin['id'], pin['attempt']
+            source = receipts / f'{run}-{attempt}.json'
+            if not source.is_file():
+                raise ValueError('보관 영수증 파일 필요')
+            saved, receipt = verify(source, digest, run, attempt)
+            record = from_zips(captures[variant], run, attempt)
+            raw = provenance.encode(record)
+            if raw != saved:
+                raise ValueError('ZIP 집계와 보관 영수증 불일치')
+            zips, copy = output / f'{run}-zips', output / f'{run}-receipt'
+            zips.mkdir(mode=0o700)
+            copy.mkdir(mode=0o700)
+            write_recovery(zips, raw, record)
+            write_recovery(copy, saved, receipt)
+        return verify_all(output)
 
 
 def main(argv=None):
@@ -203,8 +271,22 @@ def main(argv=None):
     for command in (save, check, recover):
         command.add_argument('--run', required=True, help='실행 ID')
         command.add_argument('--attempt', required=True, help='시도 번호')
+    batch = commands.add_parser('restore-all', help='과거 세 시도를 ZIP과 보관 영수증에서 각각 복구·대조')
+    for variant in HISTORY:
+        batch.add_argument(f'--{variant}', type=Path, required=True, help='해당 시도의 원본 ZIP 폴더')
+    batch.add_argument('--receipts', type=Path, required=True, help='실행ID-시도번호.json 세 개가 있는 폴더')
+    batch.add_argument('--output', type=Path, required=True, help='새 전체 복구 폴더')
+    recheck = commands.add_parser('verify-all', help='과거 세 시도의 복구본 여섯 개 대조')
+    recheck.add_argument('--input', type=Path, required=True, help='전체 복구 폴더')
     args = parser.parse_args(argv)
     try:
+        if args.command in ('restore-all', 'verify-all'):
+            if args.command == 'restore-all':
+                results = restore_all({key: getattr(args, key) for key in HISTORY}, args.receipts, args.output)
+            else:
+                results = verify_all(args.input)
+            print(*results, '자료 대조 완료 · 미서명 · HOLD', sep='\n')
+            return 0
         if args.command == 'archive':
             digest = archive(args.input, args.output, args.run, args.attempt)
             print(f'영수증 SHA-256: {digest}')
