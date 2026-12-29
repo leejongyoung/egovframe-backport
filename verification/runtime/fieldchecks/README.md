@@ -13,18 +13,29 @@
 
 ## 재현
 
-저장소 루트, Python 3.12, JDK 8, Bash 기준이다. `runtime`은 [공식 실행환경 저장소](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9)를 해당 커밋으로 풀어 둔 디렉터리다. 두 MVC 파일과 validation 모듈을 SHA-256으로 확인하므로 줄바꿈도 바꾸지 않는다. `--assembly`는 [조립기 실행](../recovery/README.md#입력과-실행)으로 얻은 `spring-modules-validation-0.9.jar`와 `receipt.json`이 함께 있는 디렉터리다. 두 파일과 Git 리소스, 센터 클래스 경로·버전 및 조립 의존성 기록을 [복원 도구](../../../tools/recovery43.py)의 기준으로 대조한다. 조립본이 없을 때 센터 JAR로 대체하지 않는다.
+저장소 루트, Python 3.12.16, `javac 1.8.0_514`, Bash 기준이다. `runtime`은 [공식 실행환경 저장소](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9)를 해당 커밋으로 풀어 둔 디렉터리다. 루트·MVC POM, 두 MVC 소스와 validation 모듈을 SHA-256으로 확인한다. 전체 Git 트리의 출처 증명은 아니다.
 
 ```bash
-export JAVA_HOME="$(python3 -m tools.jdks --home 8)"
+set -euo pipefail
+py=$(mise exec python@3.12.16 -- which python3)
+export JAVA_HOME="$("$py" -B -m tools.jdks --home 8)"
 runtime=build/phase9/12/pristine43
-assembly=build/phase9/03
-python3 -m verification.runtime.fieldchecks.check --runtime "$runtime" --assembly "$assembly" --fetch
-python3 -m verification.runtime.fieldchecks.check --runtime "$runtime" --assembly "$assembly"
-python3 -m unittest verification.runtime.fieldchecks.test_check
+repository=build/phase10/03/repo
+mkdir -p build/phase11/03
+work=$(mktemp -d build/phase11/03/run-XXXXXXXX)
+cp -R build/phase9/03/deps "$work/deps"
+"$py" -B -m verification.runtime.fieldchecks.check \
+  --runtime "$runtime" --repository "$repository" --work "$work"
+"$py" -B -m unittest verification.runtime.fieldchecks.test_check
 ```
 
-`--fetch`만 누락된 센터 기본·소스 JAR과 컴파일 의존성을 받아 검증한다. 준비 후에는 이 옵션 없이 오프라인으로 실행한다. 전용 캐시는 `build/phase10/03/repo/`이며 기존 파일의 해시가 다르면 덮어쓰지 않고 중단한다. Maven이나 `~/.m2`를 쓰지 않는다. `build/phase10/03/`의 임시 디렉터리에 지정한 Java 파일만 풀며, 각 대조는 빈 출력 디렉터리에서 시작한다. `-proc:none`, 빈 소스·확장·endorsed 경로와 명시한 클래스 경로만 사용한다. 기존 validation 클래스나 매니페스트 `Class-Path`가 있는 의존 JAR은 거부한다. 생성물과 임시 소스는 실행 후 삭제한다.
+위 예시는 오프라인 실행이다. **최초 수집**은 `repository`를 새 전용 경로로 지정하고 `cp` 대신 실행 명령에 `--fetch`를 붙인다. 누락된 센터 기본·소스 JAR과 선별 컴파일 입력은 `--repository`, [전체 조립기](../validation/build.py)의 의존성 12종은 `$work/deps`에 받는다. 기존 파일의 해시가 다르면 중단한다. 다음 실행은 새 작업 경로에 `deps`만 복사하고 같은 `--repository`를 지정한다. Maven이나 `~/.m2`를 쓰지 않는다.
+
+`--work`는 저장소 `build/` 아래 입력과 분리된 새 경로다. 기존 조립본은 받지 않는다. 센터 Java 314개를 `-g`로 다시 컴파일하고 Git 리소스를 더한다. [기록된 조립본](../recovery/module-results.json)의 JAR SHA-256 `b3c06ac97846a959057ab1ae196ee5f534ff9f7acb5a3f2373a351b4bc9f50a8` 및 [복원 도구](../../../tools/recovery43.py)의 영수증 조건을 모두 요구한다. 센터 클래스 대체나 다른 컴파일 조건은 허용하지 않는다. 각 컴파일은 빈 출력 경로, `-proc:none`, 빈 소스·확장·endorsed 경로와 명시한 클래스 경로만 사용한다.
+
+- `spring-modules-validation-0.9.jar`와 `receipt.json`은 조립 단계 출력이다. 이것만으로 MVC 성공을 판정하지 않는다.
+- `mvc/`에는 조립본으로 컴파일한 MVC 두 클래스만 남긴다. 센터·조립본·선별본 사이에서 **두 MVC 클래스**의 선언·참조와 클래스별 바이트가 모두 일치하고 누락 대조 10건을 확인한 뒤에만 `mvc.json`을 쓴다. 조립 영수증 해시, 입력·출력 해시, 상위 클래스 호출, 선언·참조 수, 제거한 입력을 기록한다. 임시 소스와 대조군 출력은 삭제한다.
+- 이 결과는 파생 컴파일에 한정한다. 센터 MVC 배포본과 비교하거나 원본 전체 시험을 대체하지 않는다. 후보는 **HOLD**다.
 
 ## 어떤 입력이 필요했나
 

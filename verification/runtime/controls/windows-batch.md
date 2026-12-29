@@ -1,0 +1,50 @@
+# Beta-2 · Windows Batch 실패 1건과 오류 1건
+
+**원본의 두 메서드와 원인 미확정 · HOLD.** [원본 실행 #52468091367, 시도 1](../../../contribution/phase10.md)의 `line51`에서 `org.egovframe.rte.bat.core`만 추렸다. 세 작업 모두 [태그 `617153f5`](https://github.com/eGovFramework/egovframe-runtime/tree/617153f5854ed707b93a3783f2b95743035460b1), x64·Temurin 17·Maven 3.9.16, 루트 `-o -fae clean test`, `stage=report`, 전체 Maven 종료 1이다.
+
+| OS | Batch 리액터 | XML | 통과 / 사례 | 실패 / 오류 / 건너뜀 |
+| --- | --- | ---: | ---: | ---: |
+| Windows Server 2025 | FAILURE · test-issues | 48 | 169 / 171 | 1 / 1 / 0 |
+| Ubuntu 24.04 | SUCCESS | 48 | 171 / 171 | 0 / 0 / 0 |
+| macOS 15 Intel | SUCCESS | 48 | 171 / 171 | 0 / 0 / 0 |
+
+원본의 `result.json`에는 사례명·예외·행이 없다. XML 수가 같아도 같은 메서드 집합임을 입증하지 못한다. Windows 전체의 건너뜀 8건은 Batch에 없고, 4.3.2의 [Batch 미실행](windows-data.md)과도 무관하다.
+
+## 대조군의 두 사례
+
+[대조군 #52474598740 · 시도 1](https://github.com/leejongyoung/egovframe-backport/actions/runs/52474598740/attempts/1)에서도 169/171이었다. `EgovSafeFlatFileItemWriterChunkRetryTest`의 유일한 시험은 `JUnitException` → `IOException`이고 시험 클래스의 스택 행은 없다. [별도 정리 대조](windows-retry.patch)는 롤백·재시도·파일 내용 단언을 유지하고 종료 시 `finally`로 writer를 닫는다.
+
+다른 한 건은 `DefaultItemGuidanceKeyTest.writerDelimitedFileGuidance` 105행의 `AssertionFailedError`다. [안내 예시](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Batch/org.egovframe.rte.bat.core/src/main/java/org/egovframe/rte/bat/item/DefaultItemWriter.java#L148-L181)의 `file:./inputs/csvData.csv`를 URI가 아닌 `FileSystemResource(String)`으로 전달한다. [진단용 차이](windows-guidance.patch)는 `InvalidPathException`만 문자열로 바꾸지 않고 그대로 던진다. 제품 구현·예시와 단언을 변경하지 않는다.
+
+[추가 진단 #52477356831](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1)은 Batch 170/171, 실패 0·오류 1이었다. writer를 닫은 뒤 재시도 사례의 오류는 관측되지 않았다. 남은 `writerDelimitedFileGuidance`는 41행에서 `InvalidPathException`을 던졌고 `FileSystemResource`와 잘못된 콜론 표식이 모두 검출됐다. **안내문이 제시한 파일 URI와 파일 시스템 경로의 혼용**이 확인됐다. 운영 코드 변경 전에는 배치 안내 예시를 `./inputs/csvData.csv`처럼 일반 경로로 바꾸는 방안을 별도 검토하고 세 OS에서 원래 단언을 다시 실행해야 한다. 실패가 오류로 바뀐 것은 진단 방식의 차이이지 통과가 아니다.
+
+## 같은 작업의 근거만 읽기
+
+[진단기](windows_batch.py)는 시험이나 셸 명령을 실행하지 않는다. `Batch/org.egovframe.rte.bat.core`의 POM과 `src/` 270개 파일을 경로·SHA-256으로 고정하고 [Surefire 3.6.0의 기본 선택](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L1097-L1108)에 해당하는 `*Test.java` 48개·`@Test` 171개의 클래스·메서드와 선언 행을 구한다. `*Tests.java` 표본이나 [#497](../../../contribution/review-497.md)의 선별 실행은 더하지 않는다.
+
+```bash
+# 저장소 루트. ① 실제 로그·XML이 함께 남은 별도 기준 실행
+py="$(mise where python@3.12.16)/bin/python3"
+run=build/phase8/05
+"$py" -B -m verification.runtime.controls.windows_batch \
+  --source "$run/source51" --log "$run/verify.log"
+
+# ② 검증한 control-windows-line51-시도번호 ZIP 한 개의 압축 해제 경로
+# artifact 바로 아래 revision.json과 work/{result,cases}.json이 있어야 한다.
+"$py" -B -m verification.runtime.controls.windows_batch \
+  --source build/phase7/source51 --artifact "$artifact"
+```
+
+- **① 로그·XML:** [기존 macOS arm64 실행](../line51.md)은 `clean verify`, Temurin 17.0.21.1, `ko_KR`·UTF-8·`Asia/Seoul`·LF다. Maven 로그와 XML 48개의 집계, 171개 메서드의 일대일 대응과 미통과를 확인한다. `core.item.file` 직속 7개 클래스 19건, `core.step` 3개 클래스 7건이 포함된다. 새 [Windows 격리 작업](../native/windows.md)에서 사본 정리 전이라면 **그 작업의** `--source "$BASE/src" --log "$BASE/work/test.log"`로 바꾼다. 다른 작업의 XML을 복사하지 않는다.
+- **② 대조군 요약:** [호스팅 절차](../native/README.md)에서 같은 실행·시도·검증 커밋, ZIP 해시, WFP 바인드 거부와 종료를 먼저 확인한다. 진단기는 Windows X64·원본 커밋·루트 POM 해시, `beta-offline-io.patch` 하나의 LF 기준 해시, 보고 단계, Batch 집계와 `cases.json`의 미통과 식별자를 대조한다. `--source`는 여기서는 **소스만** 제공한다. 이 모드에서는 통과한 개별 메서드와 JVM 속성을 복원할 수 없다. 대조군에서도 1/1이 나와도 원본 두 건의 이름으로 소급하지 않는다.
+- `issues`는 `case`, `status`(`failure`·`error`·`skipped`), `declaration`(시험 선언 행), `line`(같은 시험 클래스의 첫 스택 행), `type`, `cause`(허용된 마지막 원인 형식)다. `null`·빈 값은 미확인이다. 선언 행과 스택 행은 다를 수 있다. 종료 2는 입력 누락·불일치, 1은 전체 빌드 실패 또는 Batch 미통과, 0은 두 조건 모두 없음이다. 종료 0도 엄격 후보 통과가 아니다.
+
+## 어떤 기록으로 원인을 구분할까
+
+아래는 **실제 `case`가 일치할 때만** 적용할 대조 순서다. 두 결과가 한 원인이라고 가정하지 않는다. 원시 XML·로그·임시 경로는 작업 밖으로 내보내지 않는다.
+
+1. **쓰기와 정리:** [EgovSafeFlatFileItemWriterChunkRetryTest](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/core/item/file/EgovSafeFlatFileItemWriterChunkRetryTest.java#L28-L75)는 LF를 명시해 `LINE-1` 한 줄의 한도를 7바이트로 두고 롤백 → 재기록 → `retry.dat.egovtmp` 한 줄을 확인한다. 49행에서 연 writer를 직접 닫지 않는다. 73행 내용 비교 실패와 메서드 종료 뒤 JUnit `@TempDir` 삭제 오류를 구분한다. 후자는 정리 스택과 `IOException` 계열 원인이 함께 있어야 열린 핸들을 점검할 근거가 된다. 다른 [완료·실패 경로](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Batch/org.egovframe.rte.bat.core/src/main/java/org/egovframe/rte/bat/core/item/file/EgovSafeFlatFileItemWriter.java#L169-L192)는 `afterStep()`에서 먼저 닫고 이동·삭제한다. OS 기본 CRLF만으로 한도 초과나 파일 잠금을 확정할 수 없다.
+2. **작업 상태:** `EgovIndexFileReaderWriterTest#testJobRun` 64행과 `EgovDeleteStepTest#testJobRun` 59행은 `COMPLETED` 확인이다. 이 행에서 실패하면 해당 작업의 첫 실패 Step과 예외를 먼저 찾는다. [인덱스 입력](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Batch/org.egovframe.rte.bat.core/src/main/java/org/egovframe/rte/bat/core/item/file/EgovIndexFileReader.java#L230-L261)은 정렬된 5개에서 `-1`로 끝에서 두 번째 `csvData_NDX_20171101091012.csv`를 택한다. `FilenameUtils.concat` 뒤 클래스 경로 해석과 `target/test-outputs`의 `+1` 생성 단계를 분리한다. [삭제 작업](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/config/jobs/DelimitedToDelimitedJobDeleteStep.java#L122-L157)은 생성 → 변환 → `target/test-classes/META-INF/spring/delete/` 안의 입력 삭제 순이다. 원본 CSV를 지우지 않는다. 반대로 [EgovBatchExceptionTest 62행](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/exception/EgovBatchExceptionTest.java#L61-L62)은 `FAILED`를 요구한다. 실제 ①의 로그에 업무 예외가 있어도 이 시험의 XML은 통과였다. 로그 `ERROR` 개수를 Surefire 오류 수로 쓰지 않는다.
+3. **셸·동시성:** `TaskletShellStepTest` 4건은 고정 `echo` 입력의 `FINISHED`를 본다. [Windows 분기](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Batch/org.egovframe.rte.bat.core/src/main/java/org/egovframe/rte/bat/core/step/ShellScriptSupport.java#L101-L124)의 프로세스 시작 예외와 양수 종료 코드를 구분한다. `ShellScriptSupportOsTest` 2건은 AIX·Linux 판별값만 바꿨다가 복원한다. `EgovResourceVariableConcurrencyTest`라면 10초 안의 `BLOCKED` 도달·종료와 맵 내용 검증을 나눈다. `EgovJdbcResourceLockTest`는 메모리 HSQLDB다. 실제 메서드가 다른 경우 해당 소스부터 다시 본다.
+
+대조할 환경은 같은 시험 JVM의 JDK 패치·`en_US`·UTF-8·`Asia/Seoul`, 작업 디렉터리와 임시 드라이브, 파일·줄 구분자다. `os.name`을 바꾼 로컬 시험이나 네트워크 격리 해제, 재시도 성공으로 Windows 근거를 대신하지 않는다. 수정 여부는 해당 단계가 특정된 뒤 결정한다. 같은 격리·기본 선택에서 Batch 리액터 성공, 48개 XML의 동일한 171건과 실패·오류·건너뜀 0을 함께 확인하기 전에는 해결로 기록하지 않는다.

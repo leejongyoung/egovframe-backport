@@ -1,0 +1,35 @@
+<project name="validation-reconstruction" default="compile">
+  <path id="compile.classpath">
+    <pathelement location="/tmp/classes"/>
+    <fileset dir="deps" includes="*.jar"/>
+  </path>
+  <macrodef name="compile-stage">
+    <attribute name="root"/>
+    <attribute name="level"/>
+    <element name="selection" optional="true" implicit="true"/>
+    <sequential>
+      <javac srcdir="@{root}" destdir="/tmp/classes" source="@{level}" target="@{level}"
+             compiler="${build.compiler}" debug="${debug}" optimize="${optimize}"
+             deprecation="${deprecation}" encoding="UTF-8" includeantruntime="false"
+             sourcepath="/tmp/empty" extdirs="/tmp/empty" classpathref="compile.classpath">
+        <selection/>
+        <compilerarg value="-proc:none"/>
+        <compilerarg value="-endorseddirs"/>
+        <compilerarg value="/tmp/empty"/>
+      </javac>
+    </sequential>
+  </macrodef>
+  <target name="compile">
+    <echo>${ant.version}; ${java.vendor} ${java.runtime.version}; ${os.arch}</echo>
+    <mkdir dir="/tmp/classes"/>
+    <mkdir dir="/tmp/empty"/>
+    <compile-stage root="src/java" level="${main.level}"/>
+    <compile-stage root="tiger/src/java" level="${tiger.level}">
+      <exclude name="**/ValidatorNamespaceHandler.*"/>
+    </compile-stage>
+    <compile-stage root="tiger/src/java" level="${handler.level}">
+      <include name="**/ValidatorNamespaceHandler.*"/>
+    </compile-stage>
+    <zip destfile="/tmp/classes.zip" basedir="/tmp/classes" filesonly="true" compress="false"/>
+  </target>
+</project>

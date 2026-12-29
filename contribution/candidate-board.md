@@ -17,6 +17,8 @@ python3 -m tools.candidate_board \
 - `--input`에는 [연동 시험까지 마친 실행](../verification/summary.md) 한 곳만 지정한다. 기존 요약문이 아니라 JUnit XML·검증 SBOM·빌드 영수증과 시험 JAR을 다시 대조한다. 다른 실행으로 누락을 채우지 않는다. 디렉터리 이름만으로 출처를 판정하지 않는다.
 - `--repository`와 `--rebuild`는 각각 생략할 수 있다. 생략한 항목은 **미대조·보류**다. [권리 검토표와 근거 문서](../upstream/permissions.md)가 있을 때만 캐시와 함께 `--reviews "$REVIEWS"`를 추가한다. 권고·권리는 시험 당시가 아니라 현황판을 만들 때의 기록으로 본다.
 - `--original`, `--derived`, `--services`는 아래의 **별도 시험**이다. 각각 생략하면 그 카드만 **미대조**다. [서비스 대조군](../verification/runtime/tests43.md)의 실험 폴더를 보존했다면 그 경로를 `SERVICE_RUN`으로 지정하고 위 명령에 `--services "$SERVICE_RUN"`을 추가한다. 현황판 생성은 Maven이나 서버를 실행하지 않는다.
+- `--native-original`과 `--native-control`은 **함께** 지정한다. 둘 다 생략하면 OS별 시험은 **미대조**다. 하나만 지정하거나 대조할 수 없는 자료를 주면 생성 오류다.
+- `--transition "$TRANSITION_RUN"`은 선택 사항이다. `verification.transition.recompile`의 실행 폴더 한 곳을 지정하면 [후보 검토서](candidate.md)와 같은 근거로 **먼저 할 일**에서 기존 시험의 변경 필요 여부와 승인 보류를 확인할 수 있다. 변경 후 시험을 변경 전의 통과로 보거나 지정 실행·OS별 대조군과 합산하지 않는다.
 - 입력과 분리한 저장소 `build/` 아래의 `.html`을 브라우저로 연다. 서버나 인터넷 연결 없이 파일 하나로 읽는다. 입력 절대 경로·로그·비공개 검토표 내용은 싣지 않는다. **HTML도 내부 전용이며 외부에 올리지 않는다.**
 - 기본 종료 코드 `0`은 작성 성공이다. `--strict`에서는 한 계열이라도 보류면 현황판을 남기고 `1`로 끝난다. 인수·입출력·원장·검토 이력 오류 등으로 생성하지 못하면 `2`다. 기존 파일을 새 결과로 쓰지 않는다.
 
@@ -25,6 +27,23 @@ python3 -m tools.candidate_board \
 1. **먼저 할 일**은 한 계열에만 남은 근거, 공통 근거, 별도 결정 순이다. 상단 **근거 확인**과 **별도 결정**으로 목록을 좁힌다. 같은 사유는 두 계열에 걸쳐도 한 번만 센다.
 2. 좁은 화면에서는 **필터**를 펼친다. **계열**과 **적용 범위 → 한 계열만**을 조합하면 공통 사유를 제외할 수 있다. `MVC` 같은 모듈명이나 `라이선스`도 검색할 수 있다. **초기화**하면 전체 목록으로 돌아간다. 필터는 시험·근거 집계에 영향을 주지 않는다. 자바스크립트를 꺼도 전체 내역과 펼침 항목을 읽을 수 있다.
 3. **계열별 후보 근거**에서 **제품별 검토 상태와 기준 커밋**을 펼쳐 태그를 확인한다. 카드 아래의 **보류 내역**을 누르면 해당 계열의 공통·개별 사유로 돌아간다.
+
+## OS별 원본·대조군 읽기
+
+[호스팅 실행의 전후 대조](../verification/runtime/native/comparison.md)에 쓴 원본과 시험 전용 대조군의 실행 폴더를 각각 `NATIVE_ORIGINAL`, `NATIVE_CONTROL`로 지정한다. 개별 작업 폴더나 별도 진단 실행을 섞지 않는다.
+
+```sh
+python3 -m tools.candidate_board \
+  --input build/phase8/31/hosted-52443739509 \
+  --native-original "$NATIVE_ORIGINAL" --native-control "$NATIVE_CONTROL" \
+  --output build/phase11/46/candidate.html --strict
+```
+
+상단 **OS별 원본·대조군**에서 실행 번호와 시도를 확인한다. 같은 OS·계열 안에서만 왼쪽 원본과 오른쪽 대조군을 비교한다. **프로젝트 상세**는 키보드로도 열 수 있다(`Tab`으로 이동, `Enter` 또는 `Space`로 펼치기·접기). Maven 상태가 바뀐 프로젝트를 먼저, 상태가 같아도 실패·생략이나 시험 건너뜀이 남은 프로젝트를 다음에 표시한다.
+
+- **프로젝트** 분모에는 Maven이 생략한 프로젝트도 들어간다. **시험** 분모는 XML에 기록된 사례 수이며 건너뜀도 포함한다. 시험을 실행하지 못해 기록이 없는 프로젝트는 통과로 세지 않는다.
+- **기록 증감**은 대조군의 기록 수에서 원본의 기록 수를 뺀 값이다. 늘어난 기록 수만큼 실패를 고쳤다는 뜻이 아니다. 예를 들어 원본에서 생략한 프로젝트가 대조군에서 실행되면 실패해도 기록은 늘 수 있다.
+- 대조군은 [시험 입력만 바꾼 별도 실행](../verification/runtime/native/README.md)이다. Maven이 성공해도 건너뛴 시험이 있을 수 있다. 이 대조는 공통 시험이나 아래 4.3.2 파생 시험에 더하지 않으며 후보 근거·승인·`--strict` 판정을 바꾸지 않는다.
 
 ## 4.3.2 원본·파생 시험 읽기
 
@@ -38,9 +57,27 @@ python3 -m tools.candidate_board \
 
 **확인할 모듈**을 펼치면 Maven 상태와 실패·오류·건너뜀·미실행 메서드를 볼 수 있다. 미실행 메서드는 사례 수에 더하지 않는다. MVC·Excel은 같은 실행의 부분집합이다. **Maven 종료 코드가 0이어도 건너뜀이 있으면 전체 시험은 미통과다.** 서로 다른 실행의 성공을 합산하거나 파생본으로 원본의 누락을 채우지 않는다. 별도 시험은 지정 실행이나 후보 판정, `--strict`의 보류 기준을 바꾸지 않는다.
 
+## Phase 11 · 전환과 원본·대조군을 함께 보는 경우
+
+2026-12-29에 다음 입력으로 `--strict` 종료 1(보류)을 확인했다. `--transition`은 [원본 Java의 컴파일 결과와 API 변경 후 시험](../verification/transition/README.md)을 분리한다. 계열 공통 보류 8건과 한 계열에만 해당하는 3건이 있다. `ptl.mvc`를 검색하면 4.3.2의 미생성 JAR만 남는다. 모바일은 **필터**를 펼쳐야 검색할 수 있다.
+
+```sh
+python3 -m tools.candidate_board \
+  --input build/phase8/31/hosted-52443739509 \
+  --repository build/phase3/maven --rebuild build/phase8/12/original.json \
+  --transition build/phase11/transition/recompile-jufx2mam \
+  --original build/phase9/05/original --derived build/phase9/05/derived \
+  --services build/phase10/services-ZxZABzWI \
+  --native-original build/phase10/hosted-M3p5dBem/52468091367 \
+  --native-control build/phase11/hosted-NO5kPZz7/52474598740 \
+  --output build/phase11/46/candidate.html --strict
+```
+
+경로는 보관한 실행의 예다. 재실행할 때는 각 도구가 출력한 새 경로를 사용한다. [전용 추가 진단 3개](../verification/actions.md)는 여섯 대조군을 대체하지 않는다.
+
 ## 후보 근거 대조 예시
 
-**2026-12-29 대조 예시.** 위 입력으로 지정 실행과 두 계열의 [Linux·Windows·macOS 공통 시험](../verification/platform.md) 대조가 통과했다. 두 시험 범위는 별개다. Windows 전용 원본 시험과 서버 시험은 여기에 합산하지 않는다. 별도 권리 검토표 없이 생성한 현황판의 엄격 검사는 `1`이었다.
+**2026-12-29 Phase 10 대조 예시.** 공개판 전환 검토를 추가하기 전 첫 번째 명령으로 생성한 기록이다. 지정 실행과 두 계열의 [Linux·Windows·macOS 공통 시험](../verification/platform.md) 대조가 통과했다. 두 시험 범위는 별개다. Windows 전용 원본 시험과 서버 시험은 여기에 합산하지 않는다. 별도 권리 검토표 없이 생성한 현황판의 엄격 검사는 `1`이었다.
 
 | 계열 | 센터 대조 / 대상 JAR | 전체 SHA-256 일치 / 대조 | 핵심 권고 독립 승인 | 권리 세 항목 충족 | 근거 확인 | 별도 결정 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

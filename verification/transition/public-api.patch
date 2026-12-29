@@ -1,0 +1,54 @@
+--- a/src/test/java/org/egovframe/backport/FrameworkTest.java
++++ b/src/test/java/org/egovframe/backport/FrameworkTest.java
+@@ -46,8 +46,9 @@
+     public void loadedFrameworkModulesMatchTheSelectedVersion() {
+         String expected = System.getProperty("egov.framework");
+         assertNotNull("egov.framework", expected);
++        assertEquals("1.3.6", Log.class.getPackage().getImplementationVersion());
+         for (Class<?> type : new Class<?>[] {
+-                SpringVersion.class, Log.class, MutablePropertyValues.class, ProxyFactory.class,
++                SpringVersion.class, MutablePropertyValues.class, ProxyFactory.class,
+                 Expression.class, StaticApplicationContext.class, WebDataBinder.class, DispatcherServlet.class
+         }) {
+             assertEquals(type.getName(), expected, type.getPackage().getImplementationVersion());
+@@ -59,6 +60,5 @@
+         String line = System.getProperty("egov.line");
+-        boolean line43 = "4.3.2".equals(line);
+-        assertTrue("egov.line=" + line, line43 || "5.1.0-Beta-2".equals(line));
+-        String api = line43 ? "javax.servlet.Servlet" : "jakarta.servlet.Servlet";
+-        String other = line43 ? "jakarta/servlet/Servlet.class" : "javax/servlet/Servlet.class";
++        assertTrue("egov.line=" + line, "4.1.3".equals(line) || "4.1.4".equals(line));
++        String api = "jakarta.servlet.Servlet";
++        String other = "javax/servlet/Servlet.class";
+         ClassLoader loader = DispatcherServlet.class.getClassLoader();
+--- a/src/test/java/org/egovframe/backport/IntegrationTest.java
++++ b/src/test/java/org/egovframe/backport/IntegrationTest.java
+@@ -31,4 +31,4 @@
+         assertTrue("egov.line=" + line + ", egov.integration=" + version,
+-                ("4.3.2".equals(line) && version.startsWith("5.5."))
+-                || ("5.1.0-Beta-2".equals(line) && version.startsWith("6.5.")));
++                ("4.1.3".equals(line) && version.equals("7.1.3"))
++                || ("4.1.4".equals(line) && version.equals("7.1.4")));
+         assertEquals("spring-integration-core", version,
+--- a/src/test/java/org/egovframe/backport/SecurityTest.java
++++ b/src/test/java/org/egovframe/backport/SecurityTest.java
+@@ -35,4 +35,4 @@
+         assertTrue("egov.line=" + line + ", egov.security=" + version,
+-                ("4.3.2".equals(line) && version.startsWith("5.8."))
+-                || ("5.1.0-Beta-2".equals(line) && version.startsWith("6.5.")));
++                ("4.1.3".equals(line) && version.equals("7.1.3"))
++                || ("4.1.4".equals(line) && version.equals("7.1.4")));
+         assertEquals("spring-security-core", version,
+@@ -59,5 +59,5 @@
+                 assertEquals("internal-reader", current.get().getName());
+-                assertTrue(authenticated.check(current, draft).isGranted());
+-                assertTrue(read.check(current, draft).isGranted());
++                assertTrue(authenticated.authorize(current, draft).isGranted());
++                assertTrue(read.authorize(current, draft).isGranted());
+                 edit.verify(current, draft);
+             }, context);
+@@ -66,3 +66,3 @@
+             assertNull(current.get());
+-            assertFalse(authenticated.check(current, draft).isGranted());
++            assertFalse(authenticated.authorize(current, draft).isGranted());
+         } finally {

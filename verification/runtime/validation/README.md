@@ -15,6 +15,28 @@ python3 -m unittest verification.runtime.validation.test_recipe
 
 [검사기](recipe.py)는 고정 크기·SHA-256과 Git 모듈 목록 해시부터 확인한다. 파일 누락, 내장 좌표·POM 불일치, 소스 대응·클래스 경로·버전·바이트 불일치, Git 리소스 불일치, 재컴파일 의존성 버전·명시적 외부 import 누락은 종료값 1이다. 네트워크, Ant·Ivy 실행, JAR 작성은 없다. 성공 시 표준 출력 JSON에서 `center`는 배포 증거, `release`는 공개 트리·보관본, `reconstruction`은 별도 실험용 Maven 좌표·해시·import 수다. **성공해도 `original_center_command_verified`는 `false`다.**
 
+## Ant 1.7.0으로 주 클래스 재구성하기
+
+위 읽기 전용 대조와 같은 입력에 [고정 Docker 이미지](ant/__main__.py)가 로컬에 있어야 한다. 저장소 루트에서 실행한다. 경로 기본값은 위 명령과 같다. 최초 `--fetch-tools`는 Maven Central에서 빠진 도구만 `build/phase11/01/tools`에 받는다. 이미 있으면 해시가 달라도 교체하지 않고 실패한다. 이후 이 옵션을 빼면 오프라인이다.
+
+```sh
+mkdir -p build/phase11/01
+mise exec python@3.12.16 -- python -m verification.runtime.validation.ant --fetch-tools \
+  >build/phase11/01/report.json
+jq '.source_counts, .comparison, (.different_classes | length)' build/phase11/01/report.json
+```
+
+| 입력 | 바이트 | SHA-256 |
+| --- | ---: | --- |
+| [release-0_9 커밋 ZIP](https://codeload.github.com/astubbs/spring-modules/zip/035f50e8dc4b817c1305953032858caa4a43d0cc) | 5501024 | `259975de2856240a6dd76016811b46c21e05c382f600922a4f60d8814d9a1ee8` |
+| [PavLab 대조 JAR](https://maven2.pavlab.msl.ubc.ca/org/springmodules/spring-modules-validation/0.9/spring-modules-validation-0.9.jar) | 475758 | `511e5ec7e05eb615592bbc9fb6ef64167c50b6e790fa8fd82de9fa40d0db4040` |
+| [org.apache.ant:ant:1.7.0](https://repo.maven.apache.org/maven2/org/apache/ant/ant/1.7.0/ant-1.7.0.jar) | 1289806 | `92f72307e7440f1e352c916f2438d2bbab3ffd2cf730c71316117ad04abadea8` |
+| [org.apache.ant:ant-launcher:1.7.0](https://repo.maven.apache.org/maven2/org/apache/ant/ant-launcher/1.7.0/ant-launcher-1.7.0.jar) | 11734 | `72b3d03e0d7d86a56513ec38dd4cd6abe3da6620189be222ab255352cb6eba4a` |
+
+[재구성용 Ant 파일](ant/build.xml)은 ZIP의 두 주 소스 루트에서 Java만 사용한다. 생성된 파서도 그대로 쓴다. 공통 Ant의 추가 생성 소스 경로는 비워 두고, `recipe`가 읽은 단계별 버전·컴파일 기본값과 아래 12개 JAR만 적용한다. 인코딩은 UTF-8로 고정하고 주석 처리기와 암묵적 소스 검색을 끈다. 옛 빌드 스크립트·Ivy·시험·배포 작업은 실행하지 않는다. 네트워크가 없는 읽기 전용 컨테이너에 선별 입력만 읽기 전용으로 연결한다. 참조 JAR은 연결하지 않는다. 클래스는 임시 공간에서 회수해 대조하고 저장·재배포하지 않는다.
+
+**관측 결과:** Linux aarch64, Temurin `1.8.0_504-b01`, Apache Ant 1.7.0에서 246 → 67 → 1개를 컴파일했다. 센터와 PavLab 기준 클래스 경로·major **418/418**(47: 350개, 49: 68개), 바이트 **209/418** 일치. `FieldChecks`는 다르다. 클래스 트리 SHA-256은 `d599968c103153f3604cdfa17295cd8a06a7315c2a8f40b180a64b43a5506a63`이다. 입력·컴파일·경로·major 불일치는 실패로, 바이트 차이는 `different_classes`에 기록한다. 도구·JDK 표기와 컴파일 경고는 표준 오류에 나온다. 옛 부트 클래스 경로가 아닌 JDK 8을 사용했다. Ant 버전이 보관본 표기와 같아도 당시 도구 파일·Apple JDK 5·센터 명령을 복원한 것은 아니다. **원본 판정은 HOLD다.**
+
 ## 배포물과 기록을 구분하기
 
 | 관측 대상 | 확인된 내용 | 해석의 한계 |

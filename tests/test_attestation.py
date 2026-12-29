@@ -1,5 +1,7 @@
 import argparse
 import hashlib
+import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -94,9 +96,63 @@ class LocalObservationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '서명 번들'):
                 attestation.verify(args, '0' * 64)
         args.bundle.write_bytes(provenance.encode(self.observe()))
-        args.trusted_root.write_bytes(b'untrusted')
-        with self.assertRaisesRegex(ValueError, '신뢰 루트 SHA-256'):
+        with self.assertRaisesRegex(ValueError, '서명 번들 한 건'):
             attestation.verify(args, '0' * 64)
         for result in (b'[]', b'{}', args.bundle.read_bytes()):
             with self.assertRaisesRegex(ValueError, '서명 한 건'):
-                attestation.verified_subject(result, '123', '0' * 64)
+                attestation.verified_subject(result, '123', '0' * 64, self.path.name)
+        args.bundle.write_bytes(b'{"dsseEnvelope":{}}\n')
+        args.trusted_root.write_bytes(b'untrusted')
+        with self.assertRaisesRegex(ValueError, '신뢰 루트 SHA-256'):
+            attestation.verify(args, '0' * 64)
+        args.bundle.write_bytes(args.bundle.read_bytes() * 2)
+        with self.assertRaises(json.JSONDecodeError):
+            attestation.verify(args, '0' * 64)
+
+
+def signed_fixture(directory):
+    """별도 실행: GitHub CLI 2.108.0의 공개 시험 자료만 검증한다."""
+    pins = {
+        'custom-issuer-artifact': 'afa27b44d43b02a9fea41d13cedc2e4016cfcf87c5dbf990e593669aa8ce286d',
+        'custom-issuer.sigstore.json': 'c4ce45401067b13850e76fabc1b23e018a0187f0529d435af829b83f26bc5fca',
+        'trusted_root.json': '455b3fe53e2678889f093d66ebbfda5f12ebb9d682b146c3535fa04e97689787',
+    }
+    test = unittest.TestCase()
+    for name, expected in pins.items():
+        path = attestation.regular(directory / name, name)
+        test.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected)
+    artifact, bundle, root = (directory / name for name in pins)
+    args = argparse.Namespace(statement=artifact, bundle=bundle, trusted_root=root, root_sha256=pins[root.name],
+                              repo='too-legit/attest', repo_id='851894824', run_id='10818226125', attempt='1',
+                              commit='283bf967fa3c591925dd25e6a6e8e781542117bf')
+    workflow = '.github/workflows/integration.yml'
+    policy = ('--repo', args.repo, '--cert-identity', f'https://github.com/{args.repo}/{workflow}@refs/heads/main',
+              '--cert-oidc-issuer', 'https://token.actions.githubusercontent.com/hammer-time',
+              '--deny-self-hosted-runners', '--source-ref', 'refs/heads/main',
+              '--source-digest', args.commit, '--signer-digest', args.commit)
+    output = attestation.gh_attestation(artifact, bundle, root, *policy)
+    digest = pins[artifact.name]
+    result = attestation.verified_subject(output, args.repo_id, digest, 'artifact')
+    run = attestation.check_workflow(result, args, workflow)
+    test.assertEqual(run, 'https://github.com/too-legit/attest/actions/runs/10818226125/attempts/1')
+    with test.assertRaisesRegex(ValueError, '저장소 ID'):
+        attestation.verified_subject(output, '1', digest, 'artifact')
+    with test.assertRaisesRegex(ValueError, '서명 대상'):
+        attestation.verified_subject(output, args.repo_id, digest, 'other')
+    with test.assertRaisesRegex(ValueError, '인증서'):
+        attestation.check_workflow(result, argparse.Namespace(**{**vars(args), 'attempt': '2'}), workflow)
+    result['statement']['predicate']['buildDefinition']['resolvedDependencies'][0]['digest']['gitCommit'] = '0' * 40
+    with test.assertRaisesRegex(ValueError, 'SLSA'):
+        attestation.check_workflow(result, args, workflow)
+    with tempfile.TemporaryDirectory() as temp:
+        changed = Path(temp) / 'artifact'
+        changed.write_bytes(artifact.read_bytes() + b'\n')
+        with test.assertRaisesRegex(ValueError, 'gh attestation verify 실패'):
+            attestation.gh_attestation(changed, bundle, root, *policy)
+    with test.assertRaisesRegex(ValueError, 'gh attestation verify 실패'):
+        attestation.verify(args, digest)
+    print('공개 시험 서명 확인 · 변경본 및 비공개 검증 경로 거부 · 실제 관측서는 미서명 · HOLD')
+
+
+if __name__ == '__main__':
+    signed_fixture(Path(sys.argv[1]))

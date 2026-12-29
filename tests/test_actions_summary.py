@@ -133,6 +133,18 @@ class ActionsSummaryTests(unittest.TestCase):
         self.assertIn('`Original / windows / line43` 누락', text)
         self.assertIn('4/6', text)
 
+    def test_control_branch_requires_control_jobs_even_with_matching_source_revision(self):
+        key = ('native.yml', 'push')
+        self.runs = [run(6, *key, head_branch=summary.CONTROL_BRANCH)]
+        names = [f'Control / {system} / {line}' for system in ('linux', 'macos', 'windows')
+                 for line in ('line43', 'line51')]
+        self.jobs['6'] = jobs(self.runs[0], *names)
+        self.assertTrue(summary.report(SHA, summary.CONTROL_BRANCH, [key], fixture=self.fixture())[1])
+        self.jobs['6']['jobs'][0]['name'] = 'Original / linux / line43'
+        text, passed = summary.report(SHA, summary.CONTROL_BRANCH, [key], fixture=self.fixture())
+        self.assertFalse(passed)
+        self.assertIn('`Control / linux / line43` 누락', text)
+
     def test_partial_service_matrix_is_not_full_verification(self):
         services = ('services.yml', 'workflow_dispatch')
         self.runs = [run(9, *services)]

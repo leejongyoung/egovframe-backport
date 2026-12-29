@@ -1,9 +1,11 @@
 # 실행환경 PR #508 검토 — JDK 25와 Windows 호환성
 
-**2026-12-29 15:38–15:41 KST 재조회 — [공식 #508](https://github.com/eGovFramework/egovframe-runtime/pull/508)은 리뷰 대기 중이며 [HEAD `c1b442d8`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/ref/pull/508/head)에 공식 검사는 없습니다.** [같은 SHA의 포크 실행](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs?head_sha=c1b442d853d5cbb67055bed00a5016a3fe84798e)은 1건이고 세 시도 모두 `failure`입니다. **실행 단계에서 실패한 작업은 Ubuntu의 BOM 조회 1건**입니다. macOS 16건은 러너 배정 전에 취소됐고 Windows 시험은 세 JDK 모두 통과했습니다. 제출 코드를 바꾸거나 시험을 줄이지 않고 [미확인 패키징 4건만 분리해 확인하는 안](ci-508.md)을 제안합니다. 14:31–14:34 KST에 확인한 결과와 달라진 판정은 없습니다.
+**2026-12-29 17:05–17:07 KST 재조회 — [공식 #508](https://github.com/eGovFramework/egovframe-runtime/pull/508)은 리뷰 대기 중이며 [HEAD `c1b442d8`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/ref/pull/508/head)에 공식 검사는 없습니다.** [같은 SHA의 포크 실행](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs?head_sha=c1b442d853d5cbb67055bed00a5016a3fe84798e)은 1건이고 세 시도 모두 `failure`입니다. **실행 단계에서 실패한 작업은 Ubuntu의 BOM 조회 1건**입니다. macOS 16건은 러너 배정 전에 취소됐고 Windows 시험은 세 JDK 모두 통과했습니다. [미확인 패키징 4건만 분리해 확인하는 안](ci-508.md)은 여전히 미실행입니다.
 
 - 공식 `main` [89b47b26](https://github.com/eGovFramework/egovframe-runtime/commit/89b47b26edfc57d2033fe04412ddd9e45960fd31) ← `leejongyoung:upstream-submit-19` [c1b442d8](https://github.com/eGovFramework/egovframe-runtime/pull/508/commits/c1b442d853d5cbb67055bed00a5016a3fe84798e). 열림·초안 아님·충돌 없음(`MERGEABLE`)이지만 리뷰가 필요해 병합 차단 중입니다(`REVIEW_REQUIRED`, `BLOCKED`).
 - [제출 리뷰](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/508/reviews), [코드 댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/508/comments), [지정 검토자](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/508/requested_reviewers)는 각각 0건입니다. [대화 댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/508/comments) 5건 모두 작성자 글이며 [마지막 댓글](https://github.com/eGovFramework/egovframe-runtime/pull/508#issuecomment-8170936721)은 10:50 KST입니다.
+- [작성자 포크의 제출 브랜치](https://api.github.com/repos/leejongyoung/egovframe-runtime/git/ref/heads/upstream-submit-19)와 공식 PR HEAD가 일치합니다. [임시 병합 참조](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/ref/pull/508/merge)는 `d27a442d`입니다. 3커밋·12파일(+130/−121), GraphQL `reviewThreads` 전체·미해결 모두 0건입니다. [타임라인](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/508/timeline)의 마지막 항목은 12:18 KST [포크 #36](https://github.com/leejongyoung/egovframe-runtime/pull/36)에서의 참조이지 새 리뷰나 요청이 아닙니다.
+- [포크 검사](https://api.github.com/repos/leejongyoung/egovframe-runtime/commits/c1b442d853d5cbb67055bed00a5016a3fe84798e/check-runs?filter=all)의 `total_count=171`은 세 시도 각각 57개 작업이 표시된 결과입니다. 서로 다른 조합 171개가 아닙니다. [포크 커밋 상태](https://api.github.com/repos/leejongyoung/egovframe-runtime/commits/c1b442d853d5cbb67055bed00a5016a3fe84798e/status)와 공식 HEAD·임시 병합의 커밋 상태는 모두 0건입니다. 집계 `pending`은 실행 중이라는 근거가 아닙니다. [PR 상태](review-497.md#두-pr의-조회-기록-대조)와 [작업별 결과](ci-508.md#포크-작업의-오프라인-대조)를 따로 대조합니다.
 
 ## 어느 커밋의 결과인가
 
@@ -59,7 +61,10 @@
 
 ## 다음 대응
 
-**문의 시 답변안 · 미게시** — “제출본 `c1b442d8` 단독으로 포크 1차 시험 9개가 모두 통과했습니다. 다만 Ubuntu Corretto 21 패키징은 센터 BOM 조회 중 연결 시간이 초과됐고, 다음 성공은 캐시를 복원한 결과입니다. macOS 패키징 세 조합은 세 차례 모두 러너가 배정되지 않았습니다. 3차의 42/45와 8/9는 전체 통과가 아닙니다. 필요하면 빈 저장소에서의 의존성 해석과 미배정 세 조합의 패키징을 따로 확인하겠습니다.”
+**문의별 답변안 · 미게시** — 새 요청이 있을 때 해당 대화에 필요한 내용만 [별도 승인](approval.md) 대상으로 검토합니다.
+
+- **공식 검사가 왜 없나요?** “`main` 대상인 이 PR은 [현재 CI의 `contribution` 조건](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/.github/workflows/ci.yml#L4-L8)에 해당하지 않습니다. 제출 SHA의 포크 실행은 공식 검사로 간주하지 않았습니다. 공식 실행이 필요하다면 허용하시는 대상 브랜치와 실행 방법을 알려 주시겠습니까?”
+- **실패한 매트릭스를 어떻게 확인하나요?** “`c1b442d8` 단독 [1차 시험](https://github.com/leejongyoung/egovframe-runtime/actions/runs/52410445962/attempts/1)은 9/9 성공했지만 Ubuntu Corretto 21 패키징은 센터 BOM 연결 시간이 초과됐고 다음 성공은 캐시 복원 후입니다. [3차](https://github.com/leejongyoung/egovframe-runtime/actions/runs/52410445962/attempts/3) 패키징 42/45·시험 8/9는 전체 통과가 아닙니다. 빈 저장소에서 네 BOM 전송 확인과 세 번 모두 미배정인 macOS Zulu 17·Corretto 21·Temurin 21 패키징을 별도 확인하는 범위로 충분한지, 같은 시도의 전체 결과가 필요한지 알려 주시겠습니까?”
 
 [기존 댓글](https://github.com/eGovFramework/egovframe-runtime/pull/508#issuecomment-8170936721)에 단독 결과가 있어 추가 게시나 재실행은 하지 않았습니다. 답변 전 기준·HEAD·임시 병합 SHA와 리뷰·공식 검사를 다시 확인합니다. HEAD가 달라지면 이전 실행을 새 커밋의 결과로 쓰지 않습니다.
 

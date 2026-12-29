@@ -1,0 +1,34 @@
+import groovy.json.JsonOutput
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+
+// exportClasspath와 같은 구성에서 플랫폼 제약과 실제 의존 경로를 구분한다.
+gradle.beforeProject { project ->
+    project.tasks.register('exportTree') {
+        dependsOn 'exportClasspath'
+        doLast {
+            def configuration = project.configurations.testRuntimeClasspath
+            def graph = configuration.incoming.resolutionResult
+            def root = graph.rootComponent.get().id
+            def edges = graph.allDependencies.collect { edge ->
+                if (!(edge instanceof ResolvedDependencyResult)) {
+                    throw new GradleException("미해결 의존성: ${edge.requested}", edge.failure)
+                }
+                def request = edge.requested
+                [from: edge.from.id == root ? 'root' : edge.from.moduleVersion.toString(),
+                 requested: "${request.group}:${request.module}:${request.version ?: ''}",
+                 selected: edge.selected.moduleVersion.toString(), constraint: edge.constraint,
+                 reasons: edge.selected.selectionReason.descriptions.collect { it.cause.name() }.unique().sort()]
+            }
+            def exclusions = configuration.hierarchy.collectMany { it.excludeRules }.collect {
+                "${it.group ?: '*'}:${it.module ?: '*'}"
+            }
+            configuration.allDependencies.withType(ModuleDependency).each { dependency ->
+                dependency.excludeRules.each {
+                    exclusions.add("${dependency.group}:${dependency.name} -> ${it.group ?: '*'}:${it.module ?: '*'}")
+                }
+            }
+            def output = project.layout.buildDirectory.file('tree.json').get().asFile
+            output.setText(JsonOutput.prettyPrint(JsonOutput.toJson([edges: edges, exclusions: exclusions])), 'UTF-8')
+        }
+    }
+}

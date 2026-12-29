@@ -8,8 +8,8 @@ from html import escape
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
-from . import (candidate, catalog, phase2, phase9_report, reactor43, report, review_packet,
-               runtime43_tests)
+from . import (candidate, catalog, native_compare, phase2, phase9_report, reactor43, report,
+               review_packet, runtime43_tests)
 
 
 STYLE = '''
@@ -59,6 +59,17 @@ article a {display:block; padding-top:8px; border-top:1px solid #d4dee7; font-si
 #tests article+article {border-top-color:#7660a3}
 #tests .guide {margin:6px 0}
 #tests dl .row:first-child {font-weight:700; font-size:1.06rem; padding:10px 0}
+#native .grid {align-items:start}
+#native article {padding-bottom:4px}
+#native table {width:100%; border-collapse:collapse; margin-top:8px; table-layout:fixed;
+               font-size:clamp(.8rem,3.8vw,.94rem); text-align:right}
+#native th,#native td {padding:5px 0; border-bottom:1px solid #e1e9f0}
+#native th:first-child {text-align:left; width:36%; color:#455e73}
+#native thead th {color:#006457}
+#native tbody th {font-weight:500}
+#native tbody+tbody tr:first-child {background:#edf5fa; font-weight:700}
+#native details p {border-top:1px solid #e1e9f0; padding-top:8px}
+#native details strong {color:#152d42}
 #count {color:#006457; font-size:1rem; margin-left:8px}
 form:not([hidden]) {display:grid; grid-template-columns:2fr 1.2fr 1fr 1fr auto; gap:12px; align-items:end; padding:14px 18px}
 label {display:grid; gap:3px; min-width:0; font-size:.92rem; font-weight:600}
@@ -236,7 +247,73 @@ def trial_panel(kind, run):
 </dl>{details}</article>'''
 
 
-def dashboard(assessment, *, original=None, derived=None, services=None):
+NATIVE_LINES = {f'line{code}': label for label, code in catalog.LINES.items()}
+REACTOR_STATES = {'SUCCESS': '성공', 'FAILURE': '실패', 'SKIPPED': '생략'}
+
+
+def recorded(counts):
+    return f'{counts["passed"]:,}/{counts["tests"]:,}' if counts['tests'] else '기록 없음'
+
+
+def project_changes(pair):
+    before, after = pair['original']['projects'], pair['control']['projects']
+    changes = pair['changes']
+    relevant = (name for name, project in after.items()
+                if name in changes or project['reactor'] != 'SUCCESS' or project['skipped'])
+    rows = []
+    for name in sorted(relevant, key=lambda name: (name not in changes, name)):
+        old, new = before[name], after[name]
+        states = f'{REACTOR_STATES[old["reactor"]]} → {REACTOR_STATES[new["reactor"]]}'
+        rows.append(f'''<p><code>{escape(name)}</code><br><strong>{states}</strong> · 통과/기록: {recorded(old)} → {recorded(new)}
+<br>실패 {old["failures"]} → {new["failures"]} · 오류 {old["errors"]} → {new["errors"]} · 건너뜀 {old["skipped"]} → {new["skipped"]}</p>''')
+    if not rows:
+        return '<p class="guide">프로젝트 상태 변경 없음</p>'
+    return f'''<details><summary>프로젝트 상세 · 상태 변경 {len(changes)}개</summary>
+<p>상태가 바뀐 프로젝트부터 표시합니다. 상태가 같아도 대조군에 실패·생략 또는 건너뜀이 남으면 함께 표시합니다.</p>
+{''.join(rows)}</details>'''
+
+
+def native_panel(pair):
+    title = f'{native_compare.SYSTEMS[pair["os"]]} · {NATIVE_LINES[pair["line"]]}'
+    delta = pair['delta']['totals']['tests']
+    columns = []
+    for key in ('original', 'control'):
+        run = pair[key]
+        projects, tests = run['reactor'], run['totals']
+        status = {'success': '성공', 'maven-failure': '실패'}[run['status']]
+        columns.append((
+            f'{status} ({run["exit_code"]})',
+            f'{projects["SUCCESS"]}/{sum(projects.values())}',
+            f'{projects["FAILURE"]}/{projects["SKIPPED"]}',
+            recorded(tests),
+            f'{tests["failures"]}/{tests["errors"]}',
+            tests['skipped'],
+        ))
+    labels = ('Maven (종료)', '프로젝트 성공/전체', '실패/생략', '시험 통과/기록', '실패/오류', '건너뜀')
+    rows = [f'<tr><th scope="row">{label}</th><td>{old}</td><td>{new}</td></tr>'
+            for label, old, new in zip(labels, *columns, strict=True)]
+    return f'''<article><div class="bar"><h3>{title}</h3>
+<span class="badge neutral">기록 증감 {delta:+,}건</span></div>
+<table aria-label="{title} 원본과 시험 대조군"><thead><tr><th scope="col">구분</th>
+<th scope="col">원본</th><th scope="col">대조군</th></tr></thead>
+<tbody>{''.join(rows[:3])}</tbody><tbody>{''.join(rows[3:])}</tbody></table>
+{project_changes(pair)}</article>'''
+
+
+def native_comparison(native):
+    if native is None:
+        return '''<p class="guide"><span class="badge neutral">미대조</span>
+<code>--native-original</code>과 <code>--native-control</code> 입력 없음</p>'''
+    old, new = native['runs']['original'], native['runs']['control']
+    cards = ''.join(native_panel(pair) for pair in native['pairs'])
+    return f'''<p><span class="badge hold">시험 전용 · 보류 유지</span>
+원본 #{escape(old['id'])} (시도 {escape(old['attempt'])}) → 대조군 #{escape(new['id'])} (시도 {escape(new['attempt'])})</p>
+<p class="guide">같은 OS와 계열의 원본에 시험 수정안만 적용한 결과입니다. Maven 성공은 전체 시험 통과나 후보 승인이 아닙니다.</p>
+<p class="guide">프로젝트 생략과 시험 건너뜀은 다릅니다. XML 기록에는 건너뜀을 포함합니다. 기록 증감은 대조군에서 원본을 뺀 사례 수입니다.</p>
+<div class="grid">{cards}</div>'''
+
+
+def dashboard(assessment, *, original=None, derived=None, services=None, native=None):
     # 검토서 전문, 로컬 경로, 로그와 비공개 검토표의 자유 서술은 HTML에 싣지 않는다.
     reasons = {}
     panels, options = [], []
@@ -264,6 +341,7 @@ def dashboard(assessment, *, original=None, derived=None, services=None):
 <main class="wrap"><nav aria-label="현황판 바로가기">
 <a href="#holds" data-kind="evidence">근거 확인 {len(reasons) - manual}건</a>
 <a href="#holds" data-kind="manual">별도 결정 {manual}건</a>
+<a href="#native">OS별 원본·대조군</a>
 <a href="#tests">4.3.2 원본·파생 시험</a><a href="#evidence">계열별 후보 근거</a></nav>
 <section id="holds" tabindex="-1" aria-labelledby="actions"><div class="bar">
 <h2 id="actions">먼저 할 일 <span id="count" role="status" aria-atomic="true">{len(reasons)}건</span></h2>
@@ -277,6 +355,8 @@ def dashboard(assessment, *, original=None, derived=None, services=None):
 <option value="shared">계열 공통</option></select></label><button type="reset">초기화</button></form>
 <p class="guide">한 계열에만 해당하는 근거부터 확인하세요. 공통 사유는 한 번만 표시합니다. 필터는 아래 집계를 바꾸지 않습니다.</p>
 <p id="empty" hidden>조건에 맞는 보류 사유가 없습니다. 필터를 초기화하세요.</p><ul id="items">{items}</ul></section>
+<section id="native" tabindex="-1" aria-labelledby="comparison"><div class="bar"><h2 id="comparison">OS별 원본·대조군</h2>
+<a href="#top">맨 위로</a></div>{native_comparison(native)}</section>
 <section id="tests" tabindex="-1" aria-labelledby="runtime"><div class="bar"><h2 id="runtime">4.3.2 원본·파생 시험</h2>
 <a href="#top">맨 위로</a></div>
 <p class="guide">각각 다른 실행입니다. 파생본의 성공으로 원본 누락을 채우거나 후보 보류를 해제하지 않습니다.</p>
@@ -306,19 +386,28 @@ def main(argv=None):
     parser.add_argument('--repository', type=Path, help='관리 모듈의 로컬 Maven 캐시')
     parser.add_argument('--reviews', type=Path, help='권리 담당자의 파일별 검토 CSV')
     parser.add_argument('--rebuild', type=Path, help='두 원본 계열의 재빌드 대조 JSON')
+    parser.add_argument('--transition', type=Path, help='공개판 전환 전후 기존 시험 재컴파일 실행 폴더')
     for kind, (label, _) in TRIALS.items():
         parser.add_argument('--' + kind, type=Path, help=f'4.3.2 {label} 시험 폴더')
+    parser.add_argument('--native-original', type=Path, help='OS별 원본 시험 실행 폴더 (대조군과 함께 지정)')
+    parser.add_argument('--native-control', type=Path, help='OS별 시험 대조군 실행 폴더 (원본과 함께 지정)')
     parser.add_argument('--output', type=Path, required=True, help='입력 밖의 저장소 build/ 아래 .html')
     parser.add_argument('--strict', action='store_true', help='후보 보류 시 현황판을 남기고 1로 종료')
     args = parser.parse_args(argv)
+    if (args.native_original is None) != (args.native_control is None):
+        parser.error('--native-original과 --native-control은 함께 지정하세요.')
     try:
         target = review_packet.local_file(catalog.ROOT, args.output, '.html')
-        inputs = (args.input, args.repository, args.reviews, args.rebuild, args.original, args.derived, args.services)
+        inputs = (args.input, args.repository, args.reviews, args.rebuild, args.original, args.derived, args.services,
+                  args.native_original, args.native_control, args.transition)
+        if args.transition is not None:
+            inputs += (args.transition.parent / 'public/repository',)
         if any(target.is_relative_to(path.resolve()) for path in inputs if path is not None):
             raise ValueError('현황판은 입력 밖에 저장하세요.')
+        native = native_compare.compare(args.native_original, args.native_control) if args.native_original else None
         assessment = candidate.assess(args.input, repository=args.repository, reviews_file=args.reviews,
-                                      rebuild=args.rebuild)
-        page = dashboard(assessment,
+                                      rebuild=args.rebuild, transition=args.transition)
+        page = dashboard(assessment, native=native,
                          original=phase9_report.replay(args.original, 'original') if args.original else None,
                          derived=phase9_report.replay(args.derived, 'derived') if args.derived else None,
                          services=service_trial(args.services) if args.services else None)

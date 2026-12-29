@@ -1,0 +1,99 @@
+"""4.3.2 서비스 대조군의 두 독립 실행을 사례별로 비교한다."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+
+from tools import provenance, runtime43_tests as runtime
+
+
+def read_json(path):
+    return json.loads(path.read_bytes(), object_pairs_hook=provenance.unique_object)
+
+
+def execution(root):
+    source = root / 'input/source43'
+    log = (root / 'run/maven.log').read_bytes()
+    text = log.decode()
+    finished = re.findall(r'^\[INFO\] Finished at: (\S+)\s*$', text, re.M)
+    if len(finished) != 1:
+        raise ValueError('Maven 종료 시각 한 건 필요')
+    status = (root / 'run/maven.status').read_bytes()
+    if status not in (b'0\n', b'1\n'):
+        raise ValueError('Maven 종료 코드 오류')
+    report = runtime.report(source, 'services', text, int(status))
+    if report != read_json(root / 'results.json'):
+        raise ValueError('저장된 결과와 Maven 로그·XML 재판정 불일치')
+    paths, modules = runtime.inventory(source, 'services', after=True)
+    inventory = {'kind': 'services', 'inventory': report['inventory'], 'projects': modules}
+    if inventory != read_json(root / 'inventory.json'):
+        raise ValueError('실행 전후 시험 입력 목록 불일치')
+    assembly = read_json(root / 'assembly.json')
+    if assembly != read_json(root / 'input/prepared.json'):
+        raise ValueError('조립 기록 불일치')
+
+    cases, missing, projects = {}, {}, {}
+    for module, row in report['projects'].items():
+        projects[module] = [row['reactor'], row['classification']]
+        if row['missing']:
+            missing[module] = row['missing']
+        for xml in (paths[module] / 'target/surefire-reports').glob('TEST-*.xml'):
+            if not xml.resolve().is_relative_to(source):
+                raise ValueError('다른 실행의 XML 참조 불가')
+            for case in ET.parse(xml).findall('testcase'):
+                key = f"{module}:{case.attrib['classname']}#{case.attrib['name']}"
+                if key in cases:
+                    raise ValueError('중복 시험 사례')
+                cases[key] = next((node.tag for node in case if node.tag not in ('system-out', 'system-err')), 'passed')
+    if not cases:
+        raise ValueError('비교할 시험 사례 없음')
+    summary = {key: report[key] for key in ('build', 'exit_code', 'complete', 'totals')}
+    summary.update(finished=finished[0], log_sha256=hashlib.sha256(log).hexdigest(),
+                   assembly_sha256=assembly['supplement']['sha256'], missing=missing,
+                   skipped=sorted(key for key, value in cases.items() if value == 'skipped'))
+    return summary, assembly, projects, cases
+
+
+def changes(left, right):
+    return {key: [left.get(key), right.get(key)] for key in sorted(left.keys() | right.keys())
+            if left.get(key) != right.get(key)}
+
+
+def compare(first, second):
+    if (first / 'input/source43').samefile(second / 'input/source43'):
+        raise ValueError('서로 다른 실행 사본 필요')
+    return compare_runs(execution(first.resolve()), execution(second.resolve()))
+
+
+def compare_runs(first, second):
+    a, inputs_a, projects_a, cases_a = first
+    b, inputs_b, projects_b, cases_b = second
+    if a['finished'] == b['finished'] or a['log_sha256'] == b['log_sha256']:
+        raise ValueError('동일 종료 시각 또는 동일 로그는 독립 실행으로 판정 불가')
+    projects = changes(projects_a, projects_b)
+    cases = changes(cases_a, cases_b)
+    same = (inputs_a == inputs_b and not projects and not cases and
+            all(a[key] == b[key] for key in ('missing', 'totals', 'build', 'exit_code', 'complete')))
+    return {'runs': [a, b], 'source_sha256': runtime.SERVICE_INPUTS, 'assembly_equal': inputs_a == inputs_b,
+            'project_changes': projects, 'case_changes': cases, 'reproducible': same,
+            'both_complete': a['complete'] and b['complete']}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('first', type=Path)
+    parser.add_argument('second', type=Path)
+    args = parser.parse_args(argv)
+    try:
+        result = compare(args.first, args.second)
+    except (OSError, ValueError, ET.ParseError, KeyError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result['reproducible'] and result['both_complete'] else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

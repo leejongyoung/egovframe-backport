@@ -2,6 +2,37 @@
 
 2026-12-29 KST · **두 계열의 `fdl.logging`을 각각 새로 컴파일해 센터와 다른 권한을 13개·14개에서 모두 0개로 줄였다.** 시각은 여전히 19항목 전부 다르다. 이 실험은 두 모듈에 한정된다. 기존 대조군 기본 JAR **58쌍 중 전체 SHA-256 일치는 0쌍**이다. 원본과 재빌드 JAR을 고치거나, 일부 바이트를 지운 해시를 일치로 인정하지 않았다. 배포·승인은 보류다.
 
+## 11차 · 네 가지 포장 조건을 따로 보면
+
+**원본 빌드에서는 네 조건을 맞춰 보아도 58쌍 전부에 차이가 남는다.** Temurin 17·Maven 3.9.12 대조군에서는 3쌍만 남지만, 이 결과는 원본 재현이나 해시 일치가 아니다. 표의 수는 왼쪽부터 조건을 누적 적용한 뒤에도 **다른 쌍**이다. 재빌드하지 못한 모듈은 분모 밖에 따로 표시했다. 두 조합 모두 실제 JAR의 SHA-256 일치는 0/58이다.
+
+| 입력 · 계열 | 미생성 | 원시 차이 | 시각 후 | 권한 후 | 순서 후 | 매니페스트 생성 정보 후 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [원본 4.3.2](../verification/runtime/line43.md) · Maven 3.9.16 | MVC | 27/27 | 27 | 27 | 27 | 27 |
+| [원본 Beta-2](../verification/runtime/line51.md) · Maven 3.9.16 | 없음 | 31/31 | 31 | 31 | 31 | 31 |
+| 대조군 4.3.2 · Maven 3.9.12 | validation 0.9 | 27/27 | 27 | 3 | 3 | 3 |
+| 대조군 Beta-2 · Maven 3.9.12 | 없음 | 31/31 | 31 | 0 | 0 | 0 |
+
+- **원본 4.3.2**: validation은 센터에만 클래스 418개와 디렉터리 39개가 있다. 생성 도구 정보 차이를 구분해도 이 누락은 남는다. 다른 26쌍은 매니페스트 외에 클래스 457개의 내용이 다르다. 세 모듈에는 재빌드에만 XSD가 총 9개 있다.
+- **원본 Beta-2**: 31쌍 모두 남는 파일 차이는 매니페스트 하나다. [빌드 설정 대조](manifest-build.md)에서 확인한 `Java-Version`은 컴파일 대상을 나타내므로 제거하지 않았다. 양쪽 원본에서 이 속성 차이는 각각 26쌍과 31쌍이다.
+- **대조군**: 4.3.2는 센터 validation으로 MVC를 빌드했다. 남은 세 쌍은 아래의 XSD 차이다. 두 계열의 매니페스트는 처음부터 같았다.
+
+[진단기](../tools/jar_repro.py)는 JAR을 새로 만들거나 변경하지 않는다. 중앙·로컬 DOS 시각, Unix 생성 항목의 rwx 9비트, 공통 경로의 중앙·로컬 순서를 각각 기록한 뒤 경로별로 비교한다. 위치·길이·CRC는 대응하는 레코드와 대조한다. 파일 유형·특수 권한, 추가 필드, 주석, 압축 방식, 같은 내용의 다른 압축 바이트도 잔차다. 매니페스트 주 절의 `Created-By`와 `Build-Jdk-Spec`만 값·배치를 분리하고, 키의 유무와 다른 속성·이름별 절은 보존한다. 값이 실제로 바뀐 주 속성 이름은 `manifest_main_changes`에 남긴다. 서명 관련 파일이 있는 JAR은 거부한다. 서명 유효성 검사가 아니다.
+
+### 11차 재측정
+
+저장소 루트에서 보관한 두 빌드와 센터 캐시만 읽는다. `summary.missing`은 빈 대상 경로의 좌표, `different_after`는 순서대로 `dos_time`, `unix_rwx`, `order`, `manifest_builder`까지 적용한 잔차다. `modules`에는 양쪽 원시 해시와 분류별 경로가 있다. 종료값 0은 진단 완료, 2는 입력·출력 오류다. 누락이나 차이를 합격으로 바꾸지 않는다.
+
+```sh
+mkdir -p build/phase11/35
+out=$(mktemp -d "$PWD/build/phase11/35/diagnostics-XXXXXXXX")
+mise exec python@3.12.16 -- python -m tools.jar_repro --repository build/phase7/center \
+  --line43 build/phase8/04/source43 --line51 build/phase8/05/source51 --output "$out/original.json"
+mise exec python@3.12.16 -- python -m tools.jar_repro --repository build/phase7/center \
+  --line43 build/phase7/jdk17-43 --line51 build/phase7/jdk17-51 --output "$out/control.json"
+mise exec python@3.12.16 -- python -m unittest discover -s tests -p 'test_jar_repro.py'
+```
+
 ## 58쌍의 차이는 어디에 있나
 
 [기존 Temurin 17 · Maven 3.9.12 대조군](jar-comparison.md)과 [센터 원장](build-inputs.json)의 기본 JAR을 대조했다. 4.3.2는 센터 validation 0.9를 의존성으로 써서 MVC를 생성한 조합이다. validation 자체는 제외하고 클래스 없는 JPA·MongoDB는 포함했다. Beta-2의 Maven 버전은 `5.1.0`이다.

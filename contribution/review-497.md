@@ -1,8 +1,10 @@
 # 실행환경 #497 — Surefire 탐색 복구와 출력 격리
 
-**2026-12-29 15:36 KST 조회 · 리뷰 대기 유지.** [공식 #497](https://github.com/eGovFramework/egovframe-runtime/pull/497)은 열려 있고 초안이 아닙니다. 충돌은 없지만(`MERGEABLE`) 리뷰가 필요하고 병합은 차단돼 있습니다(`REVIEW_REQUIRED`·`BLOCKED`). [공개 타임라인](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/497/timeline)의 마지막 항목은 [12:28 작성자 댓글](https://github.com/eGovFramework/egovframe-runtime/pull/497#issuecomment-8172997817)입니다. [제출 HEAD `2d30f4c4`](https://github.com/eGovFramework/egovframe-runtime/pull/497/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111)의 고객별 누락·중복 검출과 Windows 실패 대조를 이미 설명했고 새 요청은 없습니다. **추가 댓글·수정 커밋·별도 PR을 제안하지 않습니다.**
+**2026-12-29 17:05–17:06 KST 재조회 · 리뷰 대기 유지.** [공식 #497](https://github.com/eGovFramework/egovframe-runtime/pull/497)은 열려 있고 초안이 아닙니다. 충돌은 없지만(`MERGEABLE`) 리뷰가 필요하고 병합은 차단돼 있습니다(`REVIEW_REQUIRED`·`BLOCKED`). [공개 타임라인](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/497/timeline)의 마지막 항목은 [12:28 작성자 댓글](https://github.com/eGovFramework/egovframe-runtime/pull/497#issuecomment-8172997817)입니다. [제출 HEAD `2d30f4c4`](https://github.com/eGovFramework/egovframe-runtime/pull/497/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111)의 고객별 누락·중복 검출과 Windows 실패 대조를 이미 설명했고 새 요청은 없습니다. **추가 댓글·수정 커밋·별도 PR을 제안하지 않습니다.**
 
 포크에서 #497만 적용했을 때 복구한 36건은 **9/9 환경 통과**, 전체 테스트 작업은 **6/9 성공**입니다(Windows 3개 실패). 공식 PR에서 실행한 검사는 아닙니다.
+
+[공식 `refs/pull/497/head`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/ref/pull/497/head)와 [작성자 포크의 제출 브랜치](https://api.github.com/repos/leejongyoung/egovframe-runtime/git/ref/heads/upstream-submit)는 `2d30f4c4`, [공식 `refs/pull/497/merge`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/ref/pull/497/merge)는 `93f20375`로 이전과 같습니다. [두 PR의 상태 대조](#두-pr의-조회-기록-대조)와 [포크 작업 대조](ci-508.md#포크-작업의-오프라인-대조)는 저장한 GitHub 응답만 읽습니다. 공개 제출본을 실행하거나 검사를 재요청하지 않았습니다.
 
 ## 공식 PR과 포크에서 달라진 점
 
@@ -51,7 +53,7 @@ GitHub가 계산한 [임시 병합 커밋 `93f20375`](https://api.github.com/rep
 ## 다음 검토와 답변 기준
 
 1. **답변 직전** [PR 상태](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/497)에서 열림 여부, 기준·제출·임시 병합 SHA를 다시 읽고 위 리뷰·대화·검사를 조회합니다. 종료됐다면 병합 여부와 #515 상태만 확인합니다. 열려 있다면 새 질문·수정 요청의 대상 커밋과 미해결 여부를 먼저 확인합니다. 이미 반영한 사항은 해당 대화에 커밋 링크로 답하고, 기준 또는 HEAD가 바뀌면 [변경 파일](https://github.com/eGovFramework/egovframe-runtime/pull/497/files)과 실패 목록을 다시 대조합니다. 이전 결과를 새 SHA에 승계하지 않습니다.
-2. **탐색 범위 질문**에는 #508 없이 깨끗한 제출본에서 JDK 17·21·25별로 아래 명령을 사용합니다. `-Dtest` 없이 대상 모듈의 `target/surefire-reports/TEST-*.xml`만 세고 `-am`으로 추가된 의존 모듈은 제외합니다. [이전 탐색 검증](https://github.com/leejongyoung/egovframe-runtime/pull/18#issuecomment-8120916818)의 모듈별 195·29·65·10·95건(총 394건)은 비교 기준이지 현 제출본의 모든 OS에서 394건이 통과했다는 뜻은 아닙니다. `main` 대비 기존 클래스 누락, 추가 27클래스·36건의 실패·오류·건너뜀, Excel 원본 35파일의 경로·SHA-256 변경이 각각 0인지 확인합니다.
+2. **탐색 범위 질문**에는 먼저 위 XML 대조 결과로 답합니다. 아래 두 명령 묶음은 별도 승인 후 격리된 환경에서 재현할 때만 쓰는 안입니다. #508 없이 깨끗한 제출본에서 JDK 17·21·25별로 `-Dtest` 없이 대상 모듈의 `target/surefire-reports/TEST-*.xml`만 세고 `-am`으로 추가된 의존 모듈은 제외합니다. [이전 탐색 검증](https://github.com/leejongyoung/egovframe-runtime/pull/18#issuecomment-8120916818)의 모듈별 195·29·65·10·95건(총 394건)은 비교 기준이지 현 제출본의 모든 OS에서 394건이 통과했다는 뜻은 아닙니다. `main` 대비 기존 클래스 누락, 추가 27클래스·36건의 실패·오류·건너뜀, Excel 원본 35파일의 경로·SHA-256 변경이 각각 0인지 확인합니다.
 
    ```sh
    batch=Batch/org.egovframe.rte.bat.core
@@ -79,4 +81,90 @@ GitHub가 계산한 [임시 병합 커밋 `93f20375`](https://api.github.com/rep
 
 [단독 실행 산출물 13개](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs/52429728319/artifacts)는 2027-01-05 11:05–11:42 KST에 순차 만료 예정입니다. 같은 이름의 `ubuntu-latest-25` 중 첫 실행 `18106033808`이 아닌 재실행 `18108686602`를 사용합니다. 만료 뒤 원본 확인이 필요하면 같은 SHA·환경에서 다시 수집하고 새 실행으로 표시합니다.
 
-**답변안(문의 시 검토용·미게시):** “`2d30f4c4`는 파티션 테스트의 출력을 실행별로 격리하고 고객명·금액별 행 수를 비교합니다. 포크에서 #508 없이 복구한 36건은 9개 환경 모두 통과했지만 전체 테스트 작업은 6/9 성공입니다. Windows 세 환경의 실패는 같은 러너에서 공식 main에도 나타났고, 17은 일부 모듈이 실행되지 않았습니다. Windows 3/3 성공은 #508까지 적용한 별도 결과입니다.”
+## 문의별 답변안 · 미게시
+
+[최종 승인](approval.md) 전에는 게시하지 않습니다. 새 질문이 있을 때 해당 대화에 필요한 답변만 검토합니다.
+
+- **왜 행 수·합계만 보지 않나요?** “예제의 두 파일은 각각 6행·합계 210이라 하나를 다른 파일로 바꿔도 합계는 같습니다. [대조 결과](https://github.com/leejongyoung/egovframe-runtime/issues/35#issuecomment-8171095679)에서 이전 두 시험은 통과했지만 `2d30f4c4`는 고객명·금액별 중복 횟수가 달라진 것을 모두 검출했습니다. 출력 순서나 파일별 배치는 비교하지 않습니다. 여전히 실패한다면 JDK 버전과 먼저 실행한 클래스, 불일치한 항목을 알려 주시겠습니까?”
+- **Windows 실패가 이번 변경 때문인가요?** “#508을 제외한 [단독 검증](https://github.com/leejongyoung/egovframe-runtime/actions/runs/52429728319/attempts/6)에서 복구한 36건은 9개 환경 모두 통과했지만 전체 시험 작업은 6/9 성공입니다. Windows 실패는 [공식 main 대조군](https://github.com/leejongyoung/egovframe-runtime/issues/35#issuecomment-8171962573)에도 나타났고, 17은 일부 모듈이 실행되지 않았습니다. Windows 3/3 성공은 #508까지 적용한 별도 결과입니다. 대조군에 없는 실패라면 기준 SHA·JDK와 첫 실패 메서드를 알려 주시면 구분하는 데 도움이 됩니다.”
+
+## 두 PR의 조회 기록 대조
+
+공식 저장소의 PR과 임시 병합, **그 PR의 작성자 포크**만 비교합니다. 루트에서 아래 Bash로 새 폴더에 공개 메타데이터를 저장합니다. `gh`는 GET만 사용하며 저장소를 내려받지 않습니다. 원시 응답은 비공개로 보관합니다.
+
+```bash
+set -e
+mkdir -p build/phase11/41
+d=$(mktemp -d build/phase11/41/github.XXXXXXXX)
+echo "$d"
+up=eGovFramework/egovframe-runtime
+fork=leejongyoung/egovframe-runtime
+get() { gh api --hostname github.com -X GET "repos/$2/$3" >"$d/$1.json"; }
+get base "$up" git/ref/heads/main
+for n in 497 508; do
+  get "$n-pr" "$up" "pulls/$n"
+  get "$n-reviews" "$up" "pulls/$n/reviews?per_page=100"
+  get "$n-comments" "$up" "issues/$n/comments?per_page=100"
+  branch=upstream-submit
+  if [ "$n" = 508 ]; then branch=upstream-submit-19; fi
+  get "$n-source" "$fork" "git/ref/heads/$branch"
+  for ref in head merge; do
+    get "$n-$ref" "$up" "git/ref/pull/$n/$ref"
+    sha=$(jq -er .object.sha "$d/$n-$ref.json")
+    get "$n-$ref-runs" "$up" "actions/runs?head_sha=$sha"
+    get "$n-$ref-checks" "$up" "commits/$sha/check-runs?filter=all"
+    get "$n-$ref-status" "$up" "commits/$sha/status"
+  done
+done
+```
+
+이후에는 `d`를 위 폴더로 지정해 **오프라인**으로 실행합니다. 종료 0은 두 PR의 기준·제출·임시 병합, 대화·검사 수가 이번 관측과 같다는 뜻입니다. 새 리뷰·댓글·검사, 삭제된 참조, 응답 누락 등은 재검토 대상입니다. 승인·병합 여부를 자동 결정하지 않습니다.
+
+```bash
+mise exec python@3.12.16 -- python - "$d" <<'PY'
+import json, sys
+from pathlib import Path
+
+def read(name):
+    return json.loads((Path(sys.argv[1]) / f"{name}.json").read_bytes())
+
+base = "89b47b26edfc57d2033fe04412ddd9e45960fd31"
+if read("base")["object"]["sha"] != base:
+    sys.exit("main 변경")
+for n, branch, head, merge, count, last in (
+    (497, "upstream-submit", "2d30f4c4f0c25d47692ab67bdeb7c59f59021111",
+     "93f203757517578de375ee72eae4966074b2946e", 6, 8172997817),
+    (508, "upstream-submit-19", "c1b442d853d5cbb67055bed00a5016a3fe84798e",
+     "d27a442d732e5ae239667e14182576e965f515d7", 5, 8170936721),
+):
+    def check(ok, label):
+        if not ok:
+            sys.exit(f"#{n} 재검토: {label}")
+
+    p = read(f"{n}-pr")
+    up = "eGovFramework/egovframe-runtime"
+    check(p["number"] == n and p["state"] == "open" and not p["draft"] and
+          p["mergeable"] is True and p["mergeable_state"] == "blocked", "상태")
+    for key, repo, ref, sha in (("base", up, "main", base),
+                               ("head", "leejongyoung/egovframe-runtime", branch, head)):
+        r = p[key]
+        check((r["repo"]["full_name"], r["ref"], r["sha"]) == (repo, ref, sha), key)
+    check(read(f"{n}-source")["object"]["sha"] == head and p["merge_commit_sha"] == merge, "참조")
+    check(read(f"{n}-reviews") == [] and p["review_comments"] == 0 and
+          p["requested_reviewers"] == p["requested_teams"] == [], "리뷰")
+    comments = read(f"{n}-comments")
+    check(len(comments) == p["comments"] == count and comments[-1]["id"] == last and
+          all(c["user"]["login"] == "leejongyoung" and c["created_at"] == c["updated_at"]
+              for c in comments), "대화")
+    for ref, sha in (("head", head), ("merge", merge)):
+        key = f"{n}-{ref}"
+        check(read(key)["object"]["sha"] == sha, ref)
+        status = read(f"{key}-status")
+        check(status["repository"]["full_name"] == up and status["sha"] == sha and
+              all(read(f"{key}-{kind}")["total_count"] == 0 for kind in ("checks", "runs")) and
+              status["total_count"] == 0, f"{ref} 공식 검사")
+    print(f"#{n} {head[:8]} / {merge[:8]} · 관측 일치")
+PY
+```
+
+이 비교는 지정한 시점의 REST 응답에 한정됩니다. 답변 직전에는 GraphQL `reviewDecision`·`reviewThreads`(해결 여부 포함), 공식 타임라인과 새 검사의 실제 결론도 다시 읽습니다. `pending`만으로 실행 중이라고 답하지 않습니다.

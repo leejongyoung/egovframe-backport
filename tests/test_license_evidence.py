@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from tools import attribution, license_evidence, notices, rights
 
@@ -136,6 +137,84 @@ class LicenseEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '별도 CSV'):
             license_evidence.export(repository, report, text_index=report)
         self.assertEqual(report.read_bytes(), b'previous report')
+
+    def test_same_first_request_does_not_merge_different_evidence_or_parallel_work(self):
+        pom = ('a' * 64, 'direct', 'Apache 2.0', rights.APACHE, '', '')
+        row = self.assess(pom, self.missing, self.notice)
+        group = license_evidence.review_group
+        findings = {'apache-phrases', 'no-clue'}
+        original = group(row, findings)
+        self.assertEqual(original[-1], 'check-file-scope;request-file-terms')
+        self.assertNotEqual(original, group(row, {'apache-phrases'}))
+        other = self.assess(pom, self.missing, ('present', 'NOTICE', 'e' * 64, *self.notice[3:]))
+        self.assertEqual(row['triage'], other['triage'])
+        self.assertNotEqual(original, group(other, findings))
+        self.assertNotEqual(original, group(self.assess(pom, self.missing, self.missing), findings))
+        self.assertEqual(row['sources_apache_text'], 'absent')
+
+    def test_source_index_cannot_replace_another_index_even_on_case_insensitive_filesystems(self):
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(license_evidence, 'OUTPUT_ROOTS', (root,)))
+        repository = root / 'cache'
+        repository.mkdir()
+        with self.assertRaisesRegex(ValueError, '별도 CSV'):
+            license_evidence.export(repository, root / 'modules.csv', source_index=root / 'Source.csv',
+                                    review_groups=root / 'source.csv')
+
+
+class SourceHeadersTest(unittest.TestCase):
+    gav = ('org.example', 'module', '1')
+
+    def setUp(self):
+        self.repository = Path(self.enterContext(TemporaryDirectory()))
+        self.jar = self.repository / 'org/example/module/1/module-1-sources.jar'
+        self.jar.parent.mkdir(parents=True)
+
+    def headers(self, entries):
+        with ZipFile(self.jar, 'w') as archive:
+            for path, raw in entries.items():
+                archive.writestr(path, raw)
+        digest = hashlib.sha256(self.jar.read_bytes()).hexdigest()
+        return list(license_evidence.source_headers(self.repository, self.gav, digest))
+
+    def test_shared_header_same_hash_different_bodies_and_line_endings(self):
+        header = b'/*\n * SPDX-License-Identifier: Apache-2.0\n */'
+        crlf = header.replace(b'\n', b'\r\n')
+        first = b'\xef\xbb\xbf ' + header + b'\nclass Example {}'
+        rows = self.headers({'X.java': first, 'Y.kt': header + b'\nclass Other',
+                             'Aspect.aj': crlf, 'readme.txt': crlf})
+        by_digest = {row[1]: row for row in rows}
+        first_digest = hashlib.sha256(header).hexdigest()
+        self.assertEqual(by_digest[first_digest], ('spdx-apache', first_digest, 2, 'X.java',
+                                                   hashlib.sha256(first).hexdigest()))
+        self.assertEqual(by_digest[hashlib.sha256(crlf).hexdigest()][2], 1)
+
+    def test_header_scope_and_ambiguous_expressions(self):
+        rows = self.headers({
+            'Mixed.java': b'// SPDX-License-Identifier: Apache-2.0 OR MIT',
+            'Two.kt': b'// SPDX-License-Identifier: Apache-2.0\n// SPDX-License-Identifier: MIT',
+            'Body.groovy': b'package demo;\n// SPDX-License-Identifier: Apache-2.0',
+            'Later.aj': b'/* doc */ /* SPDX-License-Identifier: Apache-2.0 */',
+            'Bad.java': b'/*\xff*/',
+            'Truncated.java': b'/* SPDX-License-Identifier: Apache-2.0',
+            'Partial.java': b'/* Licensed under the Apache License, Version 2.0 */',
+            'Named.java': (b'/* Licensed under the Apache License, Version 2.0\n'
+                           b' * https://www.apache.org/licenses/LICENSE-2.0 */'),
+        })
+        self.assertCountEqual([(finding, bool(digest), count) for finding, digest, count, *_ in rows],
+                              [('spdx-review', True, 1), ('spdx-review', True, 1), ('no-clue', False, 2),
+                               ('unreadable', False, 2), ('other-clues', True, 1), ('apache-phrases', True, 1)])
+
+    def test_absent_jar_and_no_matching_files_are_not_a_clean_header_scan(self):
+        self.assertEqual(list(license_evidence.source_headers(self.repository, self.gav, 'b' * 64)),
+                         [('archive-unknown', '', 0, '', '')])
+        self.assertEqual(self.headers({'LICENSE': b'not source'}), [('no-jvm-source', '', 0, '', '')])
+        with self.assertRaisesRegex(ValueError, 'SHA-256'):
+            list(license_evidence.source_headers(self.repository, self.gav, 'b' * 64))
+
+    def test_ambiguous_paths_are_not_exported_as_representatives(self):
+        with self.assertRaisesRegex(ValueError, '소스 경로'):
+            self.headers({'../other.java': b'// SPDX-License-Identifier: Apache-2.0'})
 
 
 class ParentChainTest(unittest.TestCase):

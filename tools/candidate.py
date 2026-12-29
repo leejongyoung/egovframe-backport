@@ -7,19 +7,26 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from xml.etree.ElementTree import ParseError
+from xml.etree import ElementTree as ET
 
-from . import (cache, catalog, classpath_parity, phase2, platform_results, provenance, reactor43,
-               rebuild_report, review_packet, reviews, rights_gate, sbom_diff, verification_summary)
+from verification.maven.run import BASELINES, check_versions
 
-# 파일 대조나 README 문안 동의로 갈음할 수 없는 별도 결정이다.
-MANUAL_HOLDS = (
-    '빌드 출처: 원본 작업 트리·입력·명령·시험과 실제 후보 파일의 연결을 확인한다. '
-    '센터 대체 빌드를 원본으로 인정하지 않는다(`verification/runtime/`).',
-    '패치: 이식 패치와 독립 검토 승인 없음. 원본·수정 커밋, 이식 차이, 변경 전후 회귀 결과 및 '
-    '후보 산출물 해시와 SBOM을 연결한다(`CONTRIBUTING.md`).',
-    '최종 결정: 후보 채택·외부 전달·배포를 별도로 승인해야 한다. 대상·용도·해시별 권한과 철회 여부를 확인한다.',
+from . import (cache, catalog, classpath_parity, matrix, phase2, platform_results, provenance, reactor43,
+               reactor51, rebuild_report, review_packet, reviews, rights_gate, sbom_diff,
+               upgrade_compatibility as upgrade, verification_summary)
+
+# 이 검토서의 입력으로 증명할 수 없는 진입 조건이다. 채택·외부 전달·배포는 판정 범위 밖이다.
+SUPPLIER_HOLDS = {
+    '4.3.2': '공급자: 수정 커밋·빌드 명령과 validation 조립 입력을 MVC 빌드 및 배포 해시에 연결한다.',
+    '5.1.0-Beta-2': '공급자: 동일 Maven 버전의 게시 시점별 수정 커밋·빌드 명령과 배포 해시를 연결한다.',
+}
+COMMON_HOLDS = (
+    '실제 후보: 파일별 SHA-256·배포 SBOM과 서명된 빌드 출처의 연결 미확인. 시험용 SBOM·미서명 관측서는 제외한다.',
+    '계열별 회귀: 선택한 유지안 또는 전환안의 해결 의존성·기동·JDBC·인증·메시지·롤백과 '
+    'OS별 전체 시험을 변경 전후로 대조한다. 대조군으로 실패·생략을 채우지 않는다.',
+    '패치: 이식 패치와 독립 검토 승인 없음. 원본·수정 커밋, 이식 차이와 회귀 결과를 독립 검토한다.',
 )
+MANUAL_HOLDS = (*SUPPLIER_HOLDS.values(), *COMMON_HOLDS)
 
 
 def review_counts(current, decisions, line):
@@ -122,7 +129,84 @@ def rebuilds(path, lock, root):
     return results
 
 
-def line_review(line, lock, pins, jars, sources, counts, bound, permissions, rebuild):
+@dataclass(frozen=True)
+class Transition:
+    boot: str
+    unchanged: bool
+    adapted: bool
+    tests: int
+
+
+def transition_trial(folder, record, versions, expected):
+    """공개판의 원본 컴파일과 API 변경 후 시험을 합산하지 않는다."""
+    boot = folder.name
+    pom = ET.parse(folder / 'pom.xml')
+    imports = pom.findall('dependencyManagement/dependencies/dependency', phase2.NS)
+    if (len(imports) != 1 or any(imports[0].findtext(key, '', phase2.NS) != value for key, value in (
+            ('groupId', upgrade.BOOT), ('artifactId', 'spring-boot-dependencies'), ('version', boot),
+            ('type', 'pom'), ('scope', 'import')))
+            or record['versions'] != versions):
+        raise ValueError(f'Boot {boot}: 전환 POM·BOM 기록 불일치')
+
+    java = str(BASELINES['line51'])
+    for key, value in {'egov.line': boot, 'maven.compiler.release': java, **versions}.items():
+        if pom.findtext('properties/' + key, '', phase2.NS) != value:
+            raise ValueError(f'Boot {boot}: 전환 POM {key} 불일치')
+    for label in ('unchanged', 'adapted'):
+        text = (folder / (label + '.log')).read_text(encoding='utf-8', errors='replace')
+        check_versions(text[:2048], 'line51')
+        code = record[label]
+        if (type(code) is not int or code not in (0, 1)
+                or ':clean (default-clean) @ verification ---' not in text
+                or ':testCompile (default-testCompile) @ verification ---' not in text
+                or re.findall(r'^\[INFO] BUILD (\w+)$', text, re.M) != ['FAILURE' if code else 'SUCCESS']
+                or (label == 'unchanged' and (bool(code) != ('COMPILATION ERROR' in text)
+                                              or 'Tests run:' in text))):
+            raise ValueError(f'Boot {boot}: {label} 빌드 기록 불일치')
+        if label == 'adapted':
+            totals = [match.groups() for line in text.splitlines() if (match := reactor51.TOTAL.fullmatch(line))]
+
+    run = matrix.Run(boot, 'public', java, java, pom.findtext('properties/servlet.version', '', phase2.NS), 'baseline')
+    for path in (folder / 'target/surefire-reports').glob('TEST-*.xml'):
+        suite = ET.parse(path).getroot()
+        for key, value in versions.items():
+            properties = suite.findall(f"properties/property[@name='{key}']")
+            if len(properties) != 1 or properties[0].get('value') != value:
+                raise ValueError(f'Boot {boot}: 시험 JVM의 {key} 불일치')
+        run.read_suite(suite)
+    _, passed = verification_summary.test_row(run, expected)
+    counts = {key: run.counts[key] for key in reactor51.FIELDS}
+    adapted = record['adapted'] == 0 and passed
+    if (totals != [tuple(map(str, counts.values()))] or record['counts'] != counts
+            or any(type(n) is not int for n in record['counts'].values())
+            or (adapted and record['same_methods'] is not True) or record['adapted_passed'] is not adapted):
+        raise ValueError(f'Boot {boot}: 전환 요약과 Maven·XML 재집계 불일치')
+    return Transition(boot, record['unchanged'] == 0, adapted, counts['tests'])
+
+
+def transition_trials(path):
+    if path is None:
+        return ()
+    records = json.loads((path / 'results.json').read_bytes(), object_pairs_hook=provenance.unique_object)
+    if (not isinstance(records, list) or len(records) != len(upgrade.TARGETS)
+            or {row['boot'] for row in records} != set(upgrade.TARGETS)):
+        raise ValueError('한 실행의 공개 Boot 전환 조합 전체가 필요합니다.')
+    read = upgrade.reader([path.parent / 'public/repository'], online=False)
+    expected = verification_summary.inventory(verification_summary.PROJECT)
+    trials = []
+    for record in records:
+        boot = record['boot']
+        gav = upgrade.BOOT, 'spring-boot-dependencies', boot
+        managed = upgrade.managed(read(gav, '.pom'), gav)
+        versions = {}
+        for project, key in upgrade.BOMS.items():
+            read((*key, managed[key]), '.pom')
+            versions['egov.' + project.split()[-1].lower()] = managed[key]
+        trials.append(transition_trial(path / boot, record, versions, expected))
+    return tuple(trials)
+
+
+def line_review(line, lock, pins, jars, sources, counts, bound, permissions, rebuild, transitions=()):
     tag = phase2.CURRENT[line]
     release = lock['releases'][tag]
     keys = [key for key, tags in pins.items() if tag in tags and not key[1].endswith('-bom')]
@@ -154,7 +238,15 @@ def line_review(line, lock, pins, jars, sources, counts, bound, permissions, reb
         if totals['identical'] != size:
             holds.append('실행환경: 전체 JAR의 센터 대조와 파일 해시 일치가 필요하다. '
                          '클래스 일치만으로 대신하지 않는다(`artifacts/jar-comparison.md`).')
-    holds.extend(MANUAL_HOLDS)
+    if not transitions:
+        holds.append('공개 전환: 기존 소비자의 원본 컴파일·API 변경 후 회귀 미대조(`--transition`).')
+    for trial in transitions:
+        if not trial.unchanged:
+            holds.append(f'Boot {trial.boot}: 버전만 바꾼 기존 소비자 컴파일 미통과. API 변경안을 따로 검토한다.')
+        if not trial.adapted:
+            holds.append(f'Boot {trial.boot}: API 변경 후 기존 소비자 시험 미통과. 같은 조합에서 다시 검증한다.')
+    holds.append(SUPPLIER_HOLDS[line])
+    holds.extend(COMMON_HOLDS)
     return dict(line=line, release=release, pairs=pairs, modules=len(keys), counts=counts,
                 bound=bound, platform=platform, permissions=permissions, rebuild=rebuild, holds=holds)
 
@@ -170,8 +262,9 @@ def render_line(*, line, release, pairs, modules, counts, bound, platform, permi
     if rebuild is not None:
         totals, _ = rebuild
         size = totals['jar_projects']
+        identical = f'{totals["identical"]}/{totals["compared"]}' if totals['compared'] else '미대조'
         runtime = (f'target {totals["targets"]}/{size} · 대조 {totals["compared"]}/{size} · '
-                   f'JAR 전체 SHA-256 일치 {totals["identical"]}/{totals["compared"]}')
+                   f'JAR 전체 SHA-256 일치 {identical}')
     rows = [f'## {line} · {"보류" if holds else "내부 근거 충족"}', '',
             f'- 기준: [{tag}]({release["url"]}) · 실행환경 커밋 `{release["commit"]}`',
             f'- 관리 모듈 중 바이너리·소스 JAR 원장 쌍: {pairs}/{modules} (POM 전용 BOM 제외)',
@@ -185,7 +278,12 @@ def render_line(*, line, release, pairs, modules, counts, bound, platform, permi
     for product, group in counts.items():
         rows.append(f'| {product} | {group["pending"]} | {group["reviewing"]} | '
                     f'{group["needs-confirmation"]} | {group["deferred"]} | {group["reviewed"]} |')
-    rows.extend(['', *(f'- {hold}' for hold in holds), ''])
+    if holds:
+        rows.extend(['', '### 후보 진입 보류 사유와 재검토 조건', ''])
+        for hold in holds:
+            kind = '별도 확인' if hold in MANUAL_HOLDS else '근거 대조'
+            rows.append(f'- **{kind}** · {hold}')
+    rows.append('')
     return rows
 
 
@@ -200,17 +298,19 @@ class Assessment:
     parity_ok: bool
     verification: str
     parity: str
+    transitions: tuple[Transition, ...] = ()
 
     @property
     def verified(self):
-        return all(row['bound'] is True for row in self.lines)
+        return (len(self.lines) == len(catalog.LINES)
+                and {row['line'] for row in self.lines if row['bound'] is True} == catalog.LINES.keys())
 
     @property
     def complete(self):
-        return all(not row['holds'] for row in self.lines)
+        return self.verified and all(not row['holds'] for row in self.lines)
 
 
-def assess(source, *, repository=None, reviews_file=None, rebuild=None):
+def assess(source, *, repository=None, reviews_file=None, rebuild=None, transition=None):
     """계열별 검토 수치와 보류 근거를 한 번만 계산해 문서와 화면에서 공유한다."""
     root = catalog.ROOT
     if not source.is_dir():
@@ -224,6 +324,7 @@ def assess(source, *, repository=None, reviews_file=None, rebuild=None):
     approved = reviews.check_history(current, notes, decisions, root)
     reviews.check_boot(current, previous, root)
     runtime = rebuilds(rebuild, lock, root)
+    transitions = transition_trials(transition)
     permissions = permission_counts(pins, repository, reviews_file)
     # 저장된 summary.md나 다른 실행의 통과 표시를 신뢰하지 않는다.
     verification, verified = verification_summary.report(source)
@@ -240,15 +341,17 @@ def assess(source, *, repository=None, reviews_file=None, rebuild=None):
         tag = phase2.CURRENT[line]
         results.append(line_review(line, lock, pins, tables['.jar'], tables['-sources.jar'],
                                    review_counts(current, decisions, line), bindings.get(line),
-                                   permissions.get(tag), runtime.get(tag)))
+                                   permissions.get(tag), runtime.get(tag), transitions))
     return Assessment(results, approved, len(notes), len(lock['files']), lock['snapshot_sha256'],
-                      verified, matched, verification, parity)
+                      verified, matched, verification, parity, transitions)
 
 
-def evaluate(source, *, repository=None, reviews_file=None, rebuild=None):
+def evaluate(source, *, repository=None, reviews_file=None, rebuild=None, transition=None):
     """검토서, 내부 근거 충족 여부, 지정 실행의 통합 검증·의존성·SBOM 대조 통과 여부를 반환한다."""
-    data = assess(source, repository=repository, reviews_file=reviews_file, rebuild=rebuild)
+    data = assess(source, repository=repository, reviews_file=reviews_file, rebuild=rebuild, transition=transition)
     lines = ['# 내부 릴리스 후보 검토 · 비공식 · 배포 금지', '',
+             f'**Phase 11 · egov.3 후보 진입: {"내부 근거 충족" if data.complete else "보류(HOLD)"}**', '',
+             '검토서 작성은 승인 기록이 아니다. 후보 채택·외부 전달·배포는 각각 별도 결정이며 이 검사로 허가하지 않는다.', '',
              f'원장 {data.locked_files}개 잠금 대조 · 스냅샷 `{data.snapshot}`', '',
              f'핵심 공개 권고 독립 승인: {data.approved}/{data.total_reviews} (CVE·계열별, 패치 승인 아님)', '',
              '## 지정 실행의 공통 필수 조건', '',
@@ -256,14 +359,22 @@ def evaluate(source, *, repository=None, reviews_file=None, rebuild=None):
              f'- Maven·Gradle 시험 JAR: {"일치" if data.parity_ok else "미통과 — 아래 누락·버전·해시 차이 확인"}', '',
              '세부 결과는 아래 계열별 표를 따른다. 두 검사 모두 필요하며 성공해도 보안 조치나 배포를 승인하지 않는다. '
              '교차 OS 보관본, 권리 검토와 실행환경 재빌드 대조는 지정 실행과 별도다.', '']
+    lines.extend(['## 공개 전환 · 기존 소비자 재컴파일', '',
+                  '기존 계열 유지와 별도인 공개판 대조다. API 변경 후 성공으로 버전만 바꾼 결과를 대체하지 않는다.', ''])
+    for trial in data.transitions:
+        lines.append(f'- Boot {trial.boot} · 원본 컴파일 {"통과" if trial.unchanged else "미통과"} · '
+                     f'API 변경 후 시험 {"통과" if trial.adapted else "미통과"} (XML {trial.tests}건)')
+    if not data.transitions:
+        lines.append('- 미대조')
+    lines.append('')
     for result in data.lines:
         lines.extend(render_line(**result))
     lines.extend(['## 지정 실행 재집계', '', data.verification.removeprefix('# '), data.parity])
     return '\n'.join(lines), data.complete, data.verified
 
 
-def report(source, *, repository=None, reviews_file=None, rebuild=None):
-    return evaluate(source, repository=repository, reviews_file=reviews_file, rebuild=rebuild)[:2]
+def report(source, *, repository=None, reviews_file=None, rebuild=None, transition=None):
+    return evaluate(source, repository=repository, reviews_file=reviews_file, rebuild=rebuild, transition=transition)[:2]
 
 
 def main(argv=None):
@@ -272,17 +383,21 @@ def main(argv=None):
     parser.add_argument('--repository', type=Path, help='소스 대응·권리 대조용 Maven 캐시')
     parser.add_argument('--reviews', type=Path, help='권리 담당자의 비공개 최신 검토 CSV')
     parser.add_argument('--rebuild', type=Path, help='tools.rebuild_report로 생성한 두 계열의 재빌드 JSON')
+    parser.add_argument('--transition', type=Path, help='verification.transition.recompile 한 실행의 결과 디렉터리')
     parser.add_argument('--output', type=Path, required=True, help='입력 밖의 저장소 build/ 아래 .md')
     parser.add_argument('--strict', action='store_true', help='검토 미완료 시 보고서를 남기고 1로 종료')
     args = parser.parse_args(argv)
     try:
         target = review_packet.local_file(catalog.ROOT, args.output, '.md')
-        inputs = (args.input, args.repository, args.reviews, args.rebuild)
+        inputs = (args.input, args.repository, args.reviews, args.rebuild, args.transition)
+        if args.transition:
+            inputs += (args.transition.parent / 'public/repository',)
         if any(target.is_relative_to(p.resolve()) for p in inputs if p is not None):
             raise ValueError('검증 입력 밖에 검토서를 저장하세요.')
-        text, complete = report(args.input, repository=args.repository, reviews_file=args.reviews, rebuild=args.rebuild)
+        text, complete = report(args.input, repository=args.repository, reviews_file=args.reviews,
+                                rebuild=args.rebuild, transition=args.transition)
         review_packet.save(target, text.encode('utf-8'))
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, csv.Error, ParseError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, csv.Error, ET.ParseError) as exc:
         parser.exit(2, f'후보 검토서 생성 실패: {exc}\n')
     print(f'내부 검토 {"근거 충족" if complete else "보류"} · 배포 승인 아님')
     return int(args.strict and not complete)

@@ -1,0 +1,21 @@
+--- a/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/FilehandlingServiceTest.java
++++ b/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/FilehandlingServiceTest.java
+@@ -495,15 +495,16 @@
+         assertEquals(targetUri, uri);
+     }
+ 
+     /**
+      * Stream 테스트.
+      */
+     @Test
+     public void testIOUtils() throws IOException {
+-        InputStream in = new URL("https://commons.apache.org/").openStream();
++        String expected = "IOUtils\n한글 스트림";
++        InputStream in = new ByteArrayInputStream(expected.getBytes(StandardCharsets.UTF_8));
+         try {
+-            assertNotEquals("", IOUtils.toString(in, StandardCharsets.UTF_8));
++            assertEquals(expected, IOUtils.toString(in, StandardCharsets.UTF_8));
+         } finally {
+             IOUtils.closeQuietly(in);
+         }
+     }

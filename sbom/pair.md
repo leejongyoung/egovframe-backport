@@ -43,3 +43,24 @@ python3 -m tools.sbom_pair --parity-input "$run" --created "$created" --verify "
 | 5.1.0-Beta-2 | 25 | `b58edb1fe47e` | `7cbd5789d43f` | `7eceba5a63b4` |
 
 오프라인 단위 시험: `python3 -m unittest discover -s tests -p 'test_sbom_pair.py'`.
+
+## 여러 실행에서 같은 계열의 두 형식 비교
+
+`--record`마다 **실행 식별자, 입력 종류, 원래 실행 루트, 쌍 보관본, 최초 생성 시각**을 지정한다. 앞에서 만든 두 보관본을 대조하는 예다. 세 번째 이후도 같은 방식으로 이어 붙인다. 비교 순서는 지정 순서이지 빌드 시각의 추정이 아니다.
+
+```sh
+created=2026-12-29T06:36:56Z
+python3 -m tools.sbom_compare --strict \
+  --record local-yp_e9vyw local build/verification/run-yp_e9vyw build/phase10/31/local "$created" \
+  --record actions-52443739509-1 parity build/phase8/31/hosted-52443739509 build/phase10/31/hosted "$created" \
+  --output build/phase11/37/comparison.json
+```
+
+- `local`은 신뢰하는 로컬 캐시 JAR을 다시 읽고 `parity`는 조합별 기록만 읽는다. 실행별로 [현재 잠금](../artifacts/integrity.md)과 원래 입력에서 일곱 파일을 다시 만들어 보관본과 바이트 단위로 대조한다. 두 형식의 PURL·버전·SHA-256과 영수증의 대조 일치·범위 밖 JAR을 모두 확인한다. 입력이나 영수증이 없으면 다른 실행의 것으로 대신하지 않는다.
+- `records`에는 실행별 `pair.json` 해시·시점 ID와 계열별 JAR 수, 잠금·런타임 POM·두 명세·영수증의 SHA-256을 기록한다. 같은 시점도 별개 실행으로 남긴다. 식별자는 서로 다른 ASCII 영숫자·점·밑줄·붙임표 1~80자로 영숫자부터 시작한다. 식별자나 파일 해시 자체는 실행 출처 증명이 아니다.
+- `transitions`는 직전 실행과 **같은 계열**의 `group:artifact[:classifier]`별 추가·제거·버전 변경을 구분한다. 같은 PURL의 SHA-256은 마지막 관측과 비교하므로 중간에 빠지거나 버전이 바뀌었다가 돌아왔을 때도 충돌을 남긴다. 생성 시각이나 입력 표현만 달라진 것은 구성 변경으로 세지 않는다.
+- SHA-256 충돌은 보고서를 쓴 뒤 `1`, `--strict`는 추가·제거·버전 변경만 있어도 `1`이다. 나머지 정상 비교는 `0`이다. 입력·잠금·보관본 불일치나 출력 오류는 `2`이며 이전 보고서를 새 결과로 쓰지 않는다. 이 비교는 **시험 클래스 경로**에 한정한다. 실제 배포 후보 JAR의 동일성·출처나 배포 승인을 뜻하지 않는다. **HOLD 유지**.
+
+2026-12-29 위 두 실행의 `pair.json` 해시 앞 12자리는 `2bce72042fcf`·`4bea3c668a3e`로 달랐다. 두 실행 모두 4.3.2는 23개 중 배포 JAR 일치 17개·범위 밖 6개, Beta-2는 25개 중 일치 19개·범위 밖 6개였다. 두 계열 각각 추가·제거·버전 변경·같은 PURL의 SHA-256 충돌은 모두 0건이었다.
+
+오프라인 단위 시험: `python3 -m unittest discover -s tests -p 'test_sbom_compare.py'`.

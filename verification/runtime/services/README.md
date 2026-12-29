@@ -2,6 +2,8 @@
 
 [run.sh](run.sh)는 **한 번의 Maven 실행**에만 쓰는 MySQL, MongoDB, Redis, Cassandra를 준비한다. 기존 서버나 호스트의 포트를 사용하지 않는다. [기존 원본 시험 결과](../tests43.md)를 대체하지 않으며 제출·배포 **HOLD**는 유지한다.
 
+[두 독립 실행 대조](repeat.py)에서 조립 JAR과 소스 지문이 일치했고, 프로젝트와 사례별 결과 차이는 0건이었다. 두 번 모두 1,953/1,957 통과, 실패·오류·미실행 0, Windows 조건부 4건 건너뜀이었다. 같은 결과를 재현했지만 엄격 판정은 미통과다.
+
 ## 전체 대조군 실행
 
 저장소 루트에서 root가 아닌 계정으로 실행한다. 로컬 Linux 컨테이너를 실행할 수 있는 Docker, Bash, Git, OpenSSL, rsync, Python 3.12가 필요하다. 원격 Docker 데몬을 지정하지 않는다. `build/phase5/runtime/objects.git`에 `34c80d0f2c1dd6aaa491481e27a9961fa7222fb9`가 있어야 한다. [조립 JAR과 영수증](../recovery/README.md), `build/phase7/maven43` 및 `build/phase7/maven-control43`은 읽기 전용 입력이다.
@@ -27,6 +29,18 @@ bash verification/runtime/controls/regression.sh build/phase9/03
 ```
 
 이 명령은 새 작업 폴더에 validation 복원본과 전용 Maven 캐시를 준비하고, 세 시험 수정안 적용과 입력 대조를 마친 뒤 `run.sh`를 호출한다. Maven 실패가 있어도 [전체 로그·Surefire XML 대조](../tests43.md) 결과를 확인한다. 서버 준비나 Maven 종료 코드 0만으로 전체 시험 통과를 선언하지 않는다.
+
+## 두 실행의 재현성
+
+`regression.sh`로 각각 새로 만든 두 **실험 폴더**를 원래 위치에서 지정한다. `run/`만 복사하거나 같은 사본을 다시 판정한 결과는 독립 실행이 아니다.
+
+```bash
+python3 -m verification.runtime.services.repeat build/phase10/services-GTnJkDkc "$SECOND"
+```
+
+[비교기](repeat.py)는 두 사본의 모듈 POM·소스·시험 수정안과 조립 클래스, 준비 기록, 실행 전 목록을 확인하고 Maven 로그·종료 코드·XML로 `results.json`을 각각 재판정한다. 같은 소스 폴더, 같은 로그 또는 같은 Maven 종료 시각이면 독립성을 확인할 수 없어 거부한다. 서로 다른 시각과 로그가 서버의 독립 생성까지 증명하지는 않는다.
+
+`case_changes`는 모듈·클래스·매개변수를 포함한 사례별 이전/이후 상태다. `null`은 해당 실행 XML에 없는 사례다. `runs`에는 실행별 미실행 메서드(`missing`)와 건너뛴 사례(`skipped`)를 따로 둔다. `reproducible`은 입력과 결과 일치, `both_complete`는 두 실행 모두 전체 통과를 뜻한다. 같은 네 사례를 건너뛰어도 전체 통과가 아니다. 둘 다 참이면 종료 0, 차이 또는 미통과는 1, 근거 오류는 2다. 원본 판정과 제출·배포 **HOLD**는 바뀌지 않는다.
 
 ## 준비된 사본으로 직접 실행
 

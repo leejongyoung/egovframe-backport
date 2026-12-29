@@ -2,11 +2,13 @@
 
 2026-12-29 KST · 내부 검토용 · **게시 보류(HOLD), 미승인·미제출.** 소스 JAR 조회 예시는 적합하지만, 이 소스로 배포 바이너리를 만들었다는 근거는 확인하지 못했습니다. 센터 링크는 조회 환경에 따라 응답이 달랐습니다.
 
-검토한 [의견 초안](issue-503.md)은 `contribution/issue-503.md`이며 SHA-256은 `6d97afab96ac462e42e664a566b1ccbebe95983fb0c57aeefc73814c6b66f358`입니다. [고정값](../tools/submission.py)과 일치하지만 [문서별 결정](document-reviews.csv)은 아직 `pending`입니다. 이 검토로 문안이나 승인 상태를 바꾸지 않습니다.
+[수정한 의견 초안](issue-503.md)의 SHA-256은 `c6074246c759e9a4169313c4eaf91f62b0d87223f057750d76fb532ca1a35d25`입니다. [원문 고정값](../tools/submission.py)만 갱신했습니다. 이 문안에 대한 [결정 기록](document-reviews.csv)이 없어 `pending`입니다.
 
 **중복 판단:** 새 이슈나 센터 문의 대신 [기존 #503](https://github.com/eGovFramework/egovframe-runtime/issues/503) 한 곳에서 조회 예시를 제안하는 안을 남깁니다. 저장소 주소 추가 요청은 이미 충족됐습니다. 변경 내역과 포크 공개를 다시 요청하기보다, 배포 JAR 한 건에 대응하는 공개 기록이 있는지만 묻습니다. [의견 초안](issue-503.md)은 게시하지 않았습니다.
 
-- [이슈 API](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)의 `updated_at`은 `2026-12-20T14:37:37Z`이며 열림·잠금 없음·댓글 0건입니다. [댓글 목록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/comments)도 빈 배열이었습니다. 아래 센터 공지와 FAQ는 이슈 답변이 아닙니다.
+**이번 조회:** [#503 공개 페이지](https://github.com/eGovFramework/egovframe-runtime/issues/503)의 본문과 댓글 영역을 비로그인 상태에서 확인했습니다. 페이지에 포함된 이슈 정보는 `state: OPEN`, `locked: false`, `totalCommentsCount: 0`, `updatedAt: 2026-12-20T14:37:37Z`입니다. [이슈 API](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)는 요청 한도 소진으로 HTTP 403이었습니다. 센터 공지와 FAQ는 이슈 답변이 아닙니다.
+
+**이전 조회에서 확인한 범위:**
 - [이슈 이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/timeline)의 한 건은 [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)에서 #503을 참고문헌으로 인용한 것입니다. Boot 지원 문의이지 소스 위치에 대한 답변은 아닙니다. [열린 이슈 목록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues?state=open&per_page=100)의 일반 이슈 10건 중 같은 제목의 추가 요청은 없었습니다.
 - [열린 PR](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls?state=open&per_page=100) 세 건의 변경 파일([#497](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/497/files?per_page=100) 11개 · [#508](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/508/files?per_page=100) 12개 · [#517](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/517/files?per_page=100) 1개)에 루트 README가 없었습니다. 이는 조회 시점의 파일 중복 확인이며 향후 PR의 병합 가능성이나 제출 허가를 뜻하지 않습니다.
 - [공식 main](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/main)은 `89b47b26edfc57d2033fe04412ddd9e45960fd31`입니다. [현재 README 원문](https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/main/README.md)의 SHA-256은 [적용 시험 원문](readme-change.md)과 같은 `1f25609aa863bc4afd5a4f7dd173c4cb45b4f0dda236595a22b1d17510714235`였습니다. 모듈 설명에 `spring-webmvc`가 나오지만 `-sources.jar`를 찾는 예시는 없었습니다.
@@ -19,7 +21,7 @@
 
 ## 초안 링크 7개와 실제 응답
 
-2026-12-29 KST에 로그인 없이 확인했습니다. GitHub 링크 3개는 모두 HTTP 200이고 최종 주소가 유지됐습니다. 행 번호는 같은 커밋의 원문에서 대조했습니다.
+2026-12-29 KST에 로그인 없이 확인했습니다. 이전 조회에서 GitHub 링크 3개는 모두 HTTP 200이고 최종 주소가 유지됐습니다. 이번에도 고정 커밋의 README와 루트 POM 원문에서 해당 행을 대조했습니다.
 
 - [README 202–215행](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#L202-L215): 210행의 `https://maven.egovframe.go.kr/maven/`이 네 파일의 공통 주소입니다. 215행은 다음 절 제목입니다.
 - [태그 조회](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/ref/tags/v5.1.0-Beta-2) 결과는 `617153f5854ed707b93a3783f2b95743035460b1`입니다. 해당 [POM 73행](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L73)의 `spring.framework.version`을 [508–514행](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L508-L514)에서 BOM 버전으로 가져옵니다. [태그 커밋의 원문](https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/617153f5854ed707b93a3783f2b95743035460b1/pom.xml)과 [현재 main의 POM](https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/main/pom.xml)은 SHA-256 `f687c2a674d0436f02fe762e0d9034251d6c7894a0bd7d96870a78b0c78bc907`로 같았습니다. 본문의 `5.1.0`과 예시 태그의 표기가 다른 이유를 설명할 수 있지만 정식판 전체에 대한 답은 아닙니다.
@@ -115,13 +117,19 @@ PY
 
 ## 문안 판단과 수정 범위
 
-[공지·FAQ](../history/reconciliation.md)는 직접 GET으로 두 페이지 모두 HTTP 200이었고 본문에 두 항목이 있었습니다. 초안은 “공식 자료가 없다”가 아니라 “이 파일들만으로는” 빌드 이력을 확인하기 어렵다고 한정하므로 공지와 충돌하지 않습니다. `spring-webmvc`는 이슈 작성자가 언급한 모듈입니다. 별도 답변자가 이 좌표의 공개 근거를 묻는 경우 현재 초안에 사실관계 정정은 필요하지 않습니다.
+[센터 공지 1972](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)와 [FAQ 0944](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944)를 다시 직접 조회했습니다(각 HTTP 200, 작성일 2026-11-17). 공지의 **1. 실행환경 v5.1.0 (Beta-2) 배포 → (2) 보안 백포팅으로 해소된 취약점 목록(-egov.2 적용, 31건)**과 FAQ의 같은 계열 목록에서 본문의 두 항목을 확인했습니다. 4.3.2 목록에도 나오는 `CVE-2026-47884`는 번호만으로 대상 계열을 정하지 않습니다.
 
-다만 [센터 문의문](center-letter.md)의 두 질문과 초안의 마지막 두 문단은 각각 겹칩니다. 게시 계정과 이미 문의한 범위를 확인하고 아래처럼 판단합니다. 다음은 **수정이 필요한 경우의 내부 대조용**이며 고정 초안을 대신하는 승인본이 아닙니다.
+수정본은 두 발표를 먼저 안내하고, `spring-webmvc`의 조회 방법과 배포 JAR의 빌드 이력을 구분합니다. 첫 문단에 날짜와 FAQ 제목을 적고, 조회 링크는 기존 7개만 사용합니다. 댓글을 쓸 계정과 원문 작성자가 같은지 전제하지 않습니다.
 
-- 작성자 본인이 추가 조사 결과를 보탠다면 첫 문장의 “문의하신”을 “본문에서 언급한”으로 바꿉니다.
-- 공개 이력 질문이 이미 답변됐거나 답변 대기 중이면 세 번째 문단의 질문을 반복하지 않습니다. 조회 안내만 남길 경우 문단 전체를 “같은 좌표로 소스 JAR과 배포 바이너리를 찾을 수 있다는 사실만으로는 두 파일의 빌드 관계를 확인할 수 없습니다.”로 바꿉니다. 실제 빌드 관계까지 확인됐다면 이 문단을 빼고 해당 공식 근거를 인용합니다.
-- README 예시가 이미 있거나 같은 제안을 검토 중이면 마지막 문단을 삭제합니다. 새로 보탤 조회 정보나 질문이 없으면 댓글 자체를 생략합니다.
+## 두 댓글 원문과 검토 상태 대조
+
+저장소 루트에서 실행합니다. [#505](boot-review.md)는 다른 이슈의 별도 문안입니다. 첫 명령은 공개 범위와 고정 해시를 검사하고, 다음 두 명령은 각각 현재 문안의 SHA-256과 검토 상태를 표시합니다. 해시가 다르면 중단합니다. `pending`은 동의가 아닙니다.
+
+```sh
+mise exec python@3.12.16 -- python -m tools.publication
+mise exec python@3.12.16 -- python -m tools.document_reviews check contribution/issue-503.md
+mise exec python@3.12.16 -- python -m tools.document_reviews check contribution/issue-505.md
+```
 
 ## #503 의견을 게시하기 전 확인할 조건
 
