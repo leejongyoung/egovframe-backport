@@ -10,6 +10,7 @@ from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 from verification.transition.portal import rollback, run as portal_run
+from verification.transition.portal.persistent import freeze
 from verification.transition.starters import run as starter_run
 
 from . import (candidate, catalog, native_compare, phase2, phase9_report, reactor43, report,
@@ -425,7 +426,7 @@ def persistence_comparison(proof):
 <p class="guide">서버 버전 {escape(engine['version'])}</p><dl>{stages}</dl></article>''')
     hashes = ''.join(f'<p>{label} · Boot {portal_run.PHASES[phase]}<code>{escape(proof["war_sha256"][phase])}</code></p>'
                      for phase, label in candidate.PORTAL_LABELS.items())
-    status = ('<span class="badge ok">DB 조건 충족</span>' if proof['complete'] else
+    status = ('<span class="badge ok">기존 DB 조건 충족</span>' if proof['complete'] else
               '<span class="badge hold">일부만 대조 · DB 조건 미충족</span>')
     return f'''<p>{status} Beta-2 · 전환·복원 통과 {len(engines)}/{len(candidate.DB_LABELS)}종</p>
 <p class="guide"><a href="#portal">업무 포털 비교</a>의 두 WAR를 사용했습니다. 같은 DB에서 이행한 뒤,
@@ -434,6 +435,52 @@ def persistence_comparison(proof):
 <details><summary>DB 시험에 사용한 두 WAR SHA-256</summary>{hashes}</details>
 <p class="guide">세 DB를 한 실행에서 모두 확인해야 합니다. 포털 시험 건수와 합산하지 않으며,
 이 조건을 충족해도 두 계열과 egov.3의 후보 진입은 보류입니다.</p>'''
+
+
+CUT_LABELS = {'backup': '백업 직후', 'switch': '조회 전용 전환 후'}
+
+
+def seconds(ns):
+    whole, fraction = divmod(ns, 1_000_000_000)
+    return f'{whole}.{fraction:09d}'.rstrip('0').rstrip('.') + '초'
+
+
+def freeze_comparison(proof):
+    if proof is None:
+        return '''<p class="guide"><span class="badge neutral">미대조</span>
+<code>--freeze-run</code> 입력 없음 · 기존 DB 전환·복원만으로는 쓰기 중지 중의 복귀를 확인할 수 없습니다.</p>'''
+    trials = {(row['jdk'], row['engine'], row['cut']): row for row in proof['trials']}
+    cards = []
+    for jdk in freeze.JDKS:
+        groups = []
+        for engine in freeze.ENGINES:
+            rows = []
+            for cut in freeze.CUTS:
+                trial = trials.get((jdk, engine, cut))
+                result = ('<span class="badge hold">미대조</span>' if trial is None else
+                          f'복귀 확인 · {seconds(trial["recovery_ns"])}')
+                rows.append(metric(CUT_LABELS[cut], result))
+            groups.append(f'<h4>{candidate.DB_LABELS[engine]}</h4><dl>{"".join(rows)}</dl>')
+        cards.append(f'<article><h3>JDK {jdk}</h3>{"".join(groups)}</article>')
+
+    def span(field):
+        times = [row[field] for row in trials.values()]
+        return f'{seconds(min(times))} ~ {seconds(max(times))}'
+
+    lost = sum(row['lost'] for row in trials.values())
+    duplicates = sum(row['duplicates'] for row in trials.values())
+    missing = len(freeze.MATRIX) - len(trials)
+    state = '전체 대조' if proof['complete'] else f'일부만 대조 · 미대조 {missing}개'
+    return f'''<p><span class="badge hold">후보 보류 · HOLD</span>
+Beta-2 · 복귀 확인 {len(trials)}/{len(freeze.MATRIX)}조합 · {state}</p>
+<p class="guide">백업 전에 쓰기를 중지하고 장애 시점별로 별도 DB에 복원한 뒤 기준 WAR에서 쓰기를 재개했습니다.
+조회 전용 전환은 이행 후 WAR에서만 시험했습니다. 기존 <a href="#persistence">영속 DB 전환·복원</a>과 합산하지 않습니다.</p>
+<p class="guide">확인한 조합의 복구 시간 {span('recovery_ns')} · 쓰기 중지 시간 {span('window_ns')}<br>
+복원 직후 손실 {lost}건 · 중복 {duplicates}건 (신청·첨부·감사 기록)</p>
+<p class="guide">아래 시간은 복원 시작부터 기준 WAR 준비까지입니다. 쓰기 중지 시간은 백업 전 중지부터 같은 시점까지입니다.</p>
+<div class="grid">{''.join(cards)}</div>
+<p class="guide">미대조는 성공도 실패도 아닙니다. 다른 시험의 실패·건너뜀이나 승인 보류는 해소되지 않습니다.
+<a href="#holds">남은 사유</a> · <a href="#native">OS별 실패</a> · <a href="#tests">4.3.2 별도 시험</a></p>'''
 
 
 def dashboard(assessment, *, original=None, derived=None, services=None, native=None):
@@ -467,6 +514,7 @@ def dashboard(assessment, *, original=None, derived=None, services=None, native=
 <a href="#starters">Beta-2 스타터 전환</a>
 <a href="#portal">업무 포털 비교</a>
 <a href="#persistence">영속 DB 전환·복원</a>
+<a href="#freeze">쓰기 중지·복귀</a>
 <a href="#native">OS별 원본·대조군</a>
 <a href="#tests">4.3.2 원본·파생 시험</a><a href="#evidence">계열별 후보 근거</a></nav>
 <section id="holds" tabindex="-1" aria-labelledby="actions"><div class="bar">
@@ -487,6 +535,8 @@ def dashboard(assessment, *, original=None, derived=None, services=None, native=
 <a href="#top">맨 위로</a></div>{portal_comparison(assessment.portal)}</section>
 <section id="persistence" tabindex="-1" aria-labelledby="persistence-title"><div class="bar"><h2 id="persistence-title">영속 DB 전환·복원</h2>
 <a href="#top">맨 위로</a></div>{persistence_comparison(assessment.persistence)}</section>
+<section id="freeze" tabindex="-1" aria-labelledby="freeze-title"><div class="bar"><h2 id="freeze-title">쓰기 중지·복귀</h2>
+<a href="#top">맨 위로</a></div>{freeze_comparison(assessment.freeze)}</section>
 <section id="native" tabindex="-1" aria-labelledby="comparison"><div class="bar"><h2 id="comparison">OS별 원본·대조군</h2>
 <a href="#top">맨 위로</a></div>{native_comparison(native)}</section>
 <section id="tests" tabindex="-1" aria-labelledby="runtime"><div class="bar"><h2 id="runtime">4.3.2 원본·파생 시험</h2>
@@ -522,6 +572,7 @@ def main(argv=None):
     parser.add_argument('--starters', type=Path, help='Beta-2 스타터 네 모듈의 기준·무수정·이행 실행 폴더')
     parser.add_argument('--portal', type=Path, help='업무 포털의 기준·이행 후 WAR 시험 실행 폴더')
     parser.add_argument('--persistence', type=Path, help='같은 --portal의 영속 DB 전환·복원 실행 폴더')
+    parser.add_argument('--freeze-run', type=Path, help='같은 --portal의 쓰기 중지·복귀 실행 폴더')
     for kind, (label, _) in TRIALS.items():
         parser.add_argument('--' + kind, type=Path, help=f'4.3.2 {label} 시험 폴더')
     parser.add_argument('--native-original', type=Path, help='OS별 원본 시험 실행 폴더 (대조군과 함께 지정)')
@@ -534,7 +585,8 @@ def main(argv=None):
     try:
         target = review_packet.local_file(catalog.ROOT, args.output, '.html')
         inputs = (args.input, args.repository, args.reviews, args.rebuild, args.original, args.derived, args.services,
-                  args.native_original, args.native_control, args.transition, args.starters, args.portal, args.persistence)
+                  args.native_original, args.native_control, args.transition, args.starters, args.portal, args.persistence,
+                  args.freeze_run)
         if args.transition is not None:
             inputs += (args.transition.parent / 'public/repository',)
         if args.portal is not None:
@@ -547,7 +599,7 @@ def main(argv=None):
         native = native_compare.compare(args.native_original, args.native_control) if args.native_original else None
         assessment = candidate.assess(args.input, repository=args.repository, reviews_file=args.reviews,
                                       rebuild=args.rebuild, transition=args.transition, starters=args.starters,
-                                      portal=args.portal, persistence=args.persistence)
+                                      portal=args.portal, persistence=args.persistence, freeze_run=args.freeze_run)
         page = dashboard(assessment, native=native,
                          original=phase9_report.replay(args.original, 'original') if args.original else None,
                          derived=phase9_report.replay(args.derived, 'derived') if args.derived else None,

@@ -5,7 +5,7 @@ import unittest
 
 
 report = import_module('verification.runtime.beta-services.report')
-OUTPUT = Path(__file__).resolve().parents[1] / 'build/phase14/24'
+OUTPUT = Path(__file__).resolve().parents[1] / 'build/phase15/29'
 
 
 class BetaServicesTest(unittest.TestCase):
@@ -53,6 +53,16 @@ class BetaServicesTest(unittest.TestCase):
         self.rows[report.reactor51.ROOT] = {'passed': 99}
         self.assertEqual(self.coverage()['passed'], sum(map(len, self.inventory.values())))
         self.assertFalse(self.issues)
+
+    def test_service_only_rejects_leftover_default_xml(self):
+        root = self.modules[self.target].parent
+        modules = self.modules | {name: root / name for name in report.PREREQUISITES}
+        modules[report.FILES] = root / report.FILES
+        reports = modules[report.FILES] / 'target/surefire-reports'
+        reports.mkdir(parents=True)
+        (reports / 'TEST-DbTest.xml').write_text('<testsuite name="DbTest"/>')
+        with self.assertRaisesRegex(ValueError, '서비스 범위 밖'):
+            report.service_modules(modules)
 
     def test_missing_module_in_inventory(self):
         del self.inventory[self.target]

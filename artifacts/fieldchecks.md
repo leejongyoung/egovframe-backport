@@ -184,6 +184,22 @@ mise exec python@3.12.16 -- python -B -m verification.runtime.mvc43.run \
 
 `build/phase13/10/run-*/` 아래 각 조건의 `maven.log`와 `result.json`을 구분해 읽는다. B·C의 `source43/Presentation/org.egovframe.rte.ptl.mvc/target/org.egovframe.rte.ptl.mvc-4.3.2.jar`에서는 컴파일 출력, 내장 POM, `taglib.tld`를 확인한다. `mvc.differences`는 **센터 MVC 배포본 대비** 압축 해제 차이이며 두 대조군끼리의 일치와 구별한다. 최상위 `result.json`과 도구 종료 0은 위 세 판정이 맞았다는 뜻이다. **원본 빌드 실패는 그대로이며 후보는 HOLD**다.
 
+### 같은 이름의 JAR 중 `javac`가 읽은 `FieldChecks` 확인
+
+B·C의 MVC 출력만으로는 어느 상위 클래스를 읽었는지 알 수 없다. 보관한 두 캐시의 `spring-modules-validation-0.9.jar`를 각각 [센터 원장](build-inputs.json)과 [부분 조립본 고정값](../verification/runtime/fieldchecks/assemble.py)에 대조하면 `org/springmodules/validation/commons/FieldChecks.class`는 **센터 13,603바이트**(`6d2c7b35fe57…`), **부분 조립본 13,567바이트**(`29a28247118e…`)로 다르다. 해시는 압축을 푼 클래스의 SHA-256 앞 12자리다.
+
+[선택 진단](../verification/runtime/mvc43/priority.py)은 B의 원본 `RteFieldChecks.java`와 `RteGenericValidator.java`만 JDK 8u514로 다시 컴파일한다. 고정된 외부 의존성 다섯 개에 B 단독·C 단독·B 뒤 C·C 뒤 B를 각각 앞세운다. `javac -verbose`의 검색 순서와 단 한 번의 로드 경로가 첫 번째 JAR의 **절대 경로와 내부 클래스 경로**에 맞아야 한다. 센터가 필요한데 조립본이 앞서는 경우도 컴파일 성공과 별개로 구별한다. 네 조건의 MVC 출력은 서로 같아야 하고 두 JAR을 모두 뺀 대조는 21·43행의 상위 클래스 누락으로 실패해야 한다.
+
+```bash
+export JAVA_HOME="$(mise exec python@3.12.16 -- python -B -m tools.jdks --home 8)"
+MVC_RUN=build/phase13/10/run-j3a_jdve
+mise exec python@3.12.16 -- python -B -m verification.runtime.mvc43.priority --run "$MVC_RUN"
+# 첫 줄에 출력된 build/phase15/09/run-* 경로를 DIAG에 지정한 뒤 재컴파일 없이 대조
+mise exec python@3.12.16 -- python -B -m verification.runtime.mvc43.priority --run "$MVC_RUN" --verify "$DIAG"
+```
+
+`result.json`의 `archives`는 원본 JAR과 내부 클래스의 지문, `runs`는 조건별 옵션·로그 지문·종료 코드·출력 및 성공 시 선택된 JAR과 클래스의 SHA-256이다. 이 진단은 **새 국소 컴파일**의 출처만 보여 준다. 기존 Maven 실행의 로드 기록이나 공급자의 조립 명령을 소급해 확인하지 않으며 후보는 HOLD다.
+
 ## 6. Validation을 제외하지 않고 MVC 리액터 복원하기
 
 5절 B·C와 달리 **원본과 파생본 모두** `-pl :org.egovframe.rte.ptl.mvc -am clean package`로 루트·logging·cmmn·Validation·MVC 다섯 프로젝트를 선택한다. JDK와 Maven, 오프라인 설정, 시험 생략 조건은 5절과 같다. `--assembly`에는 [Java 314개로 별도 조립한 Validation](../verification/runtime/validation/README.md)의 `spring-modules-validation-0.9.jar`와 `receipt.json`이 있는 디렉터리를 지정한다. 센터의 기본 JAR은 대조용이다.

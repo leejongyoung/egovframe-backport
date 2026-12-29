@@ -1,4 +1,4 @@
-"""Beta-2 파일 처리 URL 입력을 대조하고 새 사본에서만 로컬 입력 시험을 실행한다."""
+"""Beta-2 파일 처리 URL 입력을 대조하고 새 사본에서 격리 시험을 실행한다."""
 
 import argparse
 from collections import Counter
@@ -30,6 +30,8 @@ METHODS = ('testIOUtils', 'testLineIterator', 'testUserAuthentication', 'testCac
 SELECTOR = JAVA.stem + '#' + '+'.join(METHODS)
 STREAM = SUITE + '#testIOUtils'
 RUNTIME = {'os.name': 'Linux', 'os.arch': 'aarch64', 'java.specification.version': '17'}
+SKIP_REASON = 'Disabled on operating system: Linux'
+REPORTS = MODULE / 'target/surefire-reports'
 
 
 def audit(source, kind):
@@ -57,7 +59,7 @@ def audit(source, kind):
     return dict(kind=kind, files=len(hashes), tree_sha256=digest, test_sha256=hashes[JAVA.as_posix()], sites=sites)
 
 
-def prepare(work, run):
+def prepare(work, run, pair=None):
     git = ['git', '--no-replace-objects', '--no-lazy-fetch', '-C', BUILD / 'phase5/runtime/objects.git',
            '-c', 'core.autocrlf=false']
     if subprocess.check_output([*git, 'rev-parse', 'refs/tags/v5.1.0-Beta-2^{commit}'], text=True).strip() != REVISION:
@@ -67,17 +69,18 @@ def prepare(work, run):
     archive = work / 'source.tar'
     paths = ['pom.xml', MODULE.as_posix()]
     subprocess.run([*git, 'archive', '-o', archive, REVISION, *([] if run else paths)], check=True)
-    source = work / 'overlay'
-    source.mkdir()
-    subprocess.run(['tar', '-xf', archive, '-C', source, *paths], check=True)
-    original = audit(source, 'original')
+    source = pair / 'control' if pair else work / 'overlay'
+    for dest in ([pair / 'original', source] if pair else [source]):
+        dest.mkdir()
+        subprocess.run(['tar', '-xf', archive, '-C', dest, *paths], check=True)
+    original = audit(pair / 'original' if pair else source, 'original')
     patches = apply_controls(source, 'line51')
     if patches != {PATCH.name: PATCH_SHA}:
         raise ValueError('파일 처리 외 대조 패치 혼입')
     return dict(original_input=original, control_input=audit(source, 'control'), patches=patches)
 
 
-def suite_cases(suite, owner, required):
+def suite_cases(suite, owner, required, skips=None):
     properties = suite.findall('properties/property')
     props = {p.get('name'): p.get('value') for p in properties}
     if (len(props) != len(properties) or any(props.get(k) != v for k, v in required.items())
@@ -92,6 +95,8 @@ def suite_cases(suite, owner, required):
                 or states and states[0] not in OUTCOMES):
             raise ValueError(f'{key}: 다른 시험·중복·재시도 또는 결과 유형 불일치')
         results[key] = states[0] if states else 'passed'
+        if results[key] == 'skipped' and skips is not None:
+            skips[key] = case.find('skipped').get('message')
     counts = Counter(results.values())
     if (suite.tag != 'testsuite' or suite.get('name') != owner or not results
             or suite.get('tests') != str(len(results)) or suite.get('flakes', '0') != '0'
@@ -119,28 +124,42 @@ def external_failure(suite, line):
     return dict(type=error.get('type'), host=error.get('message'), line=line)
 
 
-def retained(source, kind):
+def retained(source, kind, pair_id=None):
     inputs = audit(source, kind)
     module = source / MODULE
     inventory = beta_inventory(module)
-    reports = module / 'target/surefire-reports'
+    reports = source / REPORTS
     expected = {f'TEST-{owner}.xml': owner for owner in inventory['suites']}
     if {path.name for path in reports.glob('TEST-*.xml')} != expected.keys():
         raise ValueError(f'{kind}: 소스 선언과 XML 목록 불일치')
     required = {**RUNTIME, 'basedir': str(module.resolve()), 'java.version': '17.0.20.1'}
-    cases, hashes = {}, {}
+    if pair_id:
+        required.update({'basedir': '/tmp/control/' + MODULE.as_posix(), 'egov.offline.pair': pair_id,
+                         'egov.offline.input': inputs['test_sha256']})
+    cases, hashes, skips = {}, {}, {}
     evidence = dict(source=inputs, xml=len(expected))
     for name, owner in expected.items():
         xml = (reports / name).read_bytes()
         hashes[name] = sha256(xml).hexdigest()
         suite = ET.fromstring(xml)
-        cases.update(suite_cases(suite, owner, required))
+        cases.update(suite_cases(suite, owner, required, skips))
         if kind == 'original' and owner == SUITE and cases.get(STREAM) == 'error':
             evidence['external_failure'] = external_failure(suite, inputs['sites']['testIOUtils']['line'])
-    if sorted(cases) != inventory['methods']:
+    if len(cases) != 191 or sorted(cases) != inventory['methods']:
         raise ValueError(f'{kind}: @Test 선언과 XML의 클래스#메서드 불일치')
-    evidence.update(xml_tree_sha256=tree_sha256(hashes), totals=dict(Counter(cases.values())))
-    return cases, evidence
+    evidence.update(xml_tree_sha256=tree_sha256(hashes), totals=dict(Counter(cases.values())),
+                    cases=cases, skip_reasons=skips)
+    if pair_id:
+        log = (reports / 'maven.log').read_bytes()
+        status = (reports / 'maven.exit').read_text().strip()
+        if status not in ('0', '1') or not re.search(rb'^Apache Maven 3\.9\.16 ', log, re.M):
+            raise ValueError(f'{kind}: Maven 실행 근거 불일치')
+        outcome = 'SUCCESS' if status == '0' else 'FAILURE'
+        if (f'[INFO] BUILD {outcome}'.encode() not in log.splitlines() or
+                not re.search(rb'^\[INFO\] ' + re.escape(PACKAGE.encode()) + rb' \.+ ' + outcome.encode() + rb' \[', log, re.M)):
+            raise ValueError(f'{kind}: 파일 처리 모듈·리액터 종료 결과 불일치')
+        evidence.update(maven_exit=int(status), log_sha256=sha256(log).hexdigest())
+    return evidence
 
 
 def comparison(original, control, windows):
@@ -160,46 +179,89 @@ def comparison(original, control, windows):
                 windows_only=sorted(windows), unexpected=unexpected, matches=not unexpected)
 
 
+def pair_result(before, after, windows):
+    delta = comparison(before['cases'], after['cases'], windows)
+    reasons = dict.fromkeys(windows, SKIP_REASON)
+    delta['windows_reasons_match'] = before['skip_reasons'] == after['skip_reasons'] == reasons
+    if 'maven_exit' in before or 'maven_exit' in after:
+        delta['exits_match'] = (before.get('maven_exit'), after.get('maven_exit')) == (1, 0)
+    delta['matches'] &= delta['windows_reasons_match'] and delta.get('exits_match', True)
+    return dict(original=before, control=after, decision='HOLD', comparison=delta)
+
+
+def compare_sources(original, control, pair_id=None):
+    windows = {f'{cls}#{method}' for cls, names in windows_methods(original).items() for method in names}
+    return pair_result(retained(original, 'original', pair_id), retained(control, 'control', pair_id), windows)
+
+
 SCRIPT = r'''
 export JAVA_HOME=/opt/java/openjdk HOME=/tmp/home LC_ALL=C.UTF-8 TZ=UTC MAVEN_SKIP_RC=true
 export PATH="$JAVA_HOME/bin:/usr/share/maven/bin:/usr/bin:/bin" MAVEN_OPTS="-Duser.home=$HOME"
 mkdir "$HOME" /tmp/control
 cd /tmp/control
 tar -xf /source.tar
-cp /control.java "$1"
+if [[ "$3" != original ]]; then cp /control.java "$1"; fi
 printf '%s  %s\n' "$2" "$1" | sha256sum --check --status -
 cp -R /cache /tmp/repo
 chmod -R u+rwX /tmp/repo
+if [[ "$3" == selected ]]; then
+    args=("-Dtest=$4" "-Degov.offline.control=$5" -Dsurefire.failIfNoSpecifiedTests=false)
+else
+    args=("-Degov.offline.pair=$4" "-Degov.offline.input=$2")
+fi
 status=0
 mvn -V -B -ntp -o -s /settings.xml -gs /settings.xml -Dmaven.repo.local=/tmp/repo \
-    -pl :egovframe-rte-fdl-filehandling -am "-Dtest=$3" "-Degov.offline.control=$4" \
-    -Dsurefire.failIfNoSpecifiedTests=false clean test >/tmp/maven.log 2>&1 || status=$?
+    -pl :egovframe-rte-fdl-filehandling -am "${args[@]}" clean test >/tmp/maven.log 2>&1 || status=$?
+if [[ "$3" != selected ]]; then
+    cp /tmp/maven.log /results/
+    printf '%s\n' "$status" >/results/maven.exit
+    cp "$5"/TEST-*.xml /results/
+    exit 0
+fi
 grep -q '^Apache Maven 3\.9\.16 ' /tmp/maven.log
 reports=(*/*/target/surefire-reports/TEST-*.xml)
-test "${#reports[@]}" = 1 && test "${reports[0]}" = "$5" || exit 2
-cat "$5"
+test "${#reports[@]}" = 1 && test "${reports[0]}" = "$6" || exit 2
+cat "$6"
 exit "$status"
 '''
 
 
-def replay(work, control):
+def local_image():
     image = (BUILD / 'phase9/12/line51-arm64.iid').read_text().strip()
+    if not re.fullmatch('sha256:[a-f0-9]{64}', image):
+        raise ValueError('line51 이미지 ID 불일치')
+    return image
+
+
+def replay(work, inputs, image, pair=None):
     endpoint = os.getenv('DOCKER_HOST') or subprocess.check_output(
         ['docker', 'context', 'inspect', '-f', '{{.Endpoints.docker.Host}}'], text=True).strip()
-    if (not endpoint.startswith('unix://') or not os.getuid() or not os.getgid()
-            or not re.fullmatch('sha256:[a-f0-9]{64}', image)):
+    if not endpoint.startswith('unix://') or not os.getuid() or not os.getgid():
         raise ValueError('일반 계정·로컬 Docker 소켓·line51 이미지 필요')
     env = dict(os.environ, DOCKER_HOST=endpoint)
     env.pop('DOCKER_CONTEXT', None)
     command = ['docker', 'run', '--rm', '--pull=never', '--platform', 'linux/arm64', '--network=none',
                '--read-only', '--user', f'{os.getuid()}:{os.getgid()}', '--cap-drop=ALL',
                '--security-opt=no-new-privileges', '--tmpfs', '/tmp:rw,nodev,nosuid,size=1g,mode=1777']
-    for src, dest in [(work / 'source.tar', 'source.tar'), (work / 'overlay' / JAVA, 'control.java'),
-                      (BUILD / 'phase7/maven51', 'cache'), (ROOT / 'verification/web-sample/settings.xml', 'settings.xml')]:
+    mounts = [(work / 'source.tar', 'source.tar'), (BUILD / 'phase7/maven51', 'cache'),
+              (ROOT / 'verification/web-sample/settings.xml', 'settings.xml')]
+    kind = inputs['kind']
+    if kind == 'control':
+        mounts.append(((pair / 'control' if pair else work / 'overlay') / JAVA, 'control.java'))
+    for src, dest in mounts:
         command.extend(['--mount', f'type=bind,src={src},dst=/{dest},readonly,bind-recursive=disabled'])
-    report = MODULE / f'target/surefire-reports/TEST-{SUITE}.xml'
+    if pair:
+        reports = pair / kind / REPORTS
+        reports.mkdir(parents=True)
+        command.extend(['--mount', f'type=bind,src={reports},dst=/results,bind-recursive=disabled'])
+        args = [kind, pair.name, REPORTS]
+    else:
+        args = ['selected', SELECTOR, PATCH_SHA, REPORTS / f'TEST-{SUITE}.xml']
     proc = subprocess.run([*command, '--entrypoint', '/usr/bin/env', image, '-i', '/bin/bash', '-euc', SCRIPT,
-                           'bash', JAVA, control['test_sha256'], SELECTOR, PATCH_SHA, report], env=env, stdout=subprocess.PIPE)
+                           'bash', JAVA, inputs['test_sha256'], *args], env=env, stdout=subprocess.PIPE)
+    if pair:
+        proc.check_returncode()
+        return
     if proc.returncode not in (0, 1) or not proc.stdout:
         raise ValueError('격리 실행 또는 Maven XML 수집 실패')
     return dict(image=image, maven_exit=proc.returncode, suite=SUITE, cases=outcomes(proc.stdout),
@@ -215,6 +277,8 @@ def main():
                       help='보존한 원본·대조군 소스 루트의 모듈 전체 시험 ID와 XML 결과 대조')
     mode.add_argument('--prepare', action='store_true', help='태그 사본에 대조 패치만 적용·확인')
     mode.add_argument('--run', action='store_true', help='새 사본에서 격리 시험까지 실행')
+    mode.add_argument('--run-pair', action='store_true', help='두 새 사본에서 파일 처리 전체를 격리 실행·보관')
+    mode.add_argument('--verify-pair', type=Path, help='새 실행 디렉터리의 두 시험 결과와 보관 JSON 재대조')
     args = parser.parse_args()
     try:
         result = dict(commit=REVISION, evidence='source-audit')
@@ -222,12 +286,32 @@ def main():
         if args.audit_original or args.audit_control:
             result['input'] = audit(args.audit_original or args.audit_control, 'original' if args.audit_original else 'control')
         elif args.compare:
-            original, result['original'] = retained(args.compare[0], 'original')
-            control, result['control'] = retained(args.compare[1], 'control')
-            windows = {f'{cls}#{method}' for cls, names in windows_methods(args.compare[0]).items() for method in names}
-            delta = comparison(original, control, windows)
-            result.update(evidence='retained-linux-arm64-pair', decision='HOLD', comparison=delta)
-            status = int(not delta['matches'])
+            result.update(evidence='retained-linux-arm64-pair', **compare_sources(*args.compare))
+            status = int(not result['comparison']['matches'])
+        elif args.run_pair or args.verify_pair:
+            image = local_image()
+            if args.run_pair:
+                out = BUILD / 'phase15/23'
+                out.mkdir(parents=True, exist_ok=True)
+                pair = Path(tempfile.mkdtemp(prefix='run-', dir=out))
+                with tempfile.TemporaryDirectory(dir=pair) as tmp:
+                    work = Path(tmp)
+                    inputs = prepare(work, True, pair)
+                    for kind in ('original', 'control'):
+                        replay(work, inputs[kind + '_input'], image, pair)
+            else:
+                pair = args.verify_pair.resolve(strict=True)
+            result.update(evidence='local-linux-arm64-pair', run=pair.name, image=image,
+                          patch_sha256=PATCH_SHA, **compare_sources(pair / 'original', pair / 'control', pair.name))
+            receipt = pair / 'pair.json'
+            data = json.dumps(result, indent=2, ensure_ascii=False)
+            if args.run_pair:
+                with receipt.open('x', encoding='utf-8') as stream:
+                    stream.write(data + '\n')
+            elif receipt.read_text(encoding='utf-8') != data + '\n':
+                raise ValueError('보관 JSON과 대조 결과 불일치')
+            print(data)
+            return int(not result['comparison']['matches'])
         else:
             out = BUILD / 'phase14/22'
             out.mkdir(parents=True, exist_ok=True)
@@ -235,7 +319,7 @@ def main():
                 work = Path(tmp)
                 result.update(prepare(work, args.run))
                 if args.run:
-                    run = replay(work, result['control_input'])
+                    run = replay(work, result['control_input'], local_image())
                     result.update(evidence='local-linux-arm64-control', control_run=run)
                     status = int(run['maven_exit'] != 0 or any(state != 'passed' for state in run['cases'].values()))
         print(json.dumps(result, indent=2, ensure_ascii=False))

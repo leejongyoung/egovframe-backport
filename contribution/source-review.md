@@ -1,16 +1,19 @@
 # 실행환경 #503 소스 위치 대조
 
-2026-12-29 KST · 내부 검토용 · **게시 보류(HOLD), 미승인·미제출.** 소스 JAR 조회 예시는 적합하지만, 이 소스로 배포 바이너리를 만들었다는 근거는 확인하지 못했습니다. 센터 링크는 조회 환경에 따라 응답이 달랐습니다.
+2026-12-30 KST · 내부 검토용 · **게시 보류(HOLD), 미승인·미제출.** 소스 JAR 조회 예시는 적합하지만, 이 소스로 배포 바이너리를 만들었다는 근거는 확인하지 못했습니다. 센터 링크는 조회 환경에 따라 응답이 달랐습니다.
 
 [수정한 의견 초안](issue-503.md)의 SHA-256은 `c6074246c759e9a4169313c4eaf91f62b0d87223f057750d76fb532ca1a35d25`입니다. [원문 고정값](../tools/submission.py)만 갱신했습니다. 이 문안에 대한 [결정 기록](document-reviews.csv)이 없어 `pending`입니다.
 
 **중복 판단:** 새 이슈나 센터 문의 대신 [기존 #503](https://github.com/eGovFramework/egovframe-runtime/issues/503) 한 곳에서 조회 예시를 제안하는 안을 남깁니다. 저장소 주소 추가 요청은 이미 충족됐습니다. 변경 내역과 포크 공개를 다시 요청하기보다, 배포 JAR 한 건에 대응하는 공개 기록이 있는지만 묻습니다. [의견 초안](issue-503.md)은 게시하지 않았습니다.
 
-## Phase 14 · 57 · 2026-12-29 22:50 KST 공개 이슈 대조
+## Phase 15 · 57 · 자체 빌드 출처와 문의 접수 구분
 
-**#503에 공개 답변 없음 · 게시 보류(HOLD).** [이슈](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)는 열림·잠금 없음·`Backlog`이고, 최종 갱신은 `2026-12-20T14:37:37Z`입니다. [댓글 목록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/comments?per_page=100)은 비어 있습니다. 이슈 갱신 시각 이후의 [이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/timeline?per_page=100)도 따로 확인했습니다. 유일한 건은 `2026-12-22T01:32:39Z`에 [#505 본문](https://github.com/eGovFramework/egovframe-runtime/issues/505)이 #503을 참고문헌으로 인용한 `cross-referenced`입니다. 센터 회신이 아닙니다.
+**2026-12-30 01:18 KST 기준 공개 답변 0건.** [#503](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)은 열림·잠금 없음이며 작성과 최종 갱신 시각이 모두 `2026-12-20T14:37:37Z`입니다. [댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/comments?per_page=100)은 없고, [이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/timeline?per_page=100)은 `2026-12-22T01:32:39Z`에 [#505](boot-review.md)가 참고문헌으로 인용한 한 건뿐입니다. 인용은 센터의 접수 확인이나 이행 약속이 아닙니다.
 
-**다음 판단:** 저장소 주소는 다시 묻지 않습니다. `spring-webmvc:6.2.19-egov.2`의 기준 커밋·수정 이력과 소스·기본 JAR을 연결하는 자료가 나오면 그 범위에서 출처 질문을 줄입니다. README 조회 예시 제안은 별도로 협의해야 합니다. [비공개 회신 여부는 미확인](supplier.md)이며 같은 질문을 센터 문의로 옮기지 않습니다.
+- **① 변경 내역·② 포크 또는 패치:** 11월 17일 공지와 FAQ의 계열별 목록은 요청보다 앞선 자료입니다. `spring-webmvc:6.2.19-egov.2`의 기준 커밋과 수정 내역을 소스·기본 JAR에 연결하는 공개 빌드 기록은 여전히 미확인입니다.
+- **③ Maven 주소:** [README에 이미 기재](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#L202-L213)돼 있어 다시 요청하지 않습니다. 이를 #503에 대한 답변이나 소스 조회 예시 추가 동의로 보지 않습니다.
+
+[실행환경 자체 모듈 문의](supplier.md)의 4.3.2 Validation 조립·MVC 컴파일 입력과 5.1.0 MVC 차수별 게시 시각·해시는 #503의 Spring 빌드와 다른 대상입니다. 이 공개 이슈로는 해당 문의의 접수·회신이나 재배포 허가를 확인할 수 없습니다. 비공개 메일은 열람하지 않았고, 초안은 `pending`으로 중복 발송하지 않습니다.
 
 ## Phase 13 · 49 · 2026-12-29 19:45 KST 공식 답변 재확인
 

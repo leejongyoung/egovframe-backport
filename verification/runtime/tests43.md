@@ -43,6 +43,21 @@ python3 -m tools.runtime43_tests --kind services --source "$work/input/source43"
 - `--exclude-services`를 허용하지 않는다. 시작한 프로젝트마다 `clean` 기록이 필요하다. 전체 XML에서 유일한 매개변수 시험은 원본의 사례명 1,344개도 대조한다. 따라서 전부 관측될 때의 기본 사례 수는 **1,957**(614 − 1 + 1,344)이다. 이는 통과 건수나 실제 실행 결과가 아니다.
 - `excel_recovered`는 이전 두 실행에서 **미실행이던 Excel 6개 클래스·26개 메서드**가 이번 전체 실행에서 모두 통과했는지를 나타낸다. `projects["org.egovframe.rte.fdl.excel"]`에서 XML 수와 실패·오류·건너뜀·미실행을 확인한다. 선별 시험을 더하지 않는다. 이 값이 참이더라도 다른 프로젝트가 실패하거나 한 건이라도 건너뛰면 `complete`는 거짓이다. 서비스가 있는 대조군은 원본의 실패를 지우거나 제출·배포 보류를 해제하지 않는다.
 
+## 두 서비스 사본에서 전체 사례 대조표 재검증
+
+**보관분 재판정 · HOLD.** Phase 13과 14의 각 실행에서 XML 180개와 사례 1,957개를 확인했다. 통과 1,953건, Windows 조건부 생략 4건이며 실패·오류·미실행 메서드는 0건이다. 클래스 1,411개와 사례별 결과가 같고 서버 격리·제거 기록도 각각 확인됐다. 두 Maven 실행은 종료 0이지만 아래 두 명령은 모두 **종료 1**이다. 재현과 전건 통과는 다르다.
+
+```bash
+mkdir -p build/phase15/28
+out=$(mktemp -d build/phase15/28/check-XXXXXXXX)
+pair=(mise exec python@3.12.16 -- python -B -m verification.runtime.services.automation \
+  build/phase13/13/services-90v6_vsd --against build/phase14/15/services-op13w64r)
+"${pair[@]}" --case-ids > "$out/comparison.json"
+"${pair[@]}" --verify "$out/comparison.json"
+```
+
+[자동 대조](services/README.md)는 두 실행의 로그와 XML을 원래 위치에서 다시 읽고, 통과를 포함한 사례별 결과와 건너뜀 사유, 미실행 메서드, 리액터 상태, 종료 코드를 원래 순서의 두 사본에 연결한다. `--verify`가 대조표와 다른 결과를 얻거나 근거가 불완전하면 종료 2다. 이 명령은 서버를 새로 실행하거나 다른 OS의 결과를 합산하지 않는다.
+
 ## Phase 14 15 · 직전 서비스 대조군과 비교
 
 **보관분 재판정 · HOLD.** Phase 12와 Phase 13의 Linux aarch64·JDK `1.8.0_504` 기록에서 각각 XML 180개, 메서드 614개, 기본 사례 ID **1,957개**를 확인했다. `case_groups`에서 통과 → 통과 1,953건, 건너뜀 → 건너뜀 4건이었다. 실패·오류·미실행 메서드와 소실·추가 사례는 모두 0건이었다. 제품·시험 클래스 1,411개의 경로와 해시도 같았다. 두 Maven 종료 코드는 0이지만 **대조 종료 코드는 1**이다.

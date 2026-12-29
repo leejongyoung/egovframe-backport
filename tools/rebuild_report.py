@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile
 
-from . import cache, jar_compare, phase2, source_compare
+from . import cache, jar_compare, phase2, provenance, source_compare
 
 
 STATUS = {'verified': '확인', 'unpinned': '원장 없음', 'cache-missing': '캐시 없음'}
@@ -214,6 +214,112 @@ def save(path, content):
         Path(stream.name).replace(path)
 
 
+def document(records):
+    return {'schema_version': 1, 'release_ledger': provenance.RELEASES,
+            'center_ledger': 'artifacts/build-inputs.json#runtime_comparisons',
+            'limits': LIMITS, 'lines': records}
+
+
+def line_record(tag, commit, digest, rows, totals):
+    return {'tag': tag, 'reference_commit': commit, 'root_pom_sha256': digest,
+            'summary': totals, 'payloads': payloads(rows), 'modules': [vars(row) for row in rows]}
+
+
+def pair_rows(work, rows, comparison, repository, pins):
+    """후보 검토서의 한 좌표에 두 벌 중 더 나쁜 결과를 남긴다. 누락 > 불일치 > 일치."""
+    jars = [r for r in rows if r.packaging == 'jar']
+    if not pins or {r.gav for r in jars} != pins.keys():
+        raise ValueError('원본 전체 빌드와 센터 원장의 JAR 범위 불일치')
+    modules = {}
+    for row, pair in zip(jars, comparison['jars'], strict=True):
+        pin = pins[row.gav]
+        if row.gav != pair['gav'] or row.pom_sha256 != pair['pom_sha256']:
+            raise ValueError(f'{row.gav}: 반복 빌드 모듈 또는 POM 불일치')
+        outputs = {'a': pair['left'], 'b': pair['right']}
+        matches = {}
+        for arm, jar in outputs.items():
+            matches[arm] = None if jar is None else (jar['sha256'], jar['bytes']) == (pin.sha256, pin.size)
+            if jar is not None:
+                target = work / arm / 'source' / row.path / 'target' / pin.relative.name
+                if target.samefile(repository / pin.relative):
+                    raise ValueError(f'{row.gav}: {arm} 센터 JAR 재사용')
+        selected = min(matches, key=lambda arm: (matches[arm] is not None, bool(matches[arm])))
+        row.target = None
+        observe(work / selected / 'source' / row.path, pin.gav, repository, {(pin.gav, '.jar'): pin}, row, True)
+        row.sources = None  # Linux 전체 실행은 소스 파일을 보관하지 않는다.
+        if (row.official['status'] != 'verified'
+                or (row.binary['rebuilt'] if row.binary else None) != outputs[selected]):
+            raise ValueError(f'{row.gav}: 센터 또는 원본 JAR 대조 불일치')
+        modules[row.gav] = {**outputs, 'status': pair['status'], 'center_match': matches, 'selected': selected}
+    return modules
+
+
+def original_pair(line, work, release, repository, pins, root):
+    # 반복 실행기와 Linux 로그 대조기도 이 모듈의 reactor를 사용한다.
+    from . import artifact_pairs, jar_metadata, repeat_build, repro_profile
+
+    mac = line == 'line43'
+    receipt = work / ('result.json' if mac else 'pair.json')
+    record = jar_metadata.record(receipt)
+    log = 'package.log' if mac else 'build.log'
+    if mac:
+        if 'validation' in record or record['comparison'] != 'independent-builds':
+            raise ValueError('Validation 보충본은 원본 빌드가 아닙니다.')
+        repro_profile.settings(line, work, record)
+    elif 'mode' in record or record['target'] != line:
+        raise ValueError('Beta-2 Linux 원본 전체 빌드가 아닙니다.')
+    for name in ('source', log):
+        a, b = (work / arm / name for arm in ('a', 'b'))
+        if a.resolve() != a or b.resolve() != b or a.samefile(b):
+            raise ValueError(f'{line}: 독립된 두 원본 {name} 필요')
+    digest = release['sha256']
+    comparison = repeat_build.compare(line, work / 'a/source', work / 'b/source', root=root)
+    saved = record if mac else record['comparison']
+    if any(saved[key] != value for key, value in comparison.items()):
+        raise ValueError(f'{line}: 반복 빌드 기록과 원본 JAR 불일치')
+    rows = repeat_build.projects(work / 'a/source', digest)
+    if mac:
+        files = artifact_pairs.source_inventory(line, work, record)
+        exits = {}
+        for arm, build in zip(('a', 'b'), record['builds'], strict=True):
+            source = work / arm / 'source'
+            projects = rows if arm == 'a' else repeat_build.projects(source, digest)
+            artifact_pairs.extraction(source, files, projects)
+            contents = (work / arm / log).read_text('utf-8')
+            repro_profile.toolchain(line, contents, build, repeat_build.selected(projects, None))
+            artifact_pairs.executions(line, contents, projects, source)
+            exits[arm] = build['exit']
+    else:
+        settings = {'tag': release['tag'], 'root_pom_sha256': digest, 'outputTimestamp': repeat_build.TIMESTAMP,
+                    'settings_sha256': repeat_build.sha256(repeat_build.SETTINGS)}
+        artifact_pairs.linux_full(line, work, settings, comparison['jars'])
+        exits = record['exit']
+    logs = {arm: repeat_build.sha256(work / arm / log) for arm in ('a', 'b')}
+    if logs['a'] == logs['b']:
+        raise ValueError(f'{line}: 독립된 두 실행 로그 미확인')
+    modules = pair_rows(work, rows, comparison, repository, pins)
+    result = line_record(release['tag'], release['commit'], digest, rows, summary(rows))
+    result['original_pair'] = {
+        'platform': 'macOS arm64' if mac else 'linux/arm64', 'goals': 'clean package' if mac else 'clean verify',
+        'receipt_sha256': repeat_build.sha256(receipt), 'exit': exits,
+        'log_sha256': logs,
+        'summary': {k: v for k, v in comparison.items() if k != 'jars'}, 'modules': modules}
+    return result
+
+
+def paired_report(line43, line51, repository, root=phase2.ROOT):
+    releases = root / provenance.RELEASES
+    phase2.releases(releases)
+    refs = {r['tag']: r for r in phase2.rows(releases, ('tag', 'commit', 'sha256'))}
+    jars = [p for p in cache.runtime_pins(root) if p.suffix == '.jar']
+    records = []
+    for line, work, label, versions in (('line43', line43, '4.3.2', ('4.3.2', '0.9')),
+                                        ('line51', line51, '5.1.0-Beta-2', ('5.1.0',))):
+        pins = {':'.join(p.gav): p for p in jars if p.gav[2] in versions}
+        records.append(original_pair(line, work.resolve(), refs[phase2.CURRENT[label]], repository, pins, root))
+    return document(records)
+
+
 def report(line43, line51, repository, root=phase2.ROOT, *, json_output=None):
     releases = root / 'artifacts/releases.csv'
     tags = phase2.releases(releases)
@@ -234,8 +340,7 @@ def report(line43, line51, repository, root=phase2.ROOT, *, json_output=None):
         totals = summary(rows)
         lines.append(f'| {tag} | ' + ' | '.join(map(str, totals.values())) + ' |')
         if json_output is not None:
-            records.append({'tag': tag, 'reference_commit': commits[tag], 'root_pom_sha256': tags[tag],
-                            'summary': totals, 'payloads': payloads(rows), 'modules': [vars(row) for row in rows]})
+            records.append(line_record(tag, commits[tag], tags[tag], rows, totals))
         details.extend(['', f'## {tag}', '',
                         f'기준 커밋 `{commits[tag]}` · 대조한 루트 POM SHA-256 `{tags[tag]}`', '',
                         '| 좌표 또는 경로 | 종류 | 센터 JAR | target | 전체 | 클래스 | 리소스 | 메타데이터 | 서명 | 소스 |',
@@ -250,20 +355,26 @@ def report(line43, line51, repository, root=phase2.ROOT, *, json_output=None):
                   '소스 일치는 변경과 양쪽 전용 파일이 모두 없는 경우다. `—`는 대조하지 않은 칸이다.',
                   '- ' + LIMITS])
     if json_output is not None:
-        save(json_output, {'schema_version': 1, 'release_ledger': 'artifacts/releases.csv',
-                           'center_ledger': 'artifacts/build-inputs.json#runtime_comparisons',
-                           'limits': LIMITS, 'lines': records})
+        save(json_output, document(records))
     return '\n'.join(lines + details) + '\n'
 
 
 def main(argv=None, *, root=phase2.ROOT):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--line43', required=True, type=Path, help='v4.3.2-Final 작업 트리')
-    parser.add_argument('--line51', required=True, type=Path, help='v5.1.0-Beta-2 작업 트리')
+    parser.add_argument('--line43', required=True, type=Path, help='v4.3.2-Final 작업 트리 또는 원본 반복 폴더')
+    parser.add_argument('--line51', required=True, type=Path, help='v5.1.0-Beta-2 작업 트리 또는 Linux 전체 반복 폴더')
     parser.add_argument('--repository', required=True, type=Path, help='센터 파일 캐시 루트')
-    parser.add_argument('--output', required=True, type=Path, help='별도 Markdown 파일')
-    parser.add_argument('--json-output', type=Path, help='같은 대조 결과와 출처를 담을 별도 JSON 파일')
+    parser.add_argument('--output', type=Path, help='단일 트리 대조 Markdown 파일')
+    parser.add_argument('--original-pair', action='store_true', help='원본 두 벌을 대조해 후보 검토용 JSON 생성 또는 검증')
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument('--json-output', type=Path, help='같은 대조 결과와 출처를 담을 별도 JSON 파일')
+    output.add_argument('--verify', type=Path, help='원본 두 벌과 다시 대조할 기존 JSON')
     args = parser.parse_args(argv)
+    if args.original_pair:
+        if args.output or not (args.json_output or args.verify):
+            parser.error('--original-pair에는 --json-output 또는 --verify만 사용하세요.')
+    elif not args.output or args.verify:
+        parser.error('단일 트리 대조에는 --output이 필요하며 --verify는 원본 두 벌 전용입니다.')
     try:
         inputs = [p.resolve() for p in (args.line43, args.line51, args.repository, root / 'artifacts')]
         for out, suffix in ((args.output, '.md'), (args.json_output, '.json')):
@@ -273,13 +384,30 @@ def main(argv=None, *, root=phase2.ROOT):
             if (out.suffix != suffix or out.is_symlink() or path.is_dir()
                     or any(path.is_relative_to(p) for p in inputs)):
                 parser.error(f'입력 디렉터리 밖의 별도 {suffix} 파일을 지정하세요.')
+        if args.original_pair:
+            if args.json_output and (args.json_output.exists()
+                                     or not args.json_output.resolve().is_relative_to(root / 'build')):
+                parser.error('build/ 아래의 새 JSON 파일을 지정하세요.')
+            data = paired_report(args.line43, args.line51, args.repository, root)
+            if args.verify:
+                provenance.verify(args.verify, data)
+            else:
+                args.json_output.parent.mkdir(parents=True, exist_ok=True)
+                with args.json_output.open('xb') as stream:
+                    stream.write(provenance.encode(data))
+            for record in data['lines']:
+                pair, totals = record['original_pair']['summary'], record['summary']
+                print(f"{record['tag']} A↔B {pair['identical']}/{pair['expected']} · "
+                      f"누락 {pair['missing']} · 두 벌 모두 센터 일치 {totals['identical']}/{pair['expected']}")
+            return
         if args.json_output is not None:
             md, data = args.output.resolve(), args.json_output.resolve()
             if md.is_relative_to(data) or data.is_relative_to(md):
                 parser.error('Markdown과 JSON은 서로 다른 파일을 지정하세요.')
         text = report(args.line43, args.line51, args.repository, root, json_output=args.json_output)
         save(args.output, text)
-    except (OSError, ValueError, ET.ParseError, csv.Error, BadZipFile, RuntimeError, EOFError, zlib.error) as exc:
+    except (OSError, ValueError, KeyError, TypeError, ET.ParseError, csv.Error, BadZipFile, RuntimeError,
+            EOFError, zlib.error) as exc:
         parser.exit(1, f'실행환경 재빌드 대조 실패: {exc}\n')
 
 

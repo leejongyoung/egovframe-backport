@@ -37,6 +37,27 @@ mise exec python@3.12.16 -- python -B -m tools.runner_policy \
 - `ACCESS_JSON`은 [GitHub 러너 그룹 API](https://docs.github.com/en/rest/actions/self-hosted-runner-groups)의 두 보관 응답을 한 JSON 객체로 묶은 것이다. `group` 키에 조직 그룹 단건 응답을, 그 응답의 `selected_repositories_url` **문자열을 키로** 해당 저장소 목록 응답을 넣는다. 토큰이나 요청 헤더는 넣지 않는다. 기본·상속 그룹이 아닌 `egovframe-catalog-jit`에서 `visibility: selected`, 공개 저장소 금지, 비공개 원본 한 곳만 요구한다. `restricted_to_workflows: true`이고 `selected_workflows`가 `leejongyoung/egovframe-backport/.github/workflows/isolated-catalog.yml@<전체 SHA>` 하나여야 한다. [조직 전용 그룹](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/manage-access)이나 워크플로별 제한을 쓸 수 없으면 개인 러너나 공유 그룹으로 대신하지 않는다.
 - 종료 2는 입력 오류, 1은 보류다. **종료 0(`STATIC_MATCH_ONLY`)도 등록·실행 승인이 아니다.** 그룹 정책과 파일의 정적 대조일 뿐이다. `jit` 라벨은 일회용 VM의 증거가 아니며 아래 통신 차단·작업별 폐기·운영 승인 중 하나라도 미확인이라면 배정하지 않는다.
 
+## 수동 네이티브 시험의 자격은 별도로 확인한다
+
+**2026-12-30 KST · Windows x64·Intel macOS 신규 실행 0건, 모두 HOLD.** 승인된 일회용 환경과 요청서가 없다. Catalog 그룹 자료나 과거 호스팅 ZIP은 새 수동 실행의 근거가 아니다. [현재 Native 워크플로](../.github/workflows/native.yml)는 수동 외에 푸시 경로도 있고 [전체 시험 실행기](runtime/native/run.py)는 GitHub 호스팅 전용이다. 아래 검사는 호스트를 탐색하거나 작업을 시작하지 않는다.
+
+| `--native` 대상 | 실제로 필요한 환경 | 격리와 범위 |
+| --- | --- | --- |
+| `windows-sql`, `windows-vfs` | Windows Server 2025 x64, 4.3.2, JDK 8 | [SQL](runtime/controls/windows-data.md)·[VFS](runtime/controls/windows-vfs.md)는 호스팅 작업 안에서만 가능하다. [동적 WFP](runtime/native/windows.md)로 JVM의 IPv4·IPv6 바인드와 송신 차단, 사전 바인드 거부와 작업·세션 종료가 필요하다. **수동 로컬 요청은 항상 거부**한다. |
+| `windows-batch`, `windows-unc` | Windows Server 2025 x64, Beta-2, JDK 17 x64 | [Batch 경로 선별 시험](runtime/controls/windows-batch.md)은 일회용 환경 밖으로 통신하지 못하게 별도 격리한다. 로컬 고정 드라이브만 쓰는 시험은 UNC 권한이 아니다. UNC는 이미 준비된 작업 전용 `\\127.0.0.1\egov-batch`만 별도 검토한다. 외부 공유·공유 생성·권한 변경은 제외한다. |
+| `macos-premain`, `macos-ai` | 실제 Intel Mac, macOS 15 x86_64, Beta-2, Temurin 17 x64 | [계측](runtime/controls/premain/README.md)과 [AI](runtime/controls/macos-ai.md)는 각각 별도 요청이다. [사전 검사](runtime/controls/premain/intel.py)에서 Apple Silicon·Rosetta·Actions를 거부한다. `sandbox-exec`으로 통신을 막고 검증한 오프라인 캐시와 폐기할 사본만 쓴다. |
+
+```sh
+mise exec python@3.12.16 -- python -B -m tools.runner_policy --native windows-sql
+mise exec python@3.12.16 -- python -B -m tools.runner_policy --native macos-ai \
+  --operator "$OPERATOR" --reviewed-sha "$REVIEWED_SHA" \
+  --request "$REQUEST_JSON" --approved-request-sha256 "$OWNER_DIGEST"
+```
+
+- 첫 명령처럼 요청서 없이 대상만 지정하면 필수 조건 `required`와 보류 사유를 출력하고 종료 1이다. 두 번째는 소유자가 **별도 경로에서** 지정한 실행자·검토 커밋·요청서 원본 바이트의 SHA-256이 이미 있을 때만 쓴다. 검사 시 요청서에서 직접 계산한 값을 승인 지문으로 대신하지 않는다.
+- 요청서는 해당 대상과 실행자·커밋을 지정했을 때의 `required` 필드 전부에 `expires_utc`(UTC `YYYY-MM-DDTHH:MM:SSZ`)만 추가한 JSON 객체다. `source_commit`은 [원본 원장](../artifacts/releases.csv)의 커밋이다. `disposable`은 작업 후 폐기, `translated`는 CPU 변환 실행, `credentials`와 `shared_cache`는 자격 증명과 공유 캐시 제공 여부다. 명령·환경 변수·경로·비밀값을 넣지 않는다. 조건 불일치·만료는 종료 1, 중복 키·링크·Catalog 옵션 혼용 등 입력 오류는 종료 2다.
+- 종료 0은 **요청 내용의 정적 일치**뿐이다. 지문 발급자, 장비 실물과 격리 상태, 일회성 승인 사용 여부는 증명하지 않는다. 운영 책임자가 별도로 확인하기 전에는 실행하지 않는다. 실행 및 배포 판정은 계속 `HOLD`다. 실제 비교 시 원본과 한 조건만 바꾼 사본을 반복하고 각 실행의 OS·CPU·JDK·격리 근거, 종료 코드, 통과 포함 사례 ID·생략 사유·리액터 미실행을 구분해 보관한다. 선별 시험을 [전체 회귀](runtime/native/README.md)로 세지 않는다.
+
 ## 어떤 결과를 얻을 수 있나
 
 | 선택 | 가능한 검증 | 대체할 수 없는 것 |

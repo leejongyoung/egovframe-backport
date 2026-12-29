@@ -97,11 +97,43 @@ def _check_restore(switched, restored, original_after):
         raise ValueError('복원한 신청 내역이 승인 이후의 이행판과 같습니다.')
 
 
+def _receipt(data, switched, restored):
+    return {'dump_sha256': sha256(data).hexdigest(), 'dump_bytes': len(data),
+            'switched_sha256': switched, 'restored_sha256': restored}
+
+
+def check_frozen(proof, baseline):
+    fields = {'dump_sha256', 'dump_bytes', 'switched_sha256', 'restored_sha256'}
+    if (not isinstance(proof, dict) or proof.keys() != fields
+            or type(proof['dump_bytes']) is not int or proof['dump_bytes'] <= 0
+            or not isinstance(proof['dump_sha256'], str) or not re.fullmatch('[0-9a-f]{64}', proof['dump_sha256'])
+            or not isinstance(baseline, str) or not re.fullmatch('[0-9a-f]{64}', baseline)
+            or baseline != proof['switched_sha256'] or baseline != proof['restored_sha256']):
+        raise ValueError('쓰기 중지 시점의 백업·원본·복원 지문이 일치하지 않습니다.')
+
+
+def restore_frozen(adapter, container, password, data: bytes, baseline: str) -> dict:
+    # 마지막 SQL 문 직후 끊긴 덤프는 클라이언트도 성공으로 처리할 수 있다.
+    trailer = (rb'\n-- PostgreSQL database dump complete\n--\n\n\\unrestrict [A-Za-z0-9]+\n+\Z'
+               if adapter is postgres else rb'\n-- Dump completed on \d{4}-\d\d-\d\d +\d{1,2}:\d\d:\d\d\n+\Z')
+    if not isinstance(data, bytes) or not re.search(trailer, data):
+        raise ValueError('포털 DB 백업이 비었거나 끝까지 기록되지 않았습니다.')
+    switched = fingerprint(adapter, container, password, 'portal')
+    if switched != baseline:
+        raise ValueError('쓰기 중지 후 원본 DB가 변경됐습니다.')
+    adapter.restore(container, password, 'restored', data)
+    restored = fingerprint(adapter, container, password, 'restored')
+    if fingerprint(adapter, container, password, 'portal') != switched:
+        raise ValueError('복원 중 이행판 원본 DB가 변경됐습니다.')
+    proof = _receipt(data, switched, restored)
+    check_frozen(proof, baseline)
+    return proof
+
+
 def recover(adapter, container, password, data: bytes) -> dict:
     switched = _readback(adapter, container, password, 'portal')
     adapter.restore(container, password, 'restored', data)
     restored = _readback(adapter, container, password, 'restored')
     _check_restore(switched, restored, fingerprint(adapter, container, password, 'portal'))
     # 실행기가 복원 지문을 전환 전 기준판에서 별도로 측정한 지문과 비교한다.
-    return {'dump_sha256': sha256(data).hexdigest(), 'dump_bytes': len(data),
-            'switched_sha256': switched.state, 'restored_sha256': restored.state}
+    return _receipt(data, switched.state, restored.state)

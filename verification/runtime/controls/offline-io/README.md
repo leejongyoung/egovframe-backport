@@ -24,6 +24,18 @@ mise exec python@3.12.16 -- python -B -m verification.runtime.controls.offline-i
 
 `comparison.case_ids`는 공통 ID, `changed`는 결과가 달라진 ID와 `[원본, 대조군]` 결과다. `unexpected`에는 양쪽 모두 같은 실패인 경우도 포함한다. 종료 0은 위 차이만 확인했다는 뜻이며 **원본 통과가 아니다**. 다른 결과는 1, 소스·환경·ID·집계 불일치나 원본 외부 오류 근거 불일치는 2다. 두 실행의 대상 모듈 구성이 달라 파일 처리 밖의 결과는 비교하지 않는다.
 
+## 새 사본 두 벌의 모듈 전체 대조
+
+```bash
+io() { mise exec python@3.12.16 -- python -B -m verification.runtime.controls.offline-io.run "$@"; }
+RUN=$(io --run-pair | jq -er .run)
+io --verify-pair "build/phase15/23/$RUN"
+```
+
+`--run-pair`는 아래 선별 시험과 같은 로컬 태그·이미지·캐시로 별도 컨테이너 두 개에 각각 새 소스와 캐시를 푼다. 원본은 그대로 두고 대조군만 입력 한 파일을 바꾼다. 둘 다 `--pull=never --network=none`과 Maven `-o`를 사용한다. 원본의 외부 URL은 격리망 안에서 해석 오류가 나야 한다. `-pl :egovframe-rte-fdl-filehandling -am clean test`의 선행 모듈은 비교 분모에서 제외한다.
+
+`build/phase15/23/run-*/`에 두 입력의 루트 POM과 파일 처리 모듈, 각 모듈 `target/surefire-reports/`의 XML·Maven 로그·종료 코드, `pair.json`을 남긴다. `--verify-pair`는 Docker나 Maven 없이 이 기록과 로컬 이미지 ID 파일을 다시 읽는다. XML의 실행 ID·입력 파일 해시와 두 쪽의 `cases` 191건, `skip_reasons` 5건을 대조한다. 다섯 건 모두 `@EnabledOnOs(OS.WINDOWS)`이며 사유는 `Disabled on operating system: Linux`여야 한다. 위의 한 건만 달라지고 Maven 종료 코드가 원본 1·대조군 0이면 대조 성공(종료 0), 다른 결과면 1, 근거 누락·불일치면 2다. Windows 실행이나 원본의 전체 통과 근거는 아니며 판정은 **HOLD**다.
+
 ## 새 사본의 선별 시험
 
 ```bash

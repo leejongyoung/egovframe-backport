@@ -31,6 +31,59 @@ class PortalJakartaTest(unittest.TestCase):
         self.assertEqual({name for name in refs if jakarta.LEGACY.match(name)},
                          {'javax/servlet/http/HttpServletRequest'})
 
+    def test_mvc_annotation_array_exposes_exception_type_but_not_a_string(self):
+        # @ExceptionHandler({ResponseStatusException.class})의 class 값은 CONSTANT_Class가 아니다.
+        handler = 'org/springframework/web/bind/annotation/ExceptionHandler'
+        error = 'org/springframework/web/server/ResponseStatusException'
+        pool = (utf8(b'Advice') + pack('>BH', 7, 1) + utf8(b'java/lang/Object') + pack('>BH', 7, 3)
+                + utf8(b'RuntimeVisibleAnnotations') + utf8(f'L{handler};'.encode()) + utf8(b'value')
+                + utf8(f'L{error};'.encode()) + utf8(b'Lorg/springframework/web/Fake;') + pack('>BH', 8, 9))
+        annotation = pack('>4HBHBH', 1, 6, 1, 7, ord('['), 1, ord('c'), 8)
+        data = (pack('>IHHH', 0xcafebabe, 0, 61, 11) + pool + pack('>8HI', 0x21, 2, 4, 0, 0, 0, 1,
+                5, len(annotation)) + annotation)
+        self.assertEqual(jakarta.references(data, 'Advice', jakarta.APPLICATION), {handler, error})
+
+    def test_war_and_container_have_different_lookup_paths(self):
+        servlet = 'jakarta/servlet/http/HttpServletRequest'
+        accessor = 'jakarta/servlet/http/HttpSession$Accessor'
+        interceptor = 'org/springframework/web/servlet/HandlerInterceptor'
+        source = 'javax/sql/DataSource'
+        parent = {servlet: 'tomcat.jar'}
+        web = {interceptor: 'spring-webmvc.jar', accessor: 'copied-api.jar'}
+        issues = []
+        matches = jakarta.resolve('war', {servlet, accessor, interceptor, source}, parent, web, {source}, issues)
+        self.assertEqual(matches, {servlet: 'container!tomcat.jar', accessor: None,
+                                   interceptor: 'war!spring-webmvc.jar', source: 'jdk!java.sql'})
+        self.assertEqual(len(issues), 1)
+        self.assertIn(accessor, issues[0])
+        issues.clear()
+        matches = jakarta.resolve('container', {interceptor, servlet}, parent, web, {source}, issues)
+        self.assertIsNone(matches[interceptor])
+        self.assertIn('WAR에만 존재', issues[0])
+        self.assertIn(interceptor, issues[0])
+
+    def test_database_type_must_be_in_platform_not_an_application_jar(self):
+        source = 'javax/sql/DataSource'
+        issues = []
+        self.assertIsNone(jakarta.resolve('war', {source}, {}, {source: 'copied.jar'}, set(), issues)[source])
+        self.assertIn(source, issues[0])
+        self.assertIn(source, next(jakarta.packaging_issues('copied.jar', [source], 'annotation.jar')))
+
+    def test_framework_scheduler_annotation_does_not_prove_an_application_job(self):
+        symbol = 'org/springframework/scheduling/annotation/Scheduled'
+        usages = {symbol: ['spring-context.jar!org/springframework/scheduling/annotation/ScheduledAnnotationBeanPostProcessor']}
+        self.assertTrue(any(issue.endswith(symbol) for issue in jakarta.missing_edges(usages)))
+        usages[symbol].append(jakarta.PORTAL + 'SummaryJob')
+        self.assertFalse(any(issue.endswith(symbol) for issue in jakarta.missing_edges(usages)))
+
+    def test_driver_service_must_point_to_a_class_in_its_own_jar(self):
+        with BytesIO() as content:
+            with ZipFile(content, 'w') as jar:
+                jar.writestr(jakarta.DRIVER_SERVICE, 'org.postgresql.Driver # JDBC\n')
+            with ZipFile(content) as jar:
+                with self.assertRaisesRegex(ValueError, 'JDBC 서비스 구현 클래스 누락'):
+                    jakarta.jdbc_drivers(jar, 'postgresql.jar', {'org/h2/Driver': None})
+
     def test_truncation_and_wrong_owner_are_not_a_clean_result(self):
         data = consumer(b'()V')
         with self.assertRaisesRegex(ValueError, '잘림'):

@@ -35,6 +35,26 @@ python3 -m tools.maven_changes compare --history "$history" --before "$before" "
 
 2026-12-29 조회에서 고정 POM 7개·JAR 2개는 원장과 일치했고 버전 목록 5개는 HTTP 404였습니다. 따라서 이 관측만으로는 신규 버전 유무를 판단할 수 없습니다. 공개 시점은 [릴리스 및 공지](../upstream/releases.md)와 함께 확인합니다.
 
+## 실행환경 기술 문의의 게시 파일 대조
+
+`--supplier`는 [기술 문의](../contribution/supplier.md)의 4.3.2·5.1.0 루트 POM 2개와 Validation 0.9·MVC 4.3.2·MVC 5.1.0의 POM·소스 JAR·기본 JAR 9개만 대조합니다. [실행환경 원장](build-inputs.json)의 `runtime_comparisons`에서 해당 11개 URL·크기·SHA-256으로 별도 잠금을 만듭니다. 빠진 기준이 있으면 조회 전에 중단합니다. 기본 관측이나 주간 작업에는 이 대상을 추가하지 않습니다.
+
+보관한 두 관측을 **재조회 없이** 대조하려면 다음과 같이 실행합니다. 캐시와 공식 저장소 관측의 ID를 직접 지정합니다.
+
+```sh
+history=build/phase15/supplier
+cached=0dfb7eb96d01043e2c7726495e29626018a1a74865b87f7e6b4d29ad844849ab
+current=b3d8c5cd09924779fa95fc219ffe290fea135468436f3a5904fa86b9abebb3eb
+mise exec python@3.12.16 -- python -B -m tools.maven_changes compare --supplier --paired \
+  --history "$history" --before "$cached" "$current"
+```
+
+`--paired`는 `--strict`를 따로 쓰지 않아도 엄격하게 판정합니다. `--before`에는 캐시, 뒤에는 공식 저장소 기록만 받습니다. 두 기록의 ID·근거 잠금·URL 목록이 유효해야 하며, 출처를 뒤집거나 행을 누락·추가·중복하면 종료 `2`입니다. 루트 POM과 V43·M43·M51의 파일 종류별로 원장 SHA-256·크기를 양쪽에 각각 대조합니다. 두 기록이 서로 같아도 원장과 다르면 종료 `1`이며, 소스와 기본 JAR의 값을 맞바꿔도 통과하지 않습니다. 불일치 없이 확인 불가만 있으면 종료 `3`입니다.
+
+새 기록이 필요할 때만 앞의 `snapshot` 명령에 `--supplier`와 해당 `--history`를 지정합니다. 캐시는 `--repository build/phase7/center`, 공식 저장소는 `--online`으로 따로 관측합니다.
+
+`--online`은 고정 주소 11개에만 GET을 보냅니다. 캐시와 같은 시점의 파일이라고 가정하지 않습니다. 소스와 기본 JAR은 파일명으로 구분합니다. 잘못된 종류의 JAR을 받으면 변경이 아니라 확인 불가로 표시합니다. 같은 SHA-256에 다른 크기가 기록되면 근거 오류입니다. 전부 같아도 첫 Beta와 Beta-2 중 어느 차수에 같은 `5.1.0` 주소로 게시했는지, 어떤 입력과 명령으로 빌드했는지는 확인되지 않습니다.
+
 ## 판정
 
 - 처음에는 네 태그의 원장에 없는 버전을 표시합니다. 이전 목록도 있으면 추가·제외된 버전을 비교합니다. 목록에서 사라진 것이 곧 파일 삭제를 의미하지 않습니다. 버전 집합이 같아도 정렬 순서나 갱신 시각 등 XML 바이트가 달라지면 별도로 표시합니다.

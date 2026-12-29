@@ -40,3 +40,22 @@ python3 -m tools.classpath_parity \
 - **실행 간 차이:** 앞선 별도 실행은 각각 20개·22개로 그 안에서도 다섯 쌍이 일치했다. 두 실행의 Maven 목록을 비교하면 위 구성에만 `spring-test`, `spring-jdbc`, `h2`가 추가됐다. Tomcat·별도 DB·예제 시험, 빌드 플러그인, BOM 자체는 공통 시험의 JAR 목록에 합치지 않는다.
 
 양쪽에 동시에 생긴 동일한 변경, 클래스 로딩 순서, 운영 배포 내용이나 보안 조치 효과는 이 검사로 판단할 수 없다. [통합 보고서](summary.md)의 시험·빌드 영수증 판정과 구분한다.
+
+## Spring Integration 시험과 실행환경 재빌드 구분
+
+`run-xitezqam`의 공통 시험에서 두 도구가 선택한 [Integration](../upstream/integration.md) 기본 JAR은 계열별로 **Core 하나**다. 4.3.2는 `5.5.20-egov.2`(관리 37개 중 1개), Beta-2는 `6.5.10-egov.2`(41개 중 1개)다. 함께 시험한 Framework Messaging은 각각 `5.3.39-egov.2`, `6.2.19-egov.2`다. 모두 센터 원장의 SHA-256과 같다. `IntegrationTest`는 4개·3개 조합에서 각 7건씩 통과했다. 다른 어댑터나 실행환경 자체의 JAR을 시험한 수가 아니다.
+
+```sh
+origins() {
+  mise exec python@3.12.16 -- python -B -m tools.integration_origins \
+    --repository build/phase3/maven --central build/phase9/15/central \
+    --input build/verification/run-xitezqam --rebuild build/phase8/12/original.json "$@"
+}
+mkdir -p build/phase15/60
+out=$(mktemp -d build/phase15/60/run-XXXXXXXX)/origins.json
+origins --output "$out" && origins --verify "$out"
+```
+
+- `--input`과 `--rebuild`는 한 쌍이다. 오프라인에서 공통 시험 경로 7개·XML 35개·Maven SBOM과 영수증 각 2개, 별도 [원본 재빌드 대조표](../artifacts/rebuild-report.md)의 해시를 기록한다. `--verify`는 같은 입력으로 결과 전체를 다시 계산한다. 공통 시험 폴더에 사본을 추가하거나 경로 대신 `parity.json`을 넣지 않는다. 별도 Tomcat·DB·예제 결과는 이 판정에 쓰지 않는다.
+- Maven은 `IntegrationTest` XML의 JVM·Surefire 경로도 대조한다. Gradle은 내보낸 경로와 공통 시험 JVM 표식을 확인하며, 개별 클래스의 실제 로딩 위치까지 증명하지 않는다.
+- `coverage.lines`의 `test_classpath`와 `runtime_rebuild`는 별개다. 지정한 대조표에서 4.3.2는 28개 중 1개 미생성·27개 해시 불일치, Beta-2는 클래스가 같아도 31개 모두 전체 해시가 다르다. 시험 통과나 공개판과의 소스 일치로 이를 대체하지 않는다. 종료 0은 대조 성공일 뿐이며 **배포 HOLD**다.

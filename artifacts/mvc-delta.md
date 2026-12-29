@@ -1,10 +1,10 @@
-# 4.3.2 MVC 클래스 29개: 센터 배포본과 세 대조군
+# 4.3.2 MVC 클래스 29개: 센터 배포본과 다섯 대조군
 
-**2026-12-29 KST · 비공개 · HOLD.** 센터 MVC와 대조군은 같은 경로의 클래스 **29개 모두 SHA-256이 다르다**. 그러나 상수 풀 번호와 명령 폭을 해석하고도 명령열 차이가 남는 것은 **2개 클래스의 3개 메서드**다. 그중 하나는 센터에만 있는 비공개 합성 메서드다. `public`·`protected` 필드 24개와 메서드 168개는 이름·서술자·접근 플래그가 일치한다. 전부 디버그 정보 차이도, 실행 동작의 동등성 증명도 아니다.
+**2026-12-30 KST · 비공개 · HOLD.** 센터 MVC와 대조군은 같은 경로의 클래스 **29개 모두 SHA-256이 다르다**. 그러나 상수 풀 번호와 명령 폭을 해석하고도 명령열 차이가 남는 것은 **2개 클래스의 3개 메서드**다. 그중 하나는 센터에만 있는 비공개 합성 메서드다. `public`·`protected` 필드 24개와 메서드 168개는 이름·서술자·접근 플래그가 일치한다. 전부 디버그 정보 차이도, 실행 동작의 동등성 증명도 아니다.
 
 ## 무엇을 비교했나
 
-[원장](build-inputs.json)의 센터 MVC를 기준으로, [13차 부분 빌드](fieldchecks.md#5-원본-mvc-소스에서-jar까지-오프라인으로-대조하기) 두 건과 14차 조립 리액터 한 건의 MVC를 비교했다. `center`는 **센터 validation 의존성을 사용한 로컬 빌드**이지 센터 MVC가 아니다. 세 대조군끼리는 JAR 전체 해시는 다르지만 클래스 경로와 압축 해제 바이트가 29/29 일치해 아래 분석을 공통으로 적용했다.
+[원장](build-inputs.json)의 센터 MVC를 기준으로, [13차 부분 빌드](fieldchecks.md#5-원본-mvc-소스에서-jar까지-오프라인으로-대조하기) 두 건과 14차 조립 리액터 한 건, [14차 전체 반복 빌드](reproduction43.md)의 파생본 두 건을 비교했다. `center`는 **센터 validation 의존성을 사용한 로컬 빌드**이지 센터 MVC가 아니다. 다섯 대조군끼리는 클래스 경로와 압축 해제 바이트가 29/29 일치해 아래 분석을 공통으로 적용했다.
 
 | MVC 4.3.2 JAR | validation 0.9 공급 조건 | JAR SHA-256 |
 |---|---|---|
@@ -12,8 +12,9 @@
 | `center` | 13차 센터 기본 JAR 의존성 | `2fea2695f50a7b1064dad98fe14a58e6ec9beace41db7432f4e4572dd095fde6` |
 | `subset` | 13차 FieldChecks 5개 클래스 의존성 | `dc2eeb48f8bb581c6c8ce6cce946b1a2c541c9532aefe701596cd69103af3fdd` |
 | `reconstructed` | 14차 로컬 조립 클래스 418개를 보충한 리액터 | `f7049d757718953e448bde7f395bfd25a456c54230e4d6b63a57d5e66bf6aee9` |
+| `repeat_a`, `repeat_b` | 14차 독립 조립 파생본 두 번 | `cba44398630c5220d1ed7b7574c1586a9d1459dea7081eecf19aabb740e7cffe` |
 
-두 실행의 `original`은 모두 Maven 종료 1, MVC 미생성이다. 대조군은 JDK 8u514·Maven 3.9.16에서 시험을 생략한 `package` 결과다. 대조군의 성공은 원본 복원이나 회귀 시험 통과가 아니다.
+부분 빌드와 조립 리액터의 `original`은 모두 Maven 종료 1, MVC 미생성이다. 대조군은 JDK 8u514·Maven 3.9.16에서 시험을 생략한 `package` 결과다. 대조군의 성공은 원본 복원이나 회귀 시험 통과가 아니다.
 
 ## 명령과 선언에 남은 차이
 
@@ -23,6 +24,18 @@
 * `EgovSubmitTokenException$Reason`: 센터의 `private static synthetic`(`0x100a`) `$values()`가 대조군에는 없다. 센터 `<clinit>`의 28번 `invokestatic` 자리에 `$values()` 본문에서 끝의 `areturn`만 뺀 명령열이 그대로 들어갔다. 두 방식 모두 열거 상수 4개를 배열에 넣는 형태다. 삭제된 본문에 딸린 한도·예외 표 기록도 사라진다. **공통 메서드**의 스택·지역변수 한도, 예외 처리 대상과 검증 프레임에는 차이가 없다.
 
 나머지 공통 본문 중 **181개**는 상수 풀 번호만 달라지고 **9개**는 `ldc_w` → `ldc`로 짧아졌다. `EgovRestExceptionHandler` 8개 메서드의 30곳, `EgovCookies$Builder.canonicalSameSite`의 3곳이다. 분기·두 종류의 `switch` 키와 목적지, 예외 범위도 명령 번호로 대조했다. 나머지 19개 본문의 명령 바이트는 같다.
+
+### 명령 차이 3건과 소스의 대응
+
+다섯 사본의 `Presentation/org.egovframe.rte.ptl.mvc/src/main`을 `34c80d0f2c1dd6aaa491481e27a9961fa7222fb9`의 고정 해시와 대조했다. 아래는 `java/org/egovframe/rte/ptl/mvc/` 기준이다. 양쪽 클래스의 `SourceFile`과 명령 번호별 `LineNumberTable`을 대조한 결과로, **센터가 이 소스를 사용했다는 증거는 아니다**.
+
+| 메서드 | 대조군 소스 선언과 명령 위치 |
+|---|---|
+| `remappingUrls` | `handler/SimpleUrlAnnotationHandlerMapping.java` 90행 `protected String[] remappingUrls(String[] urlsArray)`의 105행 `return (String[]) remappedUrls.toArray(new String[remappedUrls.size()]);`에 양쪽 48번 명령이 대응한다. 소스에 명시된 형 변환은 한 번이다. |
+| `$values()` | `token/EgovSubmitTokenException.java` 41행 `public enum Reason`에 센터의 첫 명령이 대응한다. 직접 선언한 메서드가 아니라 센터에만 있는 합성 코드다. |
+| `<clinit>()V` | 같은 파일 41행에 양쪽 28번 명령이 대응한다. 열거 상수 필드와 초기화 행은 `NO_SESSION` 44행, `NO_PARAMETER` 47행, `TOKEN_NOT_ISSUED` 50행, `TOKEN_MISMATCH` 53행이다. |
+
+`method_groups`는 풀·명령 폭 차이를 제외하고 메서드별로 센다. **디버그만 6개**, 명령 차이 3개, 선언 차이 1개, 구조 차이 1개, 메타데이터 차이 3개다. 선언(`signature`)은 이름·서술자·플래그와 `Signature`·선언 예외를 포함한다. `$values()` 삭제는 선언·명령·구조에 모두 들어가며 제네릭 `Signature` 변경은 아니다. `debug_only`는 다른 네 분류에 없는 경우만 센다.
 
 ## 디버그·메타데이터와 배치
 
@@ -45,12 +58,13 @@
 
 ## 읽기 전용 재현
 
-저장소 루트에서 보관한 두 실행 디렉터리와 `build/phase7/center`를 사용한다. [분석 도구](../tools/mvc_delta.py)는 원장 해시, 원본 실패와 대조군 성공 기록, 각 JAR의 해시와 클래스별 차이 목록, 대조군끼리의 클래스 일치를 확인한다. `--reconstructed`를 생략하면 13차 두 대조군만 비교한다.
+저장소 루트에서 보관한 실행 디렉터리의 소스·JAR·기록과 `build/phase7/center`를 사용한다. [분석 도구](../tools/mvc_delta.py)는 원장과 빌드 기록, 각 JAR 해시, 소스 트리와 대조군끼리의 클래스 일치를 확인한다. `--reconstructed`와 `--repeat`를 모두 생략하면 13차 두 대조군만 비교한다. `paths`의 `source`에는 명령 차이가 있는 클래스의 파일 경로·해시와 메서드별 대응이 담긴다.
 
 ```bash
 mise exec python@3.12.16 -- python -B -m tools.mvc_delta \
   --run build/phase13/10/run-j3a_jdve \
-  --reconstructed build/phase14/12/run-gy1nx0rh
+  --reconstructed build/phase14/12/run-gy1nx0rh \
+  --repeat build/phase14/14/run-aO1KCGvR/overlay
 ```
 
 종료 0은 **대조 완료**다. JSON의 `paths`에서 클래스별 해시 쌍, `declarations`, `code`, `structure`, `debug`, `metadata`, `layout`을 따로 읽는다. `pool_tags`는 풀 항목 증감이고 `code.pool_reindex`는 명령의 참조 번호만 바뀐 경우다. `invokedynamic`은 부트스트랩 메서드와 인수까지 해석한다. 미지원 속성·명령이나 증거 불일치는 종료 1이다. 이 비교는 센터의 컴파일러 버전이나 소스·옵션을 확정하지 않는다. **4.3.2·5.1.0-Beta-2와 `egov.3`의 HOLD 판정은 그대로다.**

@@ -148,15 +148,17 @@ cat "$DEST/summary.md"
 ```sh
 set -eu
 : "${ORIGINAL:?}" "${CONTROL:?}" "${DIAG:?}" "${RECEIPTS:?}"
-mkdir -p build/phase14/05
-BASE=$(mktemp -d build/phase14/05/recovery.XXXXXXXX)
+mkdir -p build/phase15/30
+BASE=$(mktemp -d build/phase15/30/recovery.XXXXXXXX)
 DEST="$BASE/paired"
 mise exec python@3.12.16 -- python -B -m tools.receipt_archive restore-all \
   --original "$ORIGINAL" --control "$CONTROL" --diagnostic "$DIAG" \
   --receipts "$RECEIPTS" --output "$DEST"
-mise exec python@3.12.16 -- python -B -m tools.receipt_archive verify-all --input "$DEST"
+mise exec python@3.12.16 -- python -B -m tools.receipt_archive verify-all --input "$DEST" \
+  --original "$ORIGINAL" --control "$CONTROL" --diagnostic "$DIAG" --receipts "$RECEIPTS"
 ```
 
-- 새 `DEST`에 시도별로 `실행ID-zips`와 `실행ID-receipt` 두 폴더를 만든다. 두 경로에서 독립적으로 복구한 영수증과 요약이 일치해야 세 시도의 당시 Maven 성공 수를 출력한다. 입력이 누락되거나 다른 시도의 자료가 섞이면 새 복구본 전체를 남기지 않는다. 이미 있는 폴더에 덮어쓰지 않는다.
-- 옮긴 복구본이나 이전에 같은 이름으로 보관한 여섯 폴더는 원본 없이 `verify-all`만 실행한다. 폴더·파일 추가나 누락, 링크, 고정 해시·원장·검증 커밋·요약과의 불일치는 실패다. ZIP이 만료되어 영수증만 남았다면 일괄 복구가 아니라 위의 **실행 시도별 복구**를 사용한다.
+- `restore-all`은 새 `DEST`에 시도별로 `실행ID-zips`와 `실행ID-receipt`를 따로 만든다. ZIP에서 재집계한 영수증과 별도 보관한 영수증, 양쪽에서 만든 요약이 각각 바이트 단위로 일치해야 한다. 같은 파일을 하드 링크로 두 곳에 놓으면 내용이 같아도 실패한다. 기존 폴더에 덮어쓰지 않고, 한 시도라도 실패하면 새 복구본 전체를 남기지 않는다.
+- 위 `verify-all`은 **원본·복구본**을 다시 읽는다. ZIP만 보존한 폴더도 허용하지만, 내려받을 당시의 `artifacts.json`이나 추출 폴더가 있으면 둘 다 온전해야 한다. 목록의 실행 ID·커밋·산출물 ID·크기·해시를 원장 및 ZIP과 대조하고 추출 파일을 ZIP 내용과 비교한다. 원본·대조군의 `actions.json`, 진단의 `execution.json`이 있으면 실행 연결도 확인한다. 서로 다른 시도에서 산출물 ID나 ZIP 해시를 재사용할 수 없다. 입력 경로를 중복 지정하거나 네 입력 중 일부만 지정해도 실패한다.
+- 원본이 만료되었거나 복구본만 옮겼다면 `mise exec python@3.12.16 -- python -B -m tools.receipt_archive verify-all --input "$DEST"`로 **복구본만** 대조한다. 여섯 폴더에 파일 추가·누락, 링크, 고정 해시·원장·검증 커밋·요약 불일치가 없어야 한다. 원본의 현재 상태나 복구 경위까지 증명하지는 않는다. ZIP이 만료되어 영수증만 남았다면 위의 **실행 시도별 복구**를 사용한다.
 - 두 명령 모두 종료 0은 **자료 일치**, 1은 처리 실패, 2는 인자 오류다. 실제 ZIP 15개와 영수증 3개로 일괄 복구하고 새 복구본과 기존 복구본을 각각 재대조한 결과 모두 종료 0이었다. 입력 18개의 SHA-256은 그대로였다. 새 호스팅 실행이나 배포 승인이 아니며 두 계열과 `egov.3` 모두 **HOLD**다.

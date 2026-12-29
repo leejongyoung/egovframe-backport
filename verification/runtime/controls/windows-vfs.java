@@ -1,19 +1,32 @@
 package org.egovframe.rte.fdl.filehandling;
 
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.util.Base64;
 
 import org.apache.commons.vfs2.FileName;
 import org.apache.commons.vfs2.FileObject;
+import org.apache.commons.vfs2.FileSystemManager;
 import org.apache.commons.vfs2.Selectors;
 import org.apache.commons.vfs2.UserAuthenticator;
+import org.apache.commons.vfs2.VFS;
 import org.apache.commons.vfs2.impl.DefaultFileSystemConfigBuilder;
+import org.apache.commons.vfs2.provider.UriParser;
 import org.apache.commons.vfs2.provider.local.WindowsFileNameParser;
+import org.junit.runner.Description;
 import org.junit.runner.JUnitCore;
 import org.junit.runner.Request;
 import org.junit.runner.Result;
+import org.junit.runner.notification.RunListener;
 
 import static org.junit.Assert.*;
 
@@ -65,6 +78,68 @@ class VfsControl {
         mark("windows");
     }
 
+    private static void sameFile(Path target, FileObject file) throws IOException {
+        assertTrue(file.isFile());
+        assertTrue(Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS));
+        // LocalFileSystem은 사본 대신 실제로 연 로컬 파일을 돌려준다.
+        Path backing = file.getFileSystem().replicateFile(file, Selectors.SELECT_SELF).toPath();
+        assertTrue(Files.isSameFile(target, backing));
+        assertEquals(target.toRealPath(), backing.toRealPath());
+    }
+
+    private static void record(Path target, byte[] data) {
+        // Windows의 기본 출력 문자셋과 관계없이 이번 파일의 경로와 짧은 시험 바이트만 남긴다.
+        mark("file=" + target.toFile().toURI().toASCIIString() + "," + Base64.getEncoder().encodeToString(data));
+    }
+
+    // 한 파일을 네 표기로 차례로 열어 앞 표기의 쓰기 결과부터 확인한다.
+    private static void roundTrip() throws IOException {
+        mark("seed");
+        File relative = new File("roundtrip/한글 자료/원본 #50%.txt");
+        Path target = relative.toPath().toAbsolutePath();
+        Files.createDirectories(target.getParent());
+        String text = "한글 원본\n";
+        Files.write(target, text.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE_NEW);
+        URI escaped = target.toFile().toURI();
+        assertTrue(Files.isSameFile(target, Paths.get(URI.create(escaped.toASCIIString()))));
+        FileSystemManager manager = VFS.getManager();
+        String vfsUri = null;
+        byte[] observed = null;
+        for (String form : new String[] { "native-file", "absolute-name", "vfs-uri", "escaped-uri" }) {
+            mark(form);
+            FileObject resolved;
+            switch (form) {
+                case "native-file": resolved = manager.toFileObject(relative); break;
+                case "absolute-name": resolved = manager.resolveFile(UriParser.encode(target.toString())); break;
+                case "vfs-uri": resolved = manager.resolveFile(vfsUri); break;
+                case "escaped-uri": resolved = manager.resolveFile(escaped.toString()); break;
+                default: throw new IllegalArgumentException();
+            }
+            try (FileObject file = resolved) {
+                sameFile(target, file);
+                if (vfsUri == null) {
+                    vfsUri = file.getName().getURI();
+                }
+                assertEquals(vfsUri, file.getName().getURI());
+                byte[] expected = text.getBytes(StandardCharsets.UTF_8);
+                try (DataInputStream in = new DataInputStream(file.getContent().getInputStream())) {
+                    byte[] read = new byte[expected.length];
+                    in.readFully(read);
+                    assertEquals(-1, in.read());
+                    assertArrayEquals(expected, read);
+                }
+                String suffix = form + "\n";
+                try (OutputStream out = file.getContent().getOutputStream(true)) {
+                    out.write(suffix.getBytes(StandardCharsets.UTF_8));
+                }
+                text += suffix;
+                observed = Files.readAllBytes(target);
+                assertArrayEquals(text.getBytes(StandardCharsets.UTF_8), observed);
+            }
+        }
+        record(target, observed);
+    }
+
     static String input(FileName name) throws IOException {
         assertEquals("1.8", System.getProperty("java.specification.version"));
         assertEquals("file", name.getScheme());
@@ -73,6 +148,7 @@ class VfsControl {
         if (File.separatorChar == '\\') {
             windowsInput(name);
         }
+        roundTrip();
         String input;
         switch (ARM) {
             case "path": input = name.getPath(); break;
@@ -94,11 +170,9 @@ class VfsControl {
 
     static void afterCreate(FileObject fo, UserAuthenticator auth) throws IOException {
         mark("identity");
-        assertTrue(fo.isFile());
-        assertTrue(Files.isRegularFile(TARGET.toPath(), LinkOption.NOFOLLOW_LINKS));
-        // LocalFileSystem은 사본 대신 실제로 연 로컬 파일을 돌려준다.
-        File backing = fo.getFileSystem().replicateFile(fo, Selectors.SELECT_SELF);
-        assertTrue(Files.isSameFile(TARGET.toPath(), backing.toPath()));
+        sameFile(TARGET.toPath(), fo);
+        assertEquals(0L, Files.size(TARGET.toPath()));
+        record(TARGET.toPath(), Files.readAllBytes(TARGET.toPath()));
         mark("authenticator");
         assertNotNull(auth);
         UserAuthenticator resolved = DefaultFileSystemConfigBuilder.getInstance()
@@ -111,7 +185,14 @@ class VfsControl {
     }
 
     public static void main(String[] args) throws Exception {
-        Result result = new JUnitCore().run(Request.method(FilehandlingServiceTest.class, "testUserAuthentication"));
+        JUnitCore junit = new JUnitCore();
+        junit.addListener(new RunListener() {
+            @Override
+            public void testStarted(Description description) {
+                mark("case=" + description.getClassName() + "#" + description.getMethodName());
+            }
+        });
+        Result result = junit.run(Request.method(FilehandlingServiceTest.class, "testUserAuthentication"));
         if (result.getRunCount() != 1 || result.getIgnoreCount() != 0 || result.getAssumptionFailureCount() != 0
                 || result.getFailureCount() > 1) {
             System.exit(2);

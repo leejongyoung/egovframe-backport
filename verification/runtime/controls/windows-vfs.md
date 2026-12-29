@@ -57,6 +57,23 @@ python -B -m verification.runtime.controls.windows_vfs --diagnostic $zip --windo
 2. 고정 C:·D: 예시 외에 JVM이 사용한 실제 드라이브 절대 경로와 URI를 다시 해석한다. 공백 경로, 드라이브 없는 `getPath()`, 루트·경로·URI 일치를 확인한 뒤에만 `windows` 표식을 남긴다. 이 표식은 파일 생성 성공이 아니다. 생성 전에는 링크까지 포함해 파일이 없어야 하며 생성 후에는 일반 파일과 `Files.isSameFile`을 확인한다.
 3. Maven 버전·종료·빌드 결과와 단 하나의 Surefire XML에서 실행 JVM·모듈 경로·캐시·VFS 2.10.0 클래스 경로·시험 ID·표식을 대조한다. 실패는 대상 메서드의 예외 근거가 필요하고 인증 객체 누락·교체는 해당 JUnit 단언 실패여야 한다. `same_file_verified=true`라면 Maven 종료 후에도 그 모듈의 파일을 확인한다.
 
-`build/phase14/17/vfs-*/results.json`은 과거 `windows_diagnostic`과 신규 `local` 또는 `windows_replay`를 구분한다. Windows 세 입력의 근거가 모두 갖춰지면 `new_windows_runs=3`이며 한 작업에서 실행한 선별 시험 세 건을 뜻한다. `windows_replay`에는 현재 리비전, 시험 파일·VFS JAR·각 XML과 로그의 SHA-256, JDK 버전, 단계와 결과를 남긴다. 원시 로그·XML·시험 사본은 전용 환경 밖으로 내보내지 않는다.
+이전 `build/phase14/17/vfs-*/results.json`과 마찬가지로 과거 `windows_diagnostic`과 신규 `local` 또는 `windows_replay`를 구분한다. Windows 세 입력의 근거가 모두 갖춰지면 `new_windows_runs=3`이며 한 작업에서 실행한 선별 시험 세 건을 뜻한다. `windows_replay`에는 현재 리비전, 시험 파일·VFS JAR·각 XML과 로그의 SHA-256, JDK 버전, 단계와 결과를 남긴다. 원시 로그·XML·시험 사본은 전용 환경 밖으로 내보내지 않는다.
 
 세 입력 모두 통과하면 **0**, 하나라도 미통과면 **1**, 준비 오류·표식 누락·종료 코드 불일치는 **2**다. 이전 `build/phase12/11`의 개별 컨테이너 종료 3은 당시의 인증 객체 누락 표시다. 새 판정에 합산하지 않는다.
+
+## Phase 15 · 한글·공백·예약 문자 파일의 실제 왕복
+
+위 [오프라인 명령](#오프라인-실행)을 그대로 쓴다. 새 결과는 `build/phase15/18/vfs-*/results.json`에 보관한다. **Windows 신규 실행 미확인 · HOLD.** Linux JUnit의 실제 시작 ID와 Windows Surefire XML에서 각각 `org.egovframe.rte.fdl.filehandling.FilehandlingServiceTest#testUserAuthentication` 한 건을 요구한다. 세 입력은 같은 메서드의 별도 실행이지 서로 다른 메서드가 아니다.
+
+각 사본에서 기존 `resolve`에 들어가기 전에 원래 시험의 `testfolder`와 분리한 `roundtrip/한글 자료/원본 #50%.txt`를 새로 만든다. UTF-8로 `한글 원본` 한 줄을 쓰고 다음 네 표기로 **같은 파일**을 차례로 연다. 절대 경로의 `%`는 [VFS의 이스케이프 규칙](https://github.com/apache/commons-vfs/blob/rel/commons-vfs-2.10.0/commons-vfs2/src/main/java/org/apache/commons/vfs2/provider/UriParser.java)에 맞춰 한 번만 인코딩한다.
+
+| 순서 | 열기 입력 |
+| --- | --- |
+| `native-file` | 상대 `java.io.File`을 `toFileObject`에 전달 |
+| `absolute-name` | OS 구분자를 유지한 절대 경로, `%`는 `%25` |
+| `vfs-uri` | 첫 표기에서 받은 VFS `getURI()` |
+| `escaped-uri` | `File.toURI().toString()`의 한글과 `%20`·`%23`·`%25` |
+
+각 단계에서 로컬 공급자의 실제 파일과 목표 파일을 `Files.isSameFile`·실제 경로로 대조한다. VFS로 이전 내용 전체와 파일 끝을 읽고 표기 이름을 한 줄 덧붙인 뒤 NIO로 다시 읽는다. 한글까지 이스케이프한 ASCII URI는 JDK에서 경로로 되돌려 같은 파일인지 확인한다. VFS에 ASCII URI를 전달한 시험은 아니다.
+
+`runs.<입력>.files.roundtrip`은 네 표기가 모두 성공하고 실행 폴더·드라이브까지 포함한 URI와 최종 바이트가 맞아야 남는다. `files.created`와 `same_file_verified=true`는 **별도** `testfolder/file1.txt`가 원래 생성 단계에서 정확히 그 위치에 빈 파일로 생긴 경우다. 두 파일 모두 상대 경로·이스케이프 경로·크기·SHA-256을 기록한다. 따라서 왕복을 마쳐도 이후 `resolve`가 실패할 수 있고, 두 파일이 일치해도 인증 객체가 빠지면 여전히 종료 1이다. Windows에서는 Maven 종료 뒤 남은 파일도 대조한다. Windows 전용 명령은 다른 OS에서 종료 2이며 로컬 결과를 Windows 판정에 더하지 않는다.

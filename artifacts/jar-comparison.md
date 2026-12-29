@@ -1,6 +1,6 @@
 # 공식 JAR과 재빌드 JAR 대조
 
-2026-12-29 기준. **파일 전체가 같은지**, **같은 경로의 클래스·리소스 바이트가 같은지**, **빌드 정보·서명 파일·ZIP 포장이 어떻게 다른지**를 나누어 확인한다. 원본 JAR을 고치거나 풀어 쓰지 않는다. Maven·Java 실행, 디스어셈블, 네트워크 요청은 없다.
+2026-12-30 기준. **파일 전체가 같은지**, **같은 경로의 클래스·리소스 바이트가 같은지**, **빌드 정보·서명 파일·ZIP 포장이 어떻게 다른지**를 나누어 확인한다. 원본 JAR을 고치거나 풀어 쓰지 않는다. Maven·Java 실행, 디스어셈블, 네트워크 요청은 없다.
 
 ## 14차 · macOS와 Linux에서 각각 두 번 만든 기본 JAR
 
@@ -32,13 +32,21 @@
 
 macOS 전체 빌드와 Linux 별도 컴파일의 비압축 차이는 31개 모두 메타데이터에만 있었다. 중앙 시각도 1,270항목에서 달랐다. **출력 해시가 같아도 재포장을 독립 컴파일 한 번으로 더하지 않는다.** 컴파일 쪽은 두 컨테이너 ID, 목표, 같은 아카이브의 Java 파일 목록, 컴파일러의 입력·생성 기록과 JAR 내용을 다시 대조한다. 재포장은 포장 전용 로그를 확인하고 8차 원본 기본 JAR과 경로·매니페스트 외 파일 내용을 대조한다.
 
+### 원본을 확인할 수 있는 범위
+
+`conditions`의 `retained_inputs`는 보관된 입력의 범위다. 네 JAR의 일치와 입력 전체의 보존은 다르다.
+
+- **macOS:** 두 계열의 `source.tar`를 태그별 고정 해시·커밋과 대조하고 a·b의 추출 파일을 각각 원본과 비교한다. 4.3.2는 각 1,416개, Beta-2는 각 1,655개다. 모듈 바로 아래의 `target`만 제외하고 추가·누락·내용·실행 권한 변경을 허용하지 않는다. 별도 Maven 저장소는 각각 3,140개·3,147개 파일의 경로와 해시로 초기 지문을 다시 계산했다. 사본 간 하드 링크나 심볼릭 링크, 빌드 대상 좌표가 들어 있는 캐시는 거부한다.
+- **Linux:** 보관된 POM 각 31개·34개를 같은 Git 아카이브와 대조했다. [컨테이너](../verification/runtime/container/offline.sh)는 소스·저장소를 임시 공간에 각각 복사하고 그 지문을 남겼다. 전체 사본은 남지 않아 a·b와 영수증의 지문 일치만 확인할 수 있다. **Linux의 전체 소스 추출 상태와 캐시 사본 분리는 사후 확인 불가**다.
+- **양쪽:** `clean` 대상 31개·34개와 기본 JAR 생성 로그의 전체 경로 27개·31개를 각 실행의 실제 모듈과 대조한다. macOS는 당시 절대 경로, Linux는 컨테이너의 `/tmp/source` 기준이다. `builds`에는 원본 로그 SHA-256과 JDK·Maven·컴파일러 및 JAR 플러그인 버전을 남긴다. Validation 클래스 보충본, 미지원 소스 아카이브·JAR 압축 방식은 비교 오류다. 보관본 대조는 빌드 당시의 모든 변경 이력이나 공급자의 조립 절차를 입증하지 않는다.
+
 ### 보관본으로 다시 비교
 
-저장소 루트에서 아래 명령을 실행한다. [대조기](../tools/artifact_pairs.py)는 센터 원장, 양쪽 원본 실행의 기록·로그·POM·기본 JAR과 아래 두 대조군을 읽는다. 재포장 기준으로 `build/phase8/12/original.json`과 `build/phase8/05/source51`도 필요하다. Linux 전체 빌드에서 보관한 입력 지문은 두 실행 사이의 일치만 확인하며, 해당 소스·캐시 전체를 다시 확보해 검증한 것은 아니다.
+저장소 루트에서 아래 명령을 실행한다. [대조기](../tools/artifact_pairs.py)는 센터 원장, 양쪽 원본 실행의 기록·로그·보관 파일과 아래 두 대조군을 읽는다. 재포장 기준으로 `build/phase8/12/original.json`과 `build/phase8/05/source51`도 필요하다.
 
 ```sh
-mkdir -p build/phase14/48
-out=$(mktemp -d build/phase14/48/run-XXXXXXXX)
+mkdir -p build/phase15/16
+out=$(mktemp -d build/phase15/16/run-XXXXXXXX)
 for mode in normalized pinned; do
   mise exec python@3.12.16 -- python -B -m tools.artifact_pairs \
     --mac43 build/phase14/14/run-aO1KCGvR/original --linux43 "build/phase9/12/line43-$mode" \

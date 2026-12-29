@@ -34,10 +34,12 @@ public class AttachmentController {
     private static final Pattern DEVICE = Pattern.compile("(?i)(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(\\..*)?");
     private final EgovAccessService access;
     private final JdbcTemplate jdbc;
+    private final WriteWindow window;
 
-    public AttachmentController(EgovAccessService access, JdbcTemplate jdbc) {
+    public AttachmentController(EgovAccessService access, JdbcTemplate jdbc, WriteWindow window) {
         this.access = access;
         this.jdbc = jdbc;
+        this.window = window;
     }
 
     // 승인 UPDATE와 같은 신청 행을 잠근 상태에서 대기 여부를 확인하고 첨부·감사 기록까지 마친다.
@@ -62,6 +64,7 @@ public class AttachmentController {
     @Transactional
     public void upload(Authentication actor, @PathVariable long id,
                        @RequestParam MultiValueMap<String, MultipartFile> files) throws Exception {
+        window.requireOpen();
         if (!PortalController.currentRole(actor, access.getAuthorityUser()).equals("EDITOR")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
@@ -85,7 +88,7 @@ public class AttachmentController {
         } catch (DuplicateKeyException duplicate) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        WorkAudit.record(jdbc, id, actor.getName(), "ATTACH");
+        WorkAudit.record(jdbc, window, id, actor.getName(), "ATTACH");
     }
 
     @GetMapping

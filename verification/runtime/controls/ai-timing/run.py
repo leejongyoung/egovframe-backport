@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 from hashlib import file_digest, sha256
+from itertools import zip_longest
 import io
 import json
 import math
@@ -204,14 +205,22 @@ def compare(baseline, current):
             or baseline.get('java_home_sha256') != current.get('java_home_sha256')
             or baseline['runs'][0]['jvm'] != current['runs'][0]['jvm']):
         raise ValueError('기준과 현재 반복 시험 환경 불일치')
-    delta = {}
+    delta, outcomes = {}, {}
     for key, after in current['case_seconds'].items():
         before = baseline['case_seconds'][key]
+        changed, missing = [], []
+        for number, (left, right) in enumerate(zip_longest(baseline['runs'], current['runs']), 1):
+            if left is None or right is None:
+                missing.append(number)
+            elif left['timed'][key]['status'] != right['timed'][key]['status']:
+                changed.append(number)
+        outcomes[key] = dict(changed=len(changed), changed_runs=changed, missing_pairs=len(missing),
+                             unpaired_runs=missing)
         # 양쪽 모두 전 회차 통과한 메서드만 중앙값 차이를 계산한다.
         if before['n'] == baseline['planned'] and after['n'] == current['planned']:
             delta[key] = round(after['median'] - before['median'], 6)
     return dict(started=baseline['started'], planned=baseline['planned'], case_seconds=baseline['case_seconds'],
-                median_delta_seconds=delta)
+                median_delta_seconds=delta, outcome_comparison=outcomes)
 
 
 def trial(root, mvn, home, host, methods, limits, repo):

@@ -1,4 +1,7 @@
+import base64
+import hashlib
 from io import BytesIO
+import os
 from pathlib import PureWindowsPath
 import unittest
 import xml.etree.ElementTree as ET
@@ -8,10 +11,21 @@ from verification.runtime.controls import windows_vfs as vfs
 
 MODULE = PureWindowsPath('D:/rt-tests/work dir/Foundation') / vfs.MODULE
 REPO = PureWindowsPath('D:/rt-tests/repo')
+URI = 'roundtrip/%ED%95%9C%EA%B8%80%20%EC%9E%90%EB%A3%8C/%EC%9B%90%EB%B3%B8%20%2350%25.txt'
+DATA = '한글 원본\nnative-file\nabsolute-name\nvfs-uri\nescaped-uri\n'.encode('utf-8')
 
 
-def trace(arm, steps):
-    return '\r\n'.join(f'EGOV_VFS {arm} {step}' for step in steps.split())
+def trace(arm, steps, *, local=False):
+    base = 'file:/tmp/work%20dir' if local else f'file:/D:/rt-tests/work%20dir/Foundation/{vfs.MODULE}'
+    markers = [f'case={vfs.CASE}'] if local else []
+    if steps.startswith('resolve'):
+        markers.extend(['seed', 'native-file', 'absolute-name', 'vfs-uri', 'escaped-uri',
+                        f'file={base}/{URI},{base64.b64encode(DATA).decode("ascii")}'])
+    for step in steps.split():
+        if step == 'authenticator':
+            markers.append(f'file={base}/testfolder/file1.txt,')
+        markers.append(step)
+    return '\r\n'.join(f'EGOV_VFS {arm} {step}' for step in markers)
 
 
 def report(log, *, arm='uri', failed=False, system='Windows Server 2025', method=vfs.METHOD,
@@ -49,10 +63,47 @@ class WindowsVfsTest(unittest.TestCase):
 
     def test_missing_and_replaced_authenticator_are_distinct_after_identity(self):
         for end, status in [('missing', 'created-without-authenticator'), ('different', 'different-authenticator')]:
-            log = trace('path', 'resolve name create identity authenticator ' + end)
+            log = trace('path', 'resolve name create identity authenticator ' + end, local=True)
             row = vfs.terminal('path', log, 1)
             self.assertTrue(row['same_file_verified'])
             self.assertEqual(status, row['status'])
+
+    def test_roundtrip_survives_a_later_resolution_error_but_not_an_incomplete_read(self):
+        xml = report(trace('uri', 'resolve'), failed=True)
+        row = vfs.windows_case(xml, 'uri', 1, MODULE, REPO)
+        self.assertEqual(vfs.CASE, row['case'])
+        self.assertEqual({'roundtrip': {'path': 'roundtrip/한글 자료/원본 #50%.txt', 'uri_path': URI,
+                                        'bytes': len(DATA), 'sha256': hashlib.sha256(DATA).hexdigest(),
+                                        'forms': ['native-file', 'absolute-name', 'vfs-uri', 'escaped-uri']}},
+                         row['files'])
+        xml = report(trace('uri', 'seed native-file absolute-name vfs-uri escaped-uri'), failed=True)
+        failed = vfs.windows_case(xml, 'uri', 1, MODULE, REPO)
+        self.assertEqual('escaped-uri', failed['stage'])
+        self.assertEqual({}, failed['files'])
+
+    def test_uri_escaping_drive_and_payload_must_identify_both_files(self):
+        passed = trace('uri', 'resolve name create identity authenticator passed')
+        for before, after in [('%23', '#'), ('%25', '%2525'), ('%20', '+'), ('%ED%95%9C', '%ED%95%9D'),
+                              ('file:/D:', 'file:/C:'), (base64.b64encode(DATA).decode('ascii'), 'AA=='),
+                              ('uri escaped-uri', 'uri vfs-uri'), ('file1.txt,', 'file2.txt,'),
+                              ('file1.txt,', 'file1.txt,AA==')]:
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                vfs.windows_case(report(passed.replace(before, after)), 'uri', 0, MODULE, REPO)
+
+    def test_local_success_needs_the_selected_junit_id_and_local_uri(self):
+        passed = trace('uri', 'resolve name create identity authenticator passed', local=True)
+        row = vfs.terminal('uri', passed, 0)
+        self.assertEqual('testfolder/file1.txt', row['files']['created']['path'])
+        self.assertEqual(hashlib.sha256(b'').hexdigest(), row['files']['created']['sha256'])
+        for changed in [passed.replace(vfs.METHOD, 'testCaching1'), passed.replace('case=' + vfs.CASE, 'windows'),
+                        passed.replace('file:/tmp/', 'file:/D:/tmp/')]:
+            with self.assertRaises(ValueError):
+                vfs.terminal('uri', changed, 0)
+
+    @unittest.skipIf(os.name == 'nt', 'Windows가 아닌 실행기에서만 확인')
+    def test_native_comparison_rejects_a_non_windows_host_before_reading_inputs(self):
+        with self.assertRaisesRegex(ValueError, 'Windows 전용'):
+            vfs.compare_windows(477, MODULE / 'mvn.cmd', REPO)
 
     def test_success_requires_complete_single_arm_and_consistent_junit_exit(self):
         passed = trace('uri', 'resolve name create identity authenticator passed')

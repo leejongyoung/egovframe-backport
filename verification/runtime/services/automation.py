@@ -11,13 +11,13 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
-from tools import phase2, runtime43_tests as runtime
+from tools import phase2, provenance, runtime43_tests as runtime
 from verification.runtime.native.run import PATCHES
 from . import repeat
 
 
 ROOT = phase2.ROOT
-OUTPUT = ROOT / 'build/phase14/15'
+OUTPUT = ROOT / 'build/phase15/28'
 UNITS = ('holder', 'mysql', 'mongodb', 'redis', 'cassandra')
 
 
@@ -27,7 +27,8 @@ def lifecycle(run, *, required=False):
     evidence = (before, after, cleaned, removed)
     if run.is_symlink() or any(path.is_symlink() for path in evidence):
         raise ValueError('다른 실행의 정리 기록 참조 불가')
-    ordered = required or run.is_relative_to(OUTPUT) or run.is_relative_to(ROOT / 'build/phase13/13')
+    ordered = required or any(run.is_relative_to(base) for base in
+                              (OUTPUT, ROOT / 'build/phase14/15', ROOT / 'build/phase13/13'))
     if not ordered and not run.is_relative_to(ROOT / 'build/phase12/13') and not any(p.exists() for p in evidence):
         return None  # Phase 10 실행에는 컨테이너 점검 기록이 없다.
     prefix = cleaned.read_text(encoding='ascii').removesuffix('\n')
@@ -127,19 +128,26 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('first', type=Path, help='기준 실험 폴더')
     parser.add_argument('--case-ids', action='store_true', help='결과 조합별로 보고된 모든 사례 ID 포함')
+    parser.add_argument('--verify', type=Path, help='두 보관 사본으로 전체 사례 대조표 재검증')
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument('--assembly', type=Path, help='새 실행에 쓸 조립 JAR·영수증 폴더')
     choice.add_argument('--against', type=Path, help='실행하지 않고 대조할 다른 실험 폴더')
     args = parser.parse_args(argv)
+    if args.verify and not args.against:
+        parser.error('--verify는 --against와 함께 사용하세요.')
     try:
         first = args.first.resolve(strict=True)
         second = execute(args.assembly.resolve(strict=True)) if args.assembly else args.against.resolve(strict=True)
-        result = compare(first, second, fresh=bool(args.assembly), case_ids=args.case_ids)
+        result = compare(first, second, fresh=bool(args.assembly),
+                         case_ids=bool(args.case_ids or args.assembly or args.verify))
+        if args.verify:
+            provenance.verify(args.verify, result)
         if args.assembly:
-            save(second / 'comparison.json', result)
+            with (second / 'comparison.json').open('xb') as stream:
+                stream.write(provenance.encode(result))
     except (OSError, ValueError, KeyError, ET.ParseError, subprocess.CalledProcessError) as exc:
         parser.exit(2, f'서비스 대조 실패: {exc}\n')
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    sys.stdout.buffer.write(provenance.encode(result))
     return 0 if result['paired_match'] and result['both_complete'] else 1
 
 

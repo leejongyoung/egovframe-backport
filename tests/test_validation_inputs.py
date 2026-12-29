@@ -90,6 +90,31 @@ class ValidationInputsTest(unittest.TestCase):
         self.assertEqual({'a.g': 'crlf-only', 'b.tld': 'different', 'missing': 'missing',
                           'extra': 'extra', 'same': 'identical'}, vi.compare_resources(git, source))
 
+    def test_overlay_distinguishes_raw_ties_from_equal_counts_and_normalized_matches(self):
+        target = {'g': b'g\n', 'tld': b'empty'}
+        layers = {'git': target, 'sources': {'g': b'g\r\n', 'tld': b'empty'},
+                  'archive': {'g': b'g\n', 'tld': b'None'}}
+        report = vi.resource_overlays(target, layers)
+        self.assertEqual([['binary', 'git', 'archive'], ['sources']], report['variants']['g']['bytes'])
+        self.assertEqual([['binary', 'git', 'sources', 'archive']], report['variants']['g']['lf'])
+        outcomes = report['outcomes']
+        self.assertEqual([2, 1, 1], [row['identical'] for row in outcomes])
+        self.assertEqual([{}, {'g': 'crlf-only'}, {'tld': 'different'}],
+                         [row['differences'] for row in outcomes])
+        self.assertEqual({('git',), ('sources', 'git'), ('archive', 'git'),
+                          ('sources', 'archive', 'git'), ('archive', 'sources', 'git')},
+                         set(outcomes[0]['orders']))
+
+    def test_overlay_preserves_uncovered_paths_and_distinguishes_missing_from_empty(self):
+        target = {'empty': b'', 'other': b'current'}
+        result = vi.resource_overlays(target, {'base': {'empty': b'', 'other': b'old'},
+                                               'patch': {'other': b'current'}, 'extra': {'extra': b''}})
+        by_order = {order: row['differences'] for row in result['outcomes'] for order in row['orders']}
+        self.assertEqual({'empty': 'missing'}, by_order['patch',])
+        self.assertEqual({}, by_order['base', 'patch'])
+        self.assertEqual({'other': 'different'}, by_order['patch', 'base'])
+        self.assertEqual({'extra': 'extra'}, by_order['extra', 'base', 'patch'])
+
     def test_duplicate_zip_paths_cannot_hide_a_resource(self):
         data = BytesIO()
         with ZipFile(data, 'w') as archive, warnings.catch_warnings():

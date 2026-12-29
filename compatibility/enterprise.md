@@ -1,18 +1,23 @@
 # Spring 구독판을 어디까지 쓸 수 있나?
 
-2026-12-29 공개 문서 기준. **4.3.2·5.1.0-Beta-2와 `egov.3` 모두 HOLD.** 공개된 지원표와 수정판 번호만 비교한다. 계약 당사자·구독 자격·별도 허락은 미확인이다. 약관에 동의하거나 구독 저장소에 접근하지 않았다. 특히 **구독판 Source JAR로 새 바이너리를 만드는 것은 아래 제품 조건이 명시적으로 금지**한다. 단순히 구독을 확보하면 해결되는 문제가 아니다.
+2026-12-30 공개 문서 기준. **4.3.2·5.1.0-Beta-2와 `egov.3` 모두 HOLD.** 계약 당사자·구독 자격·별도 허락은 미확인이다. 약관에 동의하거나 구독 저장소에 접근하지 않았다. 특히 **구독판 Source JAR로 새 바이너리를 만드는 것은 아래 제품 조건이 명시적으로 금지**한다. 단순히 구독을 확보하면 해결되는 문제가 아니다.
 
 | [실행환경](runtime.csv) | Boot | Framework | Security | Integration | [원본 Enterprise 종료 월](support.md) |
 | --- | --- | --- | --- | --- | --- |
 | 4.3.2 | 2.7.x | 5.3.x | 5.8.x | 5.5.x | 2029-06 |
 | 5.1.0-Beta-2 | 3.5.x | 6.2.x | 6.5.x | 6.5.x | 2032-06 |
 
-[Spring Enterprise 지원 목록](https://enterprise.spring.io/lts-releases/)에는 네 제품이 모두 있다. [권고별 대조표](../reviews/coverage.md)의 같은 계열 수정판은 원본 Spring 기준이다. 이 일정은 개별 구독 만료일이나 센터의 `-egov.2` 혼용 지원 보장이 아니다.
+## 지원 종료 월과 구독 자격은 어떻게 다른가?
+
+1. **지원 제품과 기간:** [2026-12-16 Broadcom 지원 안내](https://techdocs.broadcom.com/us/en/truesource-software/platform/truesource-spring-enterprise/commercial/tse/support-lifecycle.html)와 [Spring Enterprise 지원 목록](https://enterprise.spring.io/lts-releases/)에 네 제품이 모두 있다. Boot 마이너의 OSS 13개월 뒤 Enterprise 12개월, 마지막 마이너에만 60개월 추가라는 정책이다. 정기 릴리스는 분기 단위지만 개별 수정일이나 센터판 반영을 보장하지 않는다. 메이저 지원 기간은 [spring.io](https://spring.io/support-policy/)가 **최대** 3년, Broadcom 안내가 OSS **최소** 3년으로 다르게 표현한다. 이 문구로 마이너 종료일을 계산하지 않는다.
+2. **해당 버전 제공 여부:** [공개 저장소 안내](https://techdocs.broadcom.com/us/en/truesource-software/platform/truesource-spring-enterprise/commercial/tse/spring-enterprise-subscription.html)는 공개된 문서 색인과 구독 릴리스 저장소를 구분한다. [지원표의 예시 8개](support.md)는 색인에서 번호만 확인했다. [권고별 대조표](../reviews/coverage.md)의 같은 계열 수정판도 원본 Spring 기준이다. `-egov.2`와 섞어 쓸 수 있는지, 특정 파일이 실제로 제공되는지, 어떤 조합을 지원받는지는 별도 확인이 필요하다.
+3. **기관별 권리:** 지원표의 종료 월은 계약 만료일이 아니다. SPD §2는 Broadcom이 소프트웨어 또는 지원을 재량으로 종료할 수 있다고 정한다. 지원표에 남은 기간이 있어도 계약 종료 후 계속 사용할 권리나, 반대로 구독 기간 중 특정 계열을 끝까지 지원받을 권리를 표만으로 확정할 수 없다.
 
 ## 공개 조건과 이 저장소의 판단
 
 - **제품 조건:** Broadcom [공개 법적 고지](https://support.broadcom.com/web/ecx/support-content-notification/-/external/content/LegalNotices/VMware-Tanzu-Platform-Spring-Essentials-Self-Managed-SPD/24298)가 연결하는 [TrueSource Spring Enterprise SPD, 2026-10-06](https://ftpdocs.broadcom.com/cadocs/0/TrueSource_Spring_Enterprise_Specific_Program_Documentation_2026_10_06.pdf) 1–2쪽(제공 범위, §§1–3)을 대조했다. 실제 거래 문서의 발효일과 적용 제품·판본을 먼저 확인한다.
 - **일반 조건:** [Broadcom End User Agreement](https://docs.broadcom.com/doc/end-user-agreement-english) 9쪽 `Order of Precedence`, 11–17쪽 `Software Module` §§2–4.3. 이 양식이 적용된다면 충돌 시 거래 문서 → 해당 데이터 처리 부속서 → 제품 조건 → 모듈 → 기본 계약 순이다. 기관이 발주서에 일방적으로 추가한 상충 조건은 인정되지 않는다. 공개 양식이 개별 기관의 체결본이라는 뜻은 아니다.
+- **판본과 지원 구매:** 위 양식의 `Software Module` §3.2에 따르면 거래 문서에 해당 소프트웨어 버전이 명시되지 않은 경우 가장 가까운 이전 버전의 제품 조건·사용 권리가 적용된다. 최신 공개 SPD를 자동 적용하지 않는다. §4.1은 거래 문서에서 구매한 지원에 유지보수 정책을 적용한다. §4.2의 `Content Updates`가 포함된 경우에도 기간·수량 제한이 있다.
 
 | 행위 | 공개 조건 | 현재 판단 |
 | --- | --- | --- |

@@ -8,12 +8,20 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringBootVersion;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
+import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -39,6 +47,24 @@ class SessionTest {
         var response = mvc.perform(get("/public/csrf").session(session))
                 .andExpect(status().isOk()).andReturn().getResponse();
         return JsonPath.read(response.getContentAsString(), "$.token");
+    }
+
+    @Test
+    void pausedExternalDatabaseCannotRecreateExpiredDemoAccounts() throws Exception {
+        var database = new EmbeddedDatabaseBuilder().generateUniqueName(true).setType(EmbeddedDatabaseType.H2).build();
+        try (var connection = database.getConnection()) {
+            PortalSchema.migrate(database);
+            var jdbc = new JdbcTemplate(database);
+            var env = new MockEnvironment().withProperty("portal.jdbcUrl", connection.getMetaData().getURL())
+                    .withProperty("portal.paused", "true").withProperty("portal.demoPassword", password);
+            var accounts = new SessionController().demoAccounts(jdbc, new BCryptPasswordEncoder(), env,
+                    new DataSourceTransactionManager(database));
+            assertThrows(IllegalStateException.class, () -> accounts.run(null));
+            assertEquals(0, jdbc.queryForObject("select count(*) from users", Integer.class));
+            assertEquals(0, jdbc.queryForObject("select count(*) from authorities", Integer.class));
+        } finally {
+            database.shutdown();
+        }
     }
 
     @Test

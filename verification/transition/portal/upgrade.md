@@ -28,8 +28,21 @@ python3 -B -m verification.transition.portal.upgrade \
 
 따로 실행한 두 시험을 처음 결합할 때는 `--verify` 대신 `--output`과 새 파일명을 준다. DB를 시험하지 않은 기록은 `--persistent-run` 없이 대조한다. DB를 포함한 통합 파일에서 이 옵션을 빼거나 다른 WAR의 DB 기록을 붙이면 검증이 실패한다. `--verify`는 원자료로 계산한 JSON을 기존 파일과 바이트 단위로 비교한다. 로그와 통합 파일은 내부 대조용이며 출처 서명이 아니다.
 
+## 쓰기를 중지한 복귀 기록
+
+`FREEZE_RUN`은 [쓰기 중지 시험](persistent/freeze.py)이 출력한 `build/phase15/freeze/run-…` 폴더다. `RUN`은 그 시험에 사용한 포털 실행이어야 한다. `--freeze-run`은 `--run`에서만 쓰며 `--persistent`·`--persistent-run`과 섞지 않는다. 서로 다른 실행의 일부 결과를 합산하지 않는다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m verification.transition.portal.upgrade \
+  --run "$RUN" --freeze-run "$FREEZE_RUN" --output build/phase15/46/upgrade.json
+mise exec python@3.12.16 -- python -B -m verification.transition.portal.upgrade \
+  --run "$RUN" --freeze-run "$FREEZE_RUN" --verify build/phase15/46/upgrade.json
+```
+
+현재 포털과 두 WAR의 해시, 각 조합의 관측 기록·로그와 복귀 영수증을 다시 검사한다. 통합 JSON의 `persistent`는 `null`이고, `freeze.trials`에 JDK·DB·복귀 시점별 복구 시간과 쓰기 중지 시간(나노초), 손실·중복 건수가 남는다. JDK 21·25 × 세 DB × 백업 직후(`backup`)·조회 전용 전환 뒤(`switch`) **12개 조합**을 모두 검증해야 `database_restore`가 `SAMPLE_RECOVERED`다. 쓰기를 멈춘 표본의 복귀만 확인한다. 운영 중 발생한 쓰기의 재적용이나 운영 복구 목표 달성, 배포 승인을 뜻하지 않는다. `release`는 `HOLD`다.
+
 | 종료 | 판정 |
 | --- | --- |
-| 0 | 요청한 범위가 통과했다. 세 DB 모두 복귀한 경우에만 `RESTORED`다. |
-| 1 | 새 빌드·시험이 미통과했거나, 일부 DB만 시험한 유효한 기록이다(`INCOMPLETE`). |
+| 0 | 요청한 범위가 통과했다. 일반 복귀는 세 DB 모두 `RESTORED`, 쓰기 중지 복귀는 12개 조합 모두 `SAMPLE_RECOVERED`다. |
+| 1 | 새 빌드·시험이 미통과했거나, 일반 복귀의 DB 또는 쓰기 중지 복귀의 JDK·DB·시점 조합이 일부뿐인 유효한 기록이다(`INCOMPLETE`). |
 | 2 | 옵션 오류, 기존 출력 경로, 누락·불일치, 기동·업무·복원 오류다. |

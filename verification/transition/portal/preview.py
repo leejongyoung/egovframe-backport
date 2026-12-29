@@ -18,6 +18,7 @@ def main():
     parser.add_argument('--run', required=True, type=Path)
     parser.add_argument('--phase', choices=run.PHASES, default='migrated')
     parser.add_argument('--port', default=8080, type=int)
+    parser.add_argument('--paused', action='store_true', help='신청·승인·첨부·집계 중지 화면을 H2에서 확인')
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535:
         parser.error('1024~65535 범위의 포트가 필요합니다.')
@@ -47,6 +48,7 @@ def main():
         print(f'http://127.0.0.1:{args.port}/ · {args.phase} · editor / approver · 종료 Ctrl+C', flush=True)
         with session(run.BASE, args.phase, jdk) as (env, _):
             env['PORTAL_DEMOPASSWORD'] = password
+            env['PORTAL_PAUSED'] = 'true' if args.paused else 'false'
             return subprocess.run(cmd, cwd=target, env=env, stdin=subprocess.DEVNULL).returncode
     except KeyboardInterrupt:
         return 130

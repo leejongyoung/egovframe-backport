@@ -1,14 +1,123 @@
 """재빌드 대조군의 ZIP 외부 속성·항목 순서와 파일 내용 차이를 분리한다."""
 
 import argparse
+import csv
+import hashlib
 import json
 import stat
 import zlib
 from collections import Counter
+from mmap import ACCESS_READ, mmap
 from pathlib import Path
+from struct import error as StructError
+from xml.etree import ElementTree as ET
 from zipfile import BadZipFile
 
-from . import cache, jar_compare, phase2, rebuild_report
+from . import artifact_pairs, cache, jar_compare, jar_delta, jar_metadata, jar_repro, phase2, rebuild_report, repro_profile
+
+
+VARIANTS = ('raw', 'order_only', 'mode_only', 'order_and_mode')
+
+
+def counterfactuals(path, jar):
+    """같은 원본에서 독립적으로 출발한다. 시각·압축 데이터·주석은 그대로 해시한다."""
+    records, _ = jar_repro.layout(path, jar)
+    if any(entry.create_system != 3 for entry in jar.entries.values()):
+        raise ValueError('Unix 권한이 확인되지 않은 JAR')
+    prefix = repro_profile.ORDER_PREFIX
+    order = [name for name in prefix if name in records]
+    order.extend(sorted(records.keys() - prefix))
+    with path.open('rb') as stream, mmap(stream.fileno(), 0, access=ACCESS_READ) as data, memoryview(data) as raw:
+        original = hashlib.sha256(raw).hexdigest()
+        if original != jar.summary['sha256']:
+            raise ValueError('비교 전 JAR 변경')
+        end = len(raw) - jar_repro.END.size - len(jar.comment)
+        central = jar_repro.END.unpack_from(raw, end)[6]
+        # 로컬 레코드는 데이터 기술자까지 통째로 옮긴다.
+        stops = {}
+        stop = central
+        for name in reversed(records):
+            stops[name] = stop
+            stop = jar.entries[name].header_offset
+        ordered = hashlib.sha256()
+        offsets = {}
+        offset = 0
+        for name in order:
+            start = jar.entries[name].header_offset
+            offsets[name] = offset.to_bytes(4, 'little')
+            ordered.update(raw[start:stops[name]])
+            offset += stops[name] - start
+        both = ordered.copy()
+        modes = hashlib.sha256(raw[:central])
+        spans = {}
+        pos = central
+        for name, entry in jar.entries.items():
+            stop = pos + jar_delta.CENTRAL.size + sum(jar_delta.CENTRAL.unpack_from(raw, pos))
+            mode = repro_profile.DIR_MODE if entry.is_dir() else repro_profile.FILE_MODE
+            upper = ((entry.external_attr >> 16 & ~0o7777) | mode).to_bytes(2, 'little')
+            spans[name] = pos, stop, upper
+            modes.update(raw[pos:pos + 40])
+            modes.update(upper)
+            modes.update(raw[pos + 42:stop])
+            pos = stop
+        for name in order:
+            start, stop, upper = spans[name]
+            ordered.update(raw[start:start + 42])
+            both.update(raw[start:start + 40])
+            both.update(upper)
+            for digest in (ordered, both):
+                digest.update(offsets[name])
+                digest.update(raw[start + 46:stop])
+        for digest in (ordered, modes, both):
+            digest.update(raw[end:])
+    return {'raw': original, 'order_only': ordered.hexdigest(), 'mode_only': modes.hexdigest(),
+            'order_and_mode': both.hexdigest()}
+
+
+def independent_report(line, mac_work, linux_work, repository, pins):
+    mac_paths = {}
+    mac = repro_profile.profile(line, mac_work, repository, pins, paths=mac_paths)
+    record = jar_metadata.record(mac_work / 'result.json')
+    linux_paths, rows, linux = artifact_pairs.linux_full(line, linux_work, mac['settings'], record['jars'])
+    pairs = [('mac_a', 'mac_b'), ('linux_a', 'linux_b')]
+    for arm in artifact_pairs.ARMS:
+        pairs.extend([('center', f'mac_{arm}'), ('center', f'linux_{arm}'), (f'mac_{arm}', f'linux_{arm}')])
+    modules = {}
+    seen = set()
+    totals = {f'{x}_vs_{y}': dict.fromkeys(('compared', *VARIANTS), 0) for x, y in pairs}
+    for original, saved in zip(record['jars'], rows, strict=True):
+        gav = original['gav']
+        files = {'center': (mac_paths[gav]['center'], None)}
+        for arm, side in artifact_pairs.SIDES.items():
+            files[f'mac_{arm}'] = mac_paths[gav][arm], original[side]
+            files[f'linux_{arm}'] = linux_paths[gav][arm], saved[side]
+        known, hashes, jars, outputs = {}, {}, {}, {}
+        for key, (path, expected) in files.items():
+            jar = jars[key] = artifact_pairs.observe(path, expected, seen, known)
+            if jar is None:
+                outputs[key] = None
+                continue
+            digest = jar.summary['sha256']
+            if key == 'center' and digest != pins[gav].sha256:
+                raise ValueError(f'{gav}: 센터 원장 불일치')
+            if digest not in hashes:
+                hashes[digest] = counterfactuals(path, jar)
+            outputs[key] = hashes[digest]
+        comparisons = {}
+        for x, y in pairs:
+            key = f'{x}_vs_{y}'
+            a, b = outputs[x], outputs[y]
+            if a is None or b is None:
+                comparisons[key] = None
+                continue
+            equal = {v: a[v] == b[v] for v in VARIANTS}
+            comparisons[key] = {'equal': equal, **artifact_pairs.compare(jars[x], jars[y])}
+            totals[key]['compared'] += 1
+            for variant, match in equal.items():
+                totals[key][variant] += match
+        modules[gav] = {'sha256': outputs, 'comparisons': comparisons}
+    return {'tag': record['source']['tag'], 'mac': mac['builds'], 'linux': linux, 'modules': modules,
+            'summary': {'expected': len(pins), 'comparisons': totals}}
 
 
 def attributes(entry):
@@ -123,17 +232,43 @@ def report(matched, repository, line43, line51):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('matched', 'repository', 'line43', 'line51', 'output'):
+    for name in ('repository', 'output'):
         parser.add_argument('--' + name, required=True, type=Path)
+    legacy = ('matched', 'line43', 'line51')
+    trials = ('mac43', 'linux43', 'mac51', 'linux51')
+    for name in (*legacy, *trials):
+        parser.add_argument('--' + name, type=Path)
     args = parser.parse_args(argv)
+    selected = {name for name in (*legacy, *trials) if getattr(args, name)}
+    if selected not in (set(legacy), set(trials)):
+        parser.error('--matched --line43 --line51 또는 --mac43 --linux43 --mac51 --linux51을 지정하세요.')
     try:
+        if args.mac43:
+            roots = {name: getattr(args, name).resolve(strict=True) for name in (*trials, 'repository')}
+            output = args.output.resolve()
+            if (args.output.is_symlink() or output.suffix != '.json' or output.exists()
+                    or not output.is_relative_to(phase2.ROOT / 'build')
+                    or any(output.is_relative_to(root) for root in roots.values())):
+                parser.error('입력과 분리된 build/ 아래 새 JSON 파일이 필요합니다.')
+            pins = cache.runtime_pins(phase2.ROOT)
+            result = {}
+            for n, versions in (('43', ('4.3.2', '0.9')), ('51', ('5.1.0',))):
+                group = {':'.join(p.gav): p for p in pins if p.suffix == '.jar' and p.gav[2] in versions}
+                result['line' + n] = independent_report('line' + n, roots['mac' + n], roots['linux' + n],
+                                                        roots['repository'], group)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            with output.open('x', encoding='utf-8') as stream:
+                json.dump(result, stream, indent=2, sort_keys=True)
+                stream.write('\n')
+            return 0
         if (args.output.suffix != '.json' or args.output.is_symlink()
                 or args.output.exists() and args.output.samefile(args.matched)):
             parser.error('입력 기록과 다른 별도 JSON 파일을 지정하세요.')
         matched = json.loads(args.matched.read_text(encoding='utf-8'))
         result = report(matched, args.repository, args.line43, args.line51)
         rebuild_report.save(args.output, result)
-    except (OSError, ValueError, KeyError, TypeError, BadZipFile, RuntimeError, EOFError, zlib.error) as exc:
+    except (OSError, ValueError, KeyError, TypeError, BadZipFile, RuntimeError, EOFError, zlib.error,
+            csv.Error, ET.ParseError, StructError) as exc:
         parser.exit(2, f'ZIP 속성 대조 실패({type(exc).__name__}): 원장·대조군 기록과 입력 경로를 확인하세요.\n')
     return 0
 

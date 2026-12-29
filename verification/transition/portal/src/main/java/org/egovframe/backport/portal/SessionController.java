@@ -35,6 +35,9 @@ public class SessionController {
             if (!jdbc.queryForList("select user_id from users limit 1", String.class).isEmpty()) {
                 return;
             }
+            if (environment.containsProperty("portal.jdbcUrl") && WriteWindow.paused(environment)) {
+                throw new IllegalStateException("조회 전용 DB에서 시험 계정을 새로 만들 수 없습니다.");
+            }
             String configured = environment.getProperty("portal.demoPassword");
             if (!StringUtils.hasText(configured) && environment.containsProperty("portal.jdbcUrl")) {
                 throw new IllegalStateException("영속 시험 DB를 만들 때 시험 비밀번호가 필요합니다.");

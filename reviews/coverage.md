@@ -10,6 +10,28 @@
 
 같은 권고라도 두 계열의 근거를 합치지 않는다. 공통 31건은 두 번, 두 번째 계열만 대상인 7건은 한 번 센다. [Boot](boot.md), [이전 권고](../advisories/prior.csv), [공식 조치 이력](../history/official.csv)은 이 집계에 포함하지 않는다.
 
+## 15차 · 어느 계열과 관리 버전까지 독립 검토했는가
+
+**2026-12-30 · 저장소 원장 기준.** 두 계열의 기존 문서 검토 69건에 연결된 관리 좌표는 48개다. 담당자가 기록한 출처는 0건, 같은 계열·제품에 해당하는 센터 공지와 FAQ 조치 목록의 기재는 각각 0건, 현재 근거와 일치하는 독립 승인은 **0/69**다. 서명된 배포 결정은 확인하지 않았으며 두 계열과 `egov.3`은 **HOLD**다.
+
+| 실행환경 | Spring 제품 | 선언 버전 | 서로 다른 관리 좌표 | 독립 승인 / 검토 단위 |
+| --- | --- | --- | ---: | ---: |
+| 4.3.2 | Framework | `5.3.39-egov.2` | 10 | 0 / 16 |
+| 4.3.2 | Integration | `5.5.20-egov.2` | 8 | 0 / 11 |
+| 4.3.2 | Security | `5.8.16-egov.2` | 4 | 0 / 4 |
+| 5.1.0-Beta-2 | Framework | `6.2.19-egov.2` | 10 | 0 / 19 |
+| 5.1.0-Beta-2 | Integration | `6.5.10-egov.2` | 12 | 0 / 15 |
+| 5.1.0-Beta-2 | Security | `6.5.11-egov.2` | 4 | 0 / 4 |
+
+```sh
+mise exec python@3.12.16 -- python -B -m tools.review_packet scope
+```
+
+- `families`에서 계열과 제품을 고른다. `units`는 문서 검토 단위 수다. `packages`는 같은 검토에서 참조한 [BOM](../compatibility/bom.csv)의 `그룹:모듈:버전`별 집계다. 한 검토가 여러 좌표를 참조해 좌표별 `units`의 합은 80이다. 실제 설치 파일 수나 별도 승인 횟수가 아니다.
+- `recorded_references`는 [담당자 상태 기록](decisions.csv)에 출처가 있는 건수다. `supplier_listings`는 [공지](../history/official.csv)와 [FAQ](../history/faq.csv) 원장에 각각 기재된 건수다. 두 값은 독립 승인이 아니며, 기재가 없다고 공급자가 조치하지 않았다는 뜻도 아니다.
+- `independent_reviews`는 현재 근거 해시와 [같은 계열의 마지막 이력](history.csv)이 일치하고 같은 PR에 담당자와 다른 검토자의 승인이 기록된 건수다. 철회·근거 변경은 제외한다. `history_problems`가 0이어도 대기 중인 건은 승인으로 세지 않는다. 다른 버전이나 계열로 승인을 옮기지 않는다.
+- 종료 0은 오프라인 집계 성공이다. `snapshot_sha256`은 [배포 근거 잠금 명세](../artifacts/evidence-lock.json)의 식별값이지 승인 서명이 아니다. 이 명령은 실제 PR 승인·후보 파일에 대한 서명된 배포 결정(`signed_release_decision=not-verified`)을 검증하지 않으며 외부 전달이나 배포를 허가하지 않는다.
+
 ## 14차 · 센터가 조치를 공지한 항목과 독립 승인이 있는가
 
 **2026-12-29 · 보관본 오프라인 대조.** 기존 38개 번호의 69행 중 Spring 공개 수정판 릴리스에 번호가 한 번이라도 나온 **53행**을 포함해, 같은 실행환경의 [센터 배포 공지](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)와 [FAQ](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944) 조치 목록에 실린 행은 각각 **0행**이었다. 센터 릴리스 본문의 번호 언급과 독립 승인 이력도 없었다. **목록에 없다는 사실은 미조치를 뜻하지 않는다.** 배포물 반영은 69행 모두 미확인, 두 계열과 `egov.3`은 HOLD다.

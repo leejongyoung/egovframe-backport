@@ -6,7 +6,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
-from . import cache, jar_compare, validation_delta as delta
+from verification.runtime.mvc43 import run as mvc43
+
+from . import cache, jar_compare, recovery43, validation_delta as delta, validation_inputs
 from .phase2 import ROOT
 from .validation_inputs import MVC
 
@@ -174,7 +176,91 @@ def members(side):
     return counts
 
 
-def difference(center, control):
+def method_groups(result):
+    # 풀 번호·명령 폭을 정규화한 뒤의 분류다. 선언 삭제와 본문 삭제는 중복 집계한다.
+    groups = {}
+    for kind in ('debug', 'metadata', 'structure', 'declarations'):
+        names = {name for attr, rows in result[kind].items() if attr not in ('class', 'fields')
+                 for name in rows if '(' in name}
+        groups['signature' if kind == 'declarations' else kind] = names
+    groups['instructions'] = set(result['code'].get('operations', {}))
+    debug = groups.pop('debug')
+    groups['debug_only'] = debug.difference(*groups.values())
+    return {key: sorted(names) for key, names in groups.items() if names}
+
+
+def line_table(side, method):
+    owner, = (key for key in side['operations'] if label(key) == method)
+    table, = side['attribute:LineNumberTable'][(*owner, 'Code')]
+    return table
+
+
+def line_at(side, method, index):
+    return max((start, line) for start, line in line_table(side, method) if start <= index)[1]
+
+
+def source_trace(source, left, right, operations):
+    # 고정된 4.3.2 트리만 대상으로 한다. 추정한 파일명이나 메서드명만으로 연결하지 않는다.
+    owner = left['class'][2][1][1].decode('ascii')
+    path = Path(owner.split('$')[0] + '.java')
+    for side in (left, right):
+        if (side['class'][2] != left['class'][2] or
+                side['attribute:SourceFile'][('class',)] != [(1, path.name.encode())]):
+            raise ValueError('MVC 클래스와 SourceFile 불일치')
+    raw = (source / path).read_bytes()
+    lines = raw.decode('utf-8').splitlines()
+
+    def declaration(text):
+        number, = (i for i, line in enumerate(lines, 1) if line.strip() == text)
+        return number
+
+    def location(method, index, sides):
+        number, = {line_at(side, method, index) for side in sides}
+        if not 1 <= number <= len(lines):
+            raise ValueError('MVC 명령의 소스 행 범위 불일치')
+        return number
+
+    traces = {}
+    if owner.endswith('/SimpleUrlAnnotationHandlerMapping'):
+        method = 'remappingUrls([Ljava/lang/String;)[Ljava/lang/String;'
+        change = operations[method]
+        start = declaration('protected String[] remappingUrls(String[] urlsArray) {')
+        line = location(method, change['first_index'], (left, right))
+        if (change.get('duplicate_checkcast') != '[Ljava/lang/String;' or line <= start or
+                lines[line - 1].strip() != 'return (String[]) remappedUrls.toArray(new String[remappedUrls.size()]);'):
+            raise ValueError('MVC 중복 형 변환과 반환식 불일치')
+        traces[method] = {'kind': 'source', 'declaration': start, 'line': line, 'statement': lines[line - 1].strip()}
+    elif owner.endswith('/EgovSubmitTokenException$Reason'):
+        helper = f'$values()[L{owner};'
+        init = '<clinit>()V'
+        start = declaration('public enum Reason {')
+        flags, = (flags for flags, name, desc in left['methods'] if delta.signature(name, desc) == helper)
+        if (flags != 0x100a or operations[helper] != 'removed' or
+                any(delta.signature(name, desc) == helper for _, name, desc in right['methods']) or
+                operations[init].get('expanded_body_except_areturn') != helper or
+                location(helper, 0, (left,)) != start or
+                location(init, operations[init]['first_index'], (left, right)) != start):
+            raise ValueError('MVC 합성 열거 메서드와 초기화 명령 불일치')
+        constants = {}
+        for side in (left, right):
+            if not side['class'][1] & 0x4000:
+                raise ValueError('MVC 열거 클래스 플래그 누락')
+            fields = [name[1].decode('ascii') for flags, name, _ in side['fields'] if flags & 0x4000]
+            table = line_table(side, init)
+            rows = dict(zip(fields, (line for _, line in table if line != start), strict=True))
+            if (not rows or (constants and constants != rows) or
+                    any(not start < line <= len(lines) or not lines[line - 1].strip().startswith(name + '(')
+                        for name, line in rows.items())):
+                raise ValueError('MVC 열거 상수 선언 불일치')
+            constants = rows
+        traces[helper] = {'kind': 'synthetic_enum_helper', 'declaration': start, 'official_flags': flags}
+        traces[init] = {'kind': 'enum_initializer', 'declaration': start, 'constants': constants}
+    if traces.keys() != operations.keys():
+        raise ValueError(f'MVC 명령 차이의 소스 대응 누락: {owner}')
+    return {'path': str(Path('src/main/java') / path), **validation_inputs.fingerprint(raw), 'methods': traces}
+
+
+def difference(center, control, source=None):
     left, right = sections(center), sections(control)
     changes = {k for k in left.keys() | right.keys() if left.get(k) != right.get(k)}
     declarations = delta.declaration_changes(left, right, changes)
@@ -204,29 +290,48 @@ def difference(center, control):
             elif name in ('Signature', 'Exceptions', 'ConstantValue'):
                 group = 'declarations'
             result[group][name] = sorted(label(k) for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+    result['method_groups'] = method_groups(result)
+    if source and 'operations' in result['code']:
+        result['source'] = source_trace(source, left, right, result['code']['operations'])
     return result
 
 
 def read_run(work, official, arms):
     receipt = json.loads((work / 'result.json').read_bytes())
     original = receipt['runs']['original']
-    if (receipt['decision'] != 'HOLD' or original['exit'] != 1 or original['build'] != 'FAILURE'
+    if (receipt['commit'] != recovery43.COMMIT or receipt['mvc_main_sha256'] != mvc43.MAIN_SHA256
+            or receipt['decision'] != 'HOLD' or original['exit'] != 1 or original['build'] != 'FAILURE'
             or original['mvc'] is not None):
         raise ValueError('원본 MVC 실패 기록 불일치')
     for arm, kind in arms.items():
         run = receipt['runs'][arm]
-        path = work / arm / 'source43/Presentation' / MVC / 'target' / f'{MVC}-4.3.2.jar'
-        jar = jar_compare.inventory(path)
+        source = work / arm / 'source43'
+        jar = jar_compare.inventory(source / mvc43.MODULE / 'target' / mvc43.JAR)
         comparison = run['mvc']
         diff = jar_compare.differences(official.files['classes'], jar.files['classes'])
         if (run['exit'] != 0 or run['build'] != 'SUCCESS' or run['validation']['kind'] != kind
                 or official.summary != comparison['official'] or jar.summary != comparison['rebuilt']
                 or diff != comparison['differences']['classes'] or diff['official_only'] or diff['rebuilt_only']):
             raise ValueError(f'{arm} MVC JAR·클래스와 빌드 기록 불일치')
-        yield arm, path, jar
+        yield arm, source, jar
 
 
-def report(repository, run, reconstructed=None):
+def read_repeat(work):
+    receipt = json.loads((work / 'result.json').read_bytes())
+    row, = (row for row in receipt['jars'] if row['gav'] == f'org.egovframe.rte:{MVC}:4.3.2')
+    if (receipt['comparison'] != 'derived-validation-builds' or receipt['passed'] is not True
+            or receipt['source']['commit'] != recovery43.COMMIT or row['status'] != 'identical'
+            or row['left'] != row['right'] or [build['exit'] for build in receipt['builds']] != [0, 0]):
+        raise ValueError('MVC 반복 빌드 기록 불일치')
+    for arm in ('a', 'b'):
+        source = work / arm / 'source'
+        jar = jar_compare.inventory(source / mvc43.MODULE / 'target' / mvc43.JAR)
+        if jar.summary != row['left']:
+            raise ValueError(f'MVC 반복 빌드 {arm} JAR 불일치')
+        yield 'repeat_' + arm, source, jar
+
+
+def report(repository, run, reconstructed=None, repeat=None):
     pin, = (p for p in cache.runtime_pins(ROOT) if p.relative.name == f'{MVC}-4.3.2.jar')
     path = repository / pin.relative
     official = jar_compare.inventory(path)
@@ -237,18 +342,26 @@ def report(repository, run, reconstructed=None):
     jars = list(read_run(run, official, arms))
     if reconstructed:
         jars.extend(read_run(reconstructed, official, {'reconstructed': 'overlay'}))
-    _, control_path, control = jars[0]
-    for name, _, jar in jars:
+    if repeat:
+        jars.extend(read_repeat(repeat))
+    _, control_root, control = jars[-1]
+    pins = validation_inputs.pins(ROOT)
+    for name, root, jar in jars:
+        mvc43.check_mvc_inputs(root, pins)
         if control.files['classes'] != jar.files['classes']:
-            raise ValueError(f'{name} MVC 클래스가 센터 의존성 대조군과 다름')
+            raise ValueError(f'{name} MVC 클래스가 {jars[-1][0]} 대조군과 다름')
         sources[name] = jar.summary
+    source = control_root / mvc43.MODULE / 'src/main/java'
+    control_path = control_root / mvc43.MODULE / 'target' / mvc43.JAR
     paths = {}
     methods = Counter()
+    groups = Counter()
     classes = Counter()
     totals = defaultdict(Counter)
     with ZipFile(path) as a, ZipFile(control_path) as b:
         for name in sorted(official.files['classes']):
-            item = difference(a.read(name), b.read(name))
+            item = difference(a.read(name), b.read(name), source)
+            groups.update({kind: len(names) for kind, names in item['method_groups'].items()})
             item['sha256'] = [jar.files['classes'][name] for jar in (official, control)]
             paths[name] = item
             for key, rows in item['code'].items():
@@ -260,7 +373,9 @@ def report(repository, run, reconstructed=None):
                 totals[side].update(counts)
     return {'decision': 'HOLD', 'archives': sources, 'classes': len(paths), 'controls_bytecode_match': True,
             'different': sum(v['sha256'][0] != v['sha256'][1] for v in paths.values()),
-            'members': totals, 'changed_classes': classes, 'changed_methods': methods, 'paths': paths}
+            'source': {'commit': recovery43.COMMIT, 'mvc_main_sha256': mvc43.MAIN_SHA256},
+            'members': totals, 'changed_classes': classes, 'changed_methods': methods,
+            'method_groups': groups, 'paths': paths}
 
 
 def main():
@@ -268,9 +383,10 @@ def main():
     parser.add_argument('--repository', type=Path, default=ROOT / 'build/phase7/center')
     parser.add_argument('--run', type=Path, required=True, help='13차 MVC 부분 빌드 실행 디렉터리')
     parser.add_argument('--reconstructed', type=Path, help='14차 조립본 리액터 실행 디렉터리')
+    parser.add_argument('--repeat', type=Path, help='14차 전체 반복 빌드의 overlay 디렉터리')
     args = parser.parse_args()
     try:
-        result = report(args.repository, args.run, args.reconstructed)
+        result = report(args.repository, args.run, args.reconstructed, args.repeat)
     except (OSError, ValueError, KeyError, IndexError, TypeError, BadZipFile) as exc:
         parser.exit(1, f'MVC 클래스 대조 실패: {exc}\n')
     print(json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False))

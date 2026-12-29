@@ -46,6 +46,34 @@ python3 -m tools.cache --runtime --repository build/phase7/center
 - 세 기본 JAR 모두 `Created-By: Maven JAR Plugin 3.4.1`, `Build-Jdk-Spec: 17`입니다. **4.3의 컴파일 목표 8과 구별**합니다. 각 Javadoc JAR의 `index.html`에는 Javadoc 17과 KST 생성 시각이 있습니다. 예를 들어 [4.3.2](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.2/org.egovframe.rte.ptl.mvc-4.3.2-javadoc.jar)는 `Mon Nov 16 17:42:45 KST 2026`입니다. 이 값으로 JDK 패치 버전이나 ZIP 시각을 추정하지 않습니다.
 - [4.3.2 MVC 소스 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.2/org.egovframe.rte.ptl.mvc-4.3.2-sources.jar)의 `.java` 26개는 [Git의 `src/main/java`](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/org.egovframe.rte.ptl.mvc/src/main/java)와 상대 경로와 바이트가 모두 같았습니다. 의존 모듈의 입력까지 갖췄다는 뜻은 아닙니다.
 
+### 같은 `5.1.0`에서 첫 Beta와 Beta-2를 구별하는 근거
+
+**센터 보관본과 두 고정 커밋을 대조하면 34개 좌표 중 16개는 POM 원문이 Beta-2에만 일치합니다. 이 중 XML 선언으로도 구별되는 좌표는 루트·Boot 부모·웹 부모·Batch 4개입니다.** 첫 Beta에만 일치하거나 둘 다 불일치한 좌표는 없습니다. 2026-12-30 KST 센터 루트 재조회는 HTTP 400이어서 아래는 현재 서버가 아닌 기존 파일의 결과입니다.
+
+| 근거 | 좌표 수 | 원문: Beta-2만 / 양쪽 | XML: Beta-2만 / 양쪽 |
+|---|---:|---:|---:|
+| 별도 게시 `.pom` | 13 | 7 / 6 | 3 / 10 |
+| 기본 JAR 내장 POM | 31 | 13 / 18 | 1 / 30 |
+| 소스 JAR 내장 POM | 31 | 13 / 18 | 1 / 30 |
+| 중복을 뺀 루트와 하위 모듈 | 34 | 16 / 18 | 4 / 30 |
+
+기본·소스 JAR의 POM은 31쌍 모두 같고 별도 POM까지 있는 10개도 일치했습니다. 나머지 **21개는 내장 POM만** 확인했습니다. 별도 POM 13개 중 루트·MVC는 [원장](build-inputs.json)으로도 대조하고, Maven 캐시에서는 `_remote.repositories`의 `>egovframe=` 표기가 있는 파일만 집계했습니다. 로컬 `install`이나 해당 표기 자체가 게시 출처를 인증하지는 않습니다.
+
+- **직접 선언 차이:** 루트의 Spring Framework BOM 버전은 `6.2.19` → `6.2.19-egov.2`입니다. 루트와 [Boot 부모](../contribution/boot-review.md)·[웹 부모](../verification/web-sample/versions.md)에는 `micrometer.egov.version=1.15.12-egov.2`가 추가됐습니다. Batch의 내장 POM에는 `spring-data-commons` 및 Micrometer `commons`·`core`·`observation` 직접 의존성이 추가됐습니다.
+- **원문만 구별되는 12개:** AI 3개, Boot 스타터 4개, Foundation의 FileHandling·String, Integration의 Integration, Persistence의 JPA, Presentation의 MVC입니다. 이 중 별도 POM으로도 확인한 것은 Boot Logging·FileHandling·String·MVC입니다. 나머지 18개 좌표는 원문도 같아 모듈 POM만으로 차수를 구별할 수 없습니다.
+- **상속과 판정 한계:** XML은 주석과 텍스트 양끝 공백을 제외한 표준화 비교입니다. JAR 모듈 31개 모두 같은 `egovframe-rte-root:5.1.0`을 부모로 선언합니다. 자식 XML이 같아도 어느 시점의 부모·BOM을 해석했는지에 따라 입력이 달라집니다. 실제 유효 POM, 해석된 의존성, 게시 시각별 커밋과 조립 명령은 미확인입니다. **HOLD**입니다.
+
+저장소 루트에서 [두 커밋](releases.csv)의 Git 객체와 센터 보관본만 읽습니다. `modules`의 `urls`는 확인한 파일 종류별 주소, `raw`와 `xml`은 일치하는 태그(`both`는 양쪽, `neither`는 어느 쪽도 아님)입니다. `git_changes`는 직접 선언한 속성 값과 의존성 그룹·이름의 증감만 보여 줍니다. 캐시 간 불일치나 내장 POM 누락은 오류이며 종료 0은 비교 완료만 뜻합니다.
+
+```sh
+mkdir -p build/phase15/05
+out=$(mktemp -d build/phase15/05/run-XXXXXXXX)
+mise exec python@3.12.16 -- python -B -m tools.build_matrix \
+  --objects build/phase5/runtime/objects.git --input build/phase7 \
+  --beta-poms build/phase5/web/run-nny7_fmv/maven --beta-poms build/phase9/26/repo \
+  --output "$out/beta.json"
+```
+
 ### 4.3.2에서 추가 입력이 필요한 사례
 
 위 커밋의 실행환경 루트에서 JDK 8·Maven 3.9.16, 별도 로컬 저장소로 실행한 **부분 빌드**입니다. 아래는 저장소 경로 등을 뺀 모듈 선택과 옵션입니다. 공개 [CI의 `package`](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/.github/workflows/mavenBuild.yml#L19-L43)나 전체 `clean install` 결과가 아닙니다.

@@ -85,11 +85,19 @@ def service_coverage(modules, rows, inventory, issues):
     return totals
 
 
+def service_modules(modules):
+    selected = PREREQUISITES | BETA_SKIPS
+    for name in modules.keys() - selected:
+        if any((modules[name] / 'target/surefire-reports').glob('TEST-*.xml')):
+            raise ValueError(f'{name}: 서비스 범위 밖 시험 XML')
+    return {name: modules[name] for name in selected}
+
+
 def measure(work, group):
     out = work / group
     modules = reactor51.projects(out / 'source')
     if group == 'services':
-        modules = {name: modules[name] for name in PREREQUISITES | BETA_SKIPS}
+        modules = service_modules(modules)
     with (out / 'maven.log').open(encoding='utf-8') as log:
         data = reactor51.report(log, modules)
     status = int((out / 'maven.status').read_text(encoding='ascii'))

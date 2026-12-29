@@ -56,7 +56,12 @@ public class PortalApplication extends SpringBootServletInitializer {
             });
             source = database;
         }
-        PortalSchema.migrate(source);
+        // 새 H2는 합성 데이터가 필요하다. 중지 중인 외부 DB에는 이행 DDL도 실행하지 않는다.
+        if (embedded == null && WriteWindow.paused(environment)) {
+            PortalSchema.verifyCurrent(source);
+        } else {
+            PortalSchema.migrate(source);
+        }
         return source;
     }
 

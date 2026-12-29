@@ -19,21 +19,27 @@ class SupportCalendarTests(unittest.TestCase):
         self.assertEqual(calendar.status(date(2026, 10, 31), '2028-12', '2026-11'), '공개 전')
         self.assertEqual(calendar.status(date(2026, 11, 1), '2028-12', '2026-11'), '최초 공개 월')
 
-    def test_explicit_termination_takes_precedence_over_earlier_table_month(self):
-        for day, state in ((22, '종료 전'), (23, '종료일'), (24, '종료')):
+    def test_later_release_announcement_does_not_extend_table_month(self):
+        for day, state in ((22, '종료 발표 전'), (23, '종료 발표일'), (24, '종료 발표 후')):
             report = calendar.render(date(2023, 11, day))
             row = next(line for line in report.splitlines() if '| 2.7.x | 2022-05 |' in line)
-            self.assertIn('| 2023-06 | [2023-11-23]', row)
-            self.assertIn(f'| {state} | 2029-06 | 종료 전 |', row)
+            self.assertIn('| 2023-06 | 종료 | [2023-11-23]', row)
+            self.assertIn(f'| 게시일 | {state} | 2029-06 | 종료 전 |', row)
+
+    def test_explicit_security_extension_is_not_the_blog_publication_date(self):
+        for day, state in ((date(2024, 3, 1), '종료 전'), (date(2024, 8, 31), '종료일'), (date(2024, 9, 1), '종료')):
+            row = next(line for line in calendar.render(day).splitlines() if '| 5.8.x | 2022-11 |' in line)
+            self.assertIn('| 2023-12 | 종료 | [2024-03-01]', row)
+            self.assertIn(f'| 2024-08-31 | {state} |', row)
 
     def test_project_specific_schedules_are_not_inherited_from_boot(self):
         report = calendar.render(date(2027, 1, 1))
         rows = [line for line in report.splitlines() if '| 7.0.x | 2025-11 |' in line]
         framework = next(line for line in rows if '[Spring Framework]' in line)
-        self.assertIn('| 2027-07 | 미확인 | 종료 전 |', framework)
+        self.assertIn('| 2027-07 | 종료 전 | 미확인 | - | - |', framework)
         for project in ('Security', 'Integration'):
             row = next(line for line in rows if f'[Spring {project}]' in line)
-            self.assertIn('| 2026-12 | 미확인 | 종료 |', row)
+            self.assertIn('| 2026-12 | 종료 | 미확인 | - | - |', row)
 
     def test_non_release_versions_are_not_mapped_to_supported_lines(self):
         for version in ('7.1.0-SNAPSHOT', '7.1.0-RC1', '7.1.0-egov.x', '7.1.0-egov.2-SNAPSHOT'):
@@ -52,6 +58,7 @@ class SupportCalendarTests(unittest.TestCase):
                 'reversed': [[*row[:4], '2026-05', *row[5:]]],
                 'bad month': [[*row[:3], '2026-13', *row[4:]]],
                 'unsourced day': [[*row[:5], '2026-06-25', *row[6:]]],
+                'bad post date': [[*row[:5], '2026-06-25', 'https://spring.io/blog/2026/02/30/end', row[-1]]],
                 'wrong subscription line': [[*row[:-1], '3.50.1']],
             }.items():
                 with target.open('w', encoding='utf-8', newline='') as stream:

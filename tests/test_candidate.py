@@ -16,7 +16,7 @@ from verification.maven.run import VERSION
 
 class CandidateTests(unittest.TestCase):
     def setUp(self):
-        scratch = catalog.ROOT / 'build/phase14/51'
+        scratch = catalog.ROOT / 'build/phase15/62'
         scratch.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(tmp.cleanup)
@@ -92,6 +92,7 @@ class CandidateTests(unittest.TestCase):
         self.assertNotIn('포털', old)
         self.assertIn('미대조(`--portal`)', new)
         self.assertIn('영속 DB 전환·복원 미대조(`--persistence`)', new)
+        self.assertIn('쓰기 중지 후 복귀 미대조(`--freeze-run`)', new)
         self.assertEqual(text.count('원본 JAR 재현 미대조로 배포 차단'), 2)
 
     def portal(self):
@@ -186,6 +187,62 @@ class CandidateTests(unittest.TestCase):
             candidate.main([*args, '--portal', str(portal), '--output', str(self.output)])
         self.assertEqual(error.exception.code, 2)
         self.assertEqual(self.output.read_bytes(), b'previous')
+
+    def test_freeze_reports_only_observed_trials_and_never_replaces_other_gates(self):
+        self.complete_run()
+        portal = self.source.parent / 'run-portal'
+        evidence = self.portal()
+        hashes = {row['phase']: row['war_sha256'] for row in evidence['runs']}
+        trials = [dict(jdk=jdk, engine=engine, cut=cut, recovery_ns=123456789, window_ns=987654321,
+                       lost=0, duplicates=0, sha256='c' * 64)
+                  for jdk, engine, cut in candidate.freeze.MATRIX]
+        args = ['--input', str(self.source), '--portal', str(portal), '--freeze-run', str(self.source.parent / 'freeze'),
+                '--output', str(self.output), '--strict']
+        for count in (1, 12):
+            proof = dict(run=portal.name, war_sha256=hashes, trials=trials[:count], complete=count == 12, release='HOLD')
+            with self.subTest(count=count), patch.object(candidate.portal_run, 'verify', return_value=evidence), \
+                    patch.object(candidate.freeze, 'verify', return_value=proof), redirect_stdout(io.StringIO()):
+                self.assertEqual(candidate.main(args), 1)
+                old, new = self.output.read_text(encoding='utf-8').split('## 5.1.0-Beta-2 · 보류')
+                self.assertIn('4.3.2 · 보류', old)
+                self.assertNotIn('쓰기 중지', old)
+                self.assertIn(f'조합 대조: {count}/12', new)
+                self.assertIn('| 21 | PostgreSQL | backup | 123456789 | 987654321 | 0 | 0 |', new)
+                self.assertIn('영속 DB 전환·복원 미대조', new)
+                self.assertIn('원본 JAR 재현 미대조로 배포 차단', new)
+                if count == 1:
+                    self.assertIn('쓰기 중지 후 복귀 부분 대조', new)
+                    self.assertIn('JDK 25 0/6', new)
+                    self.assertIn('MariaDB 0/4', new)
+                    self.assertIn('조회 전용 전환 후 0/6', new)
+                    self.assertNotIn('| switch |', new)
+                else:
+                    self.assertNotIn('쓰기 중지 후 복귀 부분 대조', new)
+                    self.assertIn('JDK 25 6/6', new)
+                    self.assertIn('MariaDB 4/4', new)
+                    self.assertIn('조회 전용 전환 후 6/6', new)
+                self.output.unlink()
+
+    def test_freeze_rejects_mixed_portal_hashes_and_output_inside_input(self):
+        portal = self.source.parent / 'run-portal'
+        folder = self.source.parent / 'freeze'
+        folder.mkdir()
+        args = ['--input', str(self.source), '--freeze-run', str(folder)]
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            candidate.main([*args, '--output', str(self.output)])
+        self.assertEqual(error.exception.code, 2)
+        evidence = self.portal()
+        hashes = {row['phase']: row['war_sha256'] for row in evidence['runs']}
+        with patch.object(candidate.portal_run, 'verify', return_value=evidence):
+            for run, wars in [('other', hashes), (portal.name, hashes | {'baseline': hashes['migrated']})]:
+                with self.subTest(run=run), patch.object(candidate.freeze, 'verify',
+                                                          return_value=dict(run=run, war_sha256=wars)), \
+                        self.assertRaisesRegex(ValueError, 'WAR 해시 불일치'):
+                    candidate.report(self.source, portal=portal, freeze_run=folder)
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                candidate.main([*args, '--portal', str(portal), '--output', str(folder / 'candidate.md')])
+            self.assertEqual(error.exception.code, 2)
+            self.assertFalse((folder / 'candidate.md').exists())
 
     def test_starter_migration_cannot_replace_partial_or_failed_steps(self):
         self.complete_run()

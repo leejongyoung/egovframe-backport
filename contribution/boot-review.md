@@ -1,12 +1,15 @@
 # 실행환경 #505 댓글 대조 근거
 
-**2026-12-29 KST · 게시 보류(HOLD) · 미승인·미게시.** [댓글 초안](issue-505.md)에서 스타터 모듈의 부모와 앱용 부모를 구분했습니다. 3.5.x 유지 시 권고별 안내와 4.1.x·4.2.x 전환 시 외부 WAS 지원 조합은 별도 질문입니다.
+**2026-12-30 KST · 게시 보류(HOLD) · 미승인·미게시.** [댓글 초안](issue-505.md)에서 스타터 모듈의 부모와 앱용 부모를 구분했습니다. 3.5.x 유지 시 권고별 안내와 4.1.x·4.2.x 전환 시 외부 WAS 지원 조합은 별도 질문입니다.
 
-## Phase 14 · 57 · 2026-12-29 22:50 KST 공개 이슈 대조
+## Phase 15 · 57 · Boot 배포 일정과 전환 지원 결정
 
-**#505에 공개 답변 없음 · 게시 보류(HOLD).** [이슈](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505)는 열림·잠금 없음·`Backlog`이고, 최종 갱신은 `2026-12-22T02:03:07Z`입니다. [댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/comments?per_page=100)과 [이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/timeline?per_page=100)은 각각 0건입니다. 본문이 인용한 [#408의 댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/408/comments?per_page=100)은 [9월 20일의 차기 버전 검토 답변](https://github.com/eGovFramework/egovframe-runtime/issues/408#issuecomment-5748071038) 한 건뿐입니다. 이를 #505의 백포트 일정이나 Boot 4 지원 확약으로 보지 않습니다.
+**2026-12-30 01:18 KST 기준 공개 답변 0건.** [#505](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505)는 열림·잠금 없음입니다. 작성 `2026-12-22T01:32:38Z` 이후 최종 갱신은 `2026-12-22T02:03:07Z`이지만 [댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/comments?per_page=100)과 [이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/timeline?per_page=100)은 모두 비어 있습니다. 갱신 시각을 회신일로 기록하지 않습니다.
 
-**다음 판단:** 3.5.x는 두 권고 각각에 대한 센터 스타터 적용 조건과 반영 버전 또는 임시 지침을, 4.1.x·4.2.x는 외부 WAR 지원 조합을 계열별로 확인합니다. 내부 전환 시험은 센터의 지원 결정이 아닙니다. [비공개 회신 여부는 미확인](supplier.md)입니다. 기존 질문을 반복하지 않고, 안내가 나오면 답한 항목부터 초안에서 제외합니다.
+- **① 반영 여부·② 백포트 배포 계획:** [11월 17일 Beta-2 발표](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)의 `3.5.16` 지원은 11월 19일 두 권고 공개보다 앞섭니다. `CVE-2026-59411`·`CVE-2026-59414` 각각의 센터 스타터 적용 조건·조치와 `3.5.18` 상당의 자체 빌드 배포 여부·일정은 미확인입니다.
+- **③ Boot 4 지원:** [#408의 유일한 댓글](https://github.com/eGovFramework/egovframe-runtime/issues/408#issuecomment-5748071038)은 `2026-09-20T06:15:49Z`에 차기 버전 반영을 검토하겠다고 한 답변입니다. #505의 접수 확인도, `4.0.10` 이상 지원 확약도 아닙니다. 4.1.x·4.2.x별 실행환경·스타터·외부 WAR용 WAS 지원 조합은 내부 전환 시험만으로 확정하지 않습니다.
+
+[센터 문의](supplier.md)의 비공개 회신 여부는 미확인입니다. 메일은 열람하지 않았습니다. 초안은 `pending`이며 기존 질문을 반복 게시하지 않습니다. 안내가 나오면 해당 버전과 답변 날짜를 대조해 해소된 항목만 제외합니다.
 
 ## Phase 13 · 49 · 2026-12-29 19:45 KST 공식 답변 재확인
 

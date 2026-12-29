@@ -1,9 +1,61 @@
+import hashlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from tools.runner_policy import CANDIDATE, ROOT, WORKFLOW, review, unique_keys
+from tools.runner_policy import CANDIDATE, ROOT, WORKFLOW, native_review, review, unique_keys
+
+
+class NativePolicyTests(unittest.TestCase):
+    sha = 'b' * 40
+
+    def setUp(self):
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / 'request.json'
+        self.plan = {
+            'repository': 'leejongyoung/egovframe-backport', 'target': 'macos-ai', 'route': 'manual',
+            'os': 'macos-15-intel', 'arch': 'x64', 'translated': False, 'line': 'line51',
+            'source_commit': '617153f5854ed707b93a3783f2b95743035460b1', 'jdk': 17,
+            'isolation': 'sandbox-exec', 'disposable': True, 'credentials': False, 'shared_cache': False,
+            'operator': 'reviewer', 'reviewed_sha': self.sha, 'expires_utc': '2099-01-01T00:00:00Z',
+        }
+
+    def inspect(self, target='macos-ai', **changes):
+        raw = json.dumps(self.plan | changes).encode()
+        self.path.write_bytes(raw)
+        return native_review(target, self.path, hashlib.sha256(raw).hexdigest(), self.sha, 'reviewer')
+
+    def test_matching_plan_is_not_permission_or_os_evidence(self):
+        result = self.inspect()
+        self.assertEqual(result['status'], 'STATIC_MATCH_ONLY')
+        self.assertEqual((result['execution'], result['release']), ('HOLD', 'HOLD'))
+        digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        self.path.write_bytes(self.path.read_bytes() + b'\n')
+        for approved in (None, digest):
+            self.assertEqual(native_review('macos-ai', self.path, approved, self.sha, 'reviewer')['status'], 'HOLD')
+
+    def test_even_pinned_request_cannot_expand_scope(self):
+        for change in ({'arch': 'arm64'}, {'translated': True}, {'route': 'self-hosted'},
+                       {'disposable': 1}, {'shared_cache': True}, {'credentials': True},
+                       {'isolation': 'offline'}, {'jdk': 8}, {'source_commit': self.sha},
+                       {'operator': 'other'}, {'reviewed_sha': 'a' * 40}, {'command': 'extra'},
+                       {'expires_utc': '2000-01-01T00:00:00Z'}, {'expires_utc': None}):
+            with self.subTest(change=change):
+                self.assertEqual(self.inspect(**change)['status'], 'HOLD')
+        self.assertEqual(self.inspect('macos-premain')['status'], 'HOLD')
+
+    def test_batch_is_not_unc_or_hosted_approval(self):
+        self.plan.update(target='windows-batch', os='windows-2025', isolation='offline')
+        self.assertEqual(self.inspect('windows-batch')['status'], 'STATIC_MATCH_ONLY')
+        self.plan.update(target='windows-unc')
+        self.assertEqual(self.inspect('windows-unc')['status'], 'HOLD')
+        self.assertEqual(self.inspect('windows-unc', isolation='offline-loopback-egov-batch')['status'],
+                         'STATIC_MATCH_ONLY')
+        for target in ('windows-sql', 'windows-vfs'):
+            self.plan = native_review(target, sha=self.sha, operator='reviewer')['required']
+            result = self.inspect(target, expires_utc='2099-01-01T00:00:00Z')
+            self.assertEqual(result['status'], 'HOLD')
+            self.assertIn('github-hosted', result['blocked_by'][0])
 
 
 class RunnerPolicyTests(unittest.TestCase):

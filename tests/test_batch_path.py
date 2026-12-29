@@ -1,3 +1,4 @@
+import hashlib
 from importlib import import_module
 import os
 import unittest
@@ -11,16 +12,20 @@ class BatchPathTest(unittest.TestCase):
     success = 'PASS writerDelimitedFileGuidance\nPASS writerResourceTypeGuidance\n'
 
     @staticmethod
-    def readback(case, target, line=b'sample,17\r\n'):
-        return f'READ {case} {target.encode().hex()} {line.hex()}\n'
+    def readback(case, target, line=b'sample,17\r\n', source='local'):
+        digest = hashlib.sha256(line).hexdigest()
+        renamed = (target + '.renamed').encode().hex()
+        return (f'READ {case} {source} {target.encode().hex()} {line.hex()} {digest} '
+                f'{renamed} {digest} removed\n')
 
-    def windows_plain(self):
+    def windows_plain(self, unc=''):
         return (self.success + 'PATH absolute-uri invalid-colon:4\nPATH drive absolute\n'
                 'PATH drive-relative relative\nPATH unc unc\nPATH parent relative\n'
                 'PATH drive-uri invalid-colon:4\nPATH extra-colon invalid-colon:11\n'
                 + self.readback('plain', 'inputs/csvData.csv') + self.readback('backslash', 'inputs/other.csv')
                 + self.readback('korean', '입력/자료.csv') + self.readback('space', 'input files/data file.csv')
-                + self.readback('mixed', '한 글/data file.csv') + self.readback('decoded-uri', 'URI 경로/a+b %20.csv'))
+                + self.readback('mixed', '한 글/data file.csv') + unc
+                + self.readback('decoded-uri', 'URI 경로/a+b %20.csv'))
 
     def test_junit_success_without_file_or_with_wrong_target_is_not_success(self):
         plain = self.windows_plain()
@@ -34,16 +39,31 @@ class BatchPathTest(unittest.TestCase):
                 with self.subTest(case=case, replacement=replacement), self.assertRaises(AssertionError):
                     batch.outcomes(plain.replace(row, replacement), self.methods, batch.PLAIN, True)
 
-    def test_unc_parsing_does_not_prove_loopback_readback(self):
-        plain = self.windows_plain()
-        unc = self.readback('unc-loopback', '한 글/data file.csv')
-        batch.outcomes(plain + unc, self.methods, batch.PLAIN, True, True)
-        for output in (plain, plain.replace('unc unc', 'unc relative') + unc,
-                       plain + self.readback('unc-loopback', 'data file.csv')):
-            with self.assertRaises(AssertionError):
+    def test_rename_must_preserve_exact_file_hash_and_remove_both_names(self):
+        result = batch.outcomes(self.windows_plain(), self.methods, batch.PLAIN, True)
+        for row in result['readback']:
+            if row['case'] not in ('korean', 'space', 'mixed', 'decoded-uri'):
+                continue
+            for field, wrong in (('sha256', '0' * 64), ('renamed_sha256', '0' * 64),
+                                 ('renamed', row['target']), ('cleanup', 'pending')):
+                with self.subTest(case=row['case'], field=field), self.assertRaises(AssertionError):
+                    altered = [dict(item, **{field: wrong}) if item is row else item for item in result['readback']]
+                    batch.check_run(dict(result, readback=altered), self.methods, batch.PLAIN, True, False)
+
+    def test_unc_parsing_or_relabelling_a_local_read_is_not_loopback_evidence(self):
+        unc = self.readback('unc-loopback', '한 글/data file.csv', source=batch.SHARE)
+        full = self.windows_plain(unc)
+        batch.outcomes(full, self.methods, batch.PLAIN, True, True)
+        for output in (self.windows_plain(), full.replace('unc unc', 'unc relative'),
+                       full.replace(batch.SHARE, 'local'), full.replace(batch.SHARE, 'C:\\\\'),
+                       self.windows_plain(self.readback('unc-loopback', 'data file.csv', source=batch.SHARE)),
+                       self.windows_plain(unc.replace('removed', 'pending'))):
+            with self.subTest(output=output), self.assertRaises(AssertionError):
                 batch.outcomes(output, self.methods, batch.PLAIN, True, True)
         with self.assertRaises(AssertionError):
-            batch.outcomes(plain + unc, self.methods, batch.PLAIN, True)
+            batch.outcomes(full, self.methods, batch.PLAIN, True)
+        with self.assertRaisesRegex(ValueError, 'UNC'):
+            batch.outcomes(full, self.methods, batch.PLAIN, False, True)
 
     def test_literal_linux_uri_must_not_be_recorded_as_intended_file(self):
         output = self.success + 'PATH guidance-uri relative\n'
@@ -65,7 +85,7 @@ class BatchPathTest(unittest.TestCase):
         local['unc_readback'] = 'loopback'
         with self.assertRaisesRegex(AssertionError, '파일 대상'):
             batch.check_report(report, {}, self.methods, True)
-        output = self.windows_plain() + self.readback('unc-loopback', '한 글/data file.csv')
+        output = self.windows_plain(self.readback('unc-loopback', '한 글/data file.csv', source=batch.SHARE))
         local['runs'][1] = batch.outcomes(output, self.methods, batch.PLAIN, True, True)
         checked = batch.check_report(report, {}, self.methods, True)
         self.assertEqual(checked['readbacks'], 7)

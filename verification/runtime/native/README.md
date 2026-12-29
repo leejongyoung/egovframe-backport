@@ -4,6 +4,25 @@
 
 [2026-12-29 원본 시험 결과](../../../contribution/phase10.md): 6개 모두 격리와 시험 집계를 완료했으나 Maven이 종료 코드 1을 반환했다. 4.3.2는 공통 MVC 컴파일 실패, Beta-2는 공통 파일 처리 시험 오류가 있었다. 프로젝트 생략과 시험 건너뜀을 구분한 OS별 수치는 보고서에 있다.
 
+## 별도 로컬 전체 사례 보관 (선택)
+
+[전체 사례 판독기](full_cases.py)는 아래 호스팅 실행기를 호출하거나 바꾸지 않는다. 승인된 Linux·Windows·macOS 격리 실행 **후** 로컬 파일만 읽는다. 새로 시험하지 않은 OS나 [기존 보관본](cases.md)의 미수집 사례를 채울 수 없다. 실행과 경로는 다음처럼 준비한다.
+
+1. 매번 새 `RUN/source`에 전체 소스를 두고 `RUN`에 로그와 종료 코드를 남긴다. `mise exec python@3.12.16 -- python -B -c "import secrets; print('native-'+secrets.token_hex(16))"`으로 매번 새 공개 실행 ID를 만든다.
+2. `RUN/maven.log` 첫 줄에 `egovframe.backport.execution=실행ID`를 쓰고 같은 ID로 `-Degovframe.backport.execution=실행ID`를 기존 격리 Maven 명령(`-B -ntp -Dstyle.color=never -o -fae clean test`)에 추가한다. 표준 출력과 오류를 같은 로그에 이어 쓴다. 선별 시험·재시도·사본 간 XML 합치기는 하지 않는다. `RUN/maven.status`에는 Maven 직후의 종료 코드만 기록한다(셸 `$?`, PowerShell `$LASTEXITCODE`). 로그와 종료 코드 파일은 BOM 없는 UTF-8, `maven.status`는 0 또는 1 한 줄이다. 비정상 중단이나 XML 전무는 전체 시험 근거가 아니다.
+3. 저장소 루트에서 아래 예시의 `--run`을 `RUN` 경로로, `--line`을 `line43`(JDK 8) 또는 `line51`(JDK 17)로 바꾼다. 입력 밖 `build/` 아래 새 JSON을 지정한다. 예시는 [Beta-2 기본 시험](../beta-services/README.md) 보관본으로, 로그 첫 줄 대신 기존 `results.json`의 `execution`을 사용한다. 모든 XML의 실행 ID·OS·아키텍처·JDK가 일치해야 한다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m verification.runtime.native.full_cases \
+  --line line51 --run build/phase14/24/services-wwH04Tij/default --output build/phase15/26/beta.json
+mise exec python@3.12.16 -- python -B -m verification.runtime.native.full_cases \
+  --line line51 --run build/phase14/24/services-wwH04Tij/default --verify build/phase15/26/beta.json
+```
+
+`projects`에는 전체 reactor 상태와 분류가 남는다. 프로젝트 미실행(`reactor-skipped`), 시험 단계 생략(`tests-skipped`), 사례별 `skipped`를 합산하지 않는다. 각 `suites[].cases[]`에는 클래스·메서드와 `passed`·`failure`·`error`·`skipped` 중 하나를 기록한다. 매개변수·표시명은 원문 대신 호출명 SHA-256으로 구별한다. 생략 사유는 `windows-assumption`·`assumption`·`os-condition`·`other`(기타 비공개)·`unspecified`(기록 없음)만 쓴다. 로그·속성 원문, 예외, 경로와 스택은 보관용 JSON에 넣지 않는다.
+
+`--verify`는 같은 입력에서 재생성한 결과를 바이트 단위로 대조한다. 종료 0·1은 각각 기록한 Maven의 성공·실패이며, 2는 판독·저장·대조 오류다. Maven 성공이어도 생략이 있을 수 있다. 실행 ID와 로그 해시는 입력 연결용이지 OS·격리나 원본 출처에 대한 서명이 아니다. 원문·영수증 모두 로컬에만 두며 배포 판정은 **HOLD**다.
+
 ## 원본과 대조군의 경계
 
 - `verify/phase11-runtime-controls`에서만 `Control` 작업을 실행한다. 원본 Git 트리에서 캐시를 준비한 **뒤** 새 시험 사본에만 수정안을 적용한다. 4.3.2는 [XSD](../controls/security-xsd.md)·[홈](../controls/file-home.md)·[스트림](../controls/offline-io.md), Beta-2는 [스트림](../controls/beta-offline-io.md) 하나다. 원본 POM과 제품 코드를 유지하고, validation 클래스나 DB는 추가하지 않는다. 이 대조군은 `tools.runtime43_tests --kind native`이며 기존 `control`(validation 프로젝트 제외)이나 `services`(클래스 보충·서버 연동)와 다르다.

@@ -12,6 +12,7 @@ from verification.maven.run import session
 from .. import run as portal
 
 SOURCE = Path(__file__).with_name('WarServer.java')
+TOMCAT = {'baseline': '10.1.55', 'migrated': '11.0.30'}
 
 
 def container_path(target, repository):
@@ -31,6 +32,11 @@ def container_path(target, repository):
 
 
 def prepare(root, work, jdk, hashes):
+    release = (jdk / 'release').read_text(encoding='utf-8')
+    version = re.search(r'^JAVA_VERSION="(17|21|25)(?:[.+-][^"]*)?"$', release, re.M)
+    if not version:
+        raise ValueError('외부 Tomcat은 JDK 17·21·25만 지원합니다.')
+    major = int(version[1])
     prepared = {}
     for phase in portal.PHASES:
         target = root / phase / 'portal/target'
@@ -42,8 +48,32 @@ def prepare(root, work, jdk, hashes):
         with session(work, phase, jdk) as (env, _):
             subprocess.run([jdk / 'bin/javac', '-proc:none', '-encoding', 'UTF-8', '-cp', classpath,
                             '-d', classes, SOURCE], check=True, env=env, cwd=classes, timeout=30)
-        prepared[phase] = (war, hashes[phase], os.pathsep.join((str(classes), classpath)))
+        prepared[phase] = (war, hashes[phase], os.pathsep.join((str(classes), classpath)), phase, major)
     return prepared
+
+
+def check_log(log: Path, major: int, phase: str, paused: bool):
+    if major not in (17, 21, 25) or phase not in TOMCAT or type(paused) is not bool:
+        raise ValueError('외부 Tomcat 기동 조건 오류')
+    expected = (f'PORTAL_RUNTIME=jdk:{major} boot:{portal.PHASES[phase]} '
+                f'tomcat:{TOMCAT[phase]} source:external paused:{str(paused).lower()}').encode()
+    markers = (expected + b'\n', expected + b'\r\n')
+    runtime = False
+    port = None
+    with log.open('rb') as stream:
+        for line in stream:
+            if line.startswith(b'PORTAL_RUNTIME'):
+                if runtime or line not in markers:
+                    raise ValueError(f'외부 JVM·WAR·Tomcat·쓰기 중지 상태 불일치: {log}')
+                runtime = True
+            elif line.startswith(b'PORTAL_READY'):
+                match = re.fullmatch(rb'PORTAL_READY=([1-9][0-9]{0,4})\r?\n', line)
+                if not runtime or port is not None or not match or int(match[1]) > 65535:
+                    raise ValueError(f'외부 Tomcat 준비 기록 오류: {log}')
+                port = int(match[1])
+    if port is None:
+        raise ValueError(f'외부 Tomcat 준비 기록 누락: {log}')
+    return port
 
 
 def await_port(process, log):
@@ -57,25 +87,27 @@ def await_port(process, log):
                 continue
             *lines, pending = (pending + chunk).split(b'\n')
             for line in lines:
-                if match := re.fullmatch(rb'PORTAL_READY=(\d+)', line.strip()):
-                    return int(match[1])
+                if line.startswith(b'PORTAL_READY'):
+                    return
     raise ValueError(f'WAR 기동 실패 또는 시간 초과: {log}')
 
 
 @contextmanager
-def deploy(launch, work, jdk, url, password, demo):
-    war, expected, cp = launch
+def deploy(launch, work, jdk, url, password, demo, *, paused=False):
+    war, expected, cp, phase, major = launch
     if sha256(war) != expected:
         raise ValueError('배포 직전 WAR가 변경됐습니다.')
     with session(work, 'tomcat', jdk) as (env, _):
         home = Path(env['HOME'])
-        env.update(PORTAL_JDBCURL=url, PORTAL_USER='portal', PORTAL_PASSWORD=password, PORTAL_DEMOPASSWORD=demo)
-        command = [jdk / 'bin/java', '-cp', cp, 'WarServer', war, home / 'server']
+        env.update(PORTAL_JDBCURL=url, PORTAL_USER='portal_reader' if paused else 'portal',
+                   PORTAL_PASSWORD=password, PORTAL_DEMOPASSWORD=demo, PORTAL_PAUSED=str(paused).lower())
+        command = [jdk / 'bin/java', '-cp', cp, 'WarServer', war, home / 'server', str(major)]
         log = work / 'server.log'
         with log.open('xb') as out, subprocess.Popen(command, cwd=home, env=env, stdin=subprocess.PIPE,
                                                     stdout=out, stderr=subprocess.STDOUT) as server:
             try:
-                yield await_port(server, log)
+                await_port(server, log)
+                yield check_log(log, major, phase, paused)
                 if server.poll() is not None:
                     raise ValueError('업무 대조 중 WAR 서버가 종료됐습니다.')
             finally:
@@ -87,3 +119,4 @@ def deploy(launch, work, jdk, url, password, demo):
                     raise ValueError('Tomcat 정상 종료 시간 초과') from None
             if server.returncode != 0:
                 raise ValueError(f'Tomcat 종료 실패: {log}')
+            check_log(log, major, phase, paused)

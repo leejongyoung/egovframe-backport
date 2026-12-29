@@ -9,7 +9,7 @@ from tools import beta_coverage as beta
 
 EXCEL = 'org.egovframe.rte.fdl.excel'
 FILES = 'org.egovframe.rte.fdl.filehandling'
-OUTPUT = Path(__file__).resolve().parents[1] / 'build/phase14/24'
+OUTPUT = Path(__file__).resolve().parents[1] / 'build/phase15/29'
 
 
 def row(tests, xml, kind='passed', status='SUCCESS', skipped=0, errors=0):
@@ -131,11 +131,39 @@ class BetaCoverageTest(unittest.TestCase):
         original = {FILES: {'a': 'passed', 'b': 'skipped', 'c': 'passed'}}
         observed = {FILES: Counter(['a', 'b', 'd'])}
         projects = {FILES: dict(exceptions=[dict(case='a', outcome='skipped')])}
-        self.assertEqual(beta.differences(original, observed, projects), {FILES: dict(
+        actual = {FILES: beta.outcomes(observed[FILES], projects[FILES])}
+        self.assertEqual(beta.differences(original, actual), {FILES: dict(
             missing=['c'], unexpected=['d'], outcomes={
                 'a': dict(expected='passed', actual='skipped'),
                 'b': dict(expected='skipped', actual='passed'),
             })})
+
+    def test_scope_does_not_borrow_same_id_from_other_module(self):
+        expected = {EXCEL: {'Suite#same': 'passed'}, FILES: {'Suite#same': 'passed'}}
+        observed = {EXCEL: {}, FILES: {'Suite#same': 'passed'}}
+        rows = {EXCEL: dict(classification='reactor-skipped'), FILES: dict(classification='passed')}
+        result = beta.scope_report(observed, expected, rows, {})
+        self.assertEqual(result['unreported'], {
+            EXCEL: dict(classification='reactor-skipped', ids=['Suite#same'])})
+        self.assertEqual(result['differences'][EXCEL]['missing'], ['Suite#same'])
+        self.assertFalse(result['skip_reasons'])
+
+    def test_changed_or_missing_skip_reason_with_same_outcome(self):
+        with TemporaryDirectory(dir=OUTPUT) as directory:
+            module = Path(directory) / 'Foundation' / FILES
+            reports = module / 'target/surefire-reports'
+            reports.mkdir(parents=True)
+            (reports / 'TEST-Suite.xml').write_text(f'''<testsuite name="Suite"><properties>
+              <property name="basedir" value="/source/Foundation/{FILES}"/>
+              <property name="os.name" value="Linux"/><property name="os.arch" value="aarch64"/>
+              </properties><testcase classname="Suite" name="one"><skipped message="disabled"/></testcase>
+              <testcase classname="Suite" name="two"><skipped/></testcase></testsuite>''')
+            reasons = {}
+            beta.case_ids(module, 'default', skip_reasons=reasons)
+            expected = {FILES: dict.fromkeys(['Suite#one', 'Suite#two'], 'Disabled on operating system: Linux')}
+            changes = beta.skip_differences(expected, {FILES: reasons})
+            self.assertEqual(changes[FILES]['Suite#one']['actual'], 'disabled')
+            self.assertIsNone(changes[FILES]['Suite#two']['actual'])
 
     def test_xml_binding_rejects_other_run_other_group_and_legacy_mix(self):
         with TemporaryDirectory(dir=OUTPUT) as directory:

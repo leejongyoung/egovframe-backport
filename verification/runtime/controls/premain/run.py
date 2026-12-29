@@ -20,7 +20,7 @@ from . import intel
 
 COMMIT = '617153f5854ed707b93a3783f2b95743035460b1'
 RUNS = dict(native_compare.RUNS, diagnostic=native_compare.DIAGNOSTIC)
-WORK = ROOT / 'build/phase14/20'
+WORK = ROOT / 'build/phase15/21'
 MODULES = {
     'Foundation/org.egovframe.rte.fdl.reactive': 'macos-reactive.patch',
     'Boot/org.egovframe.boot.starter.logging': 'macos-logging.patch',
@@ -117,7 +117,12 @@ def replay(args, configured):
                   for key in ('control', 'diagnostic')}
         for key, problems in issues.items():
             check_issues(methods, rows[key]['tests'], problems)
-        report[name] = dict(runs=rows, passed_delta=after['passed'] - control['passed'], issues=issues)
+        # 통과 건수에서 성공 메서드 ID를 역으로 만들어 내지 않는다.
+        recorded = {key: {row['classname'] + '#' + row['name']: row['status'] for row in problems}
+                    for key, problems in issues.items()}
+        report[name] = dict(runs=rows, passed_delta=after['passed'] - control['passed'], issues=issues,
+                            recorded_verdicts=dict(original=None, **recorded),
+                            unrecorded={key: row['tests'] - len(recorded.get(key, {})) for key, row in rows.items()})
     return dict(evidence='archived-macos-15-intel', decision='HOLD', source=COMMIT,
                 runs={key: row[2] for key, row in runs.items()},
                 configuration=dict(mockito='5.24.0', jacoco='prepare-agent', argLine=ARG_LINE), modules=report)

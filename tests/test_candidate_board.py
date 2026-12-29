@@ -10,7 +10,7 @@ from tools import candidate, candidate_board, catalog, reactor43, runtime43_test
 
 class CandidateBoardTests(unittest.TestCase):
     def setUp(self):
-        scratch = catalog.ROOT / 'build/phase14/59'
+        scratch = catalog.ROOT / 'build/phase15/61'
         scratch.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(tmp.cleanup)
@@ -176,6 +176,8 @@ class CandidateBoardTests(unittest.TestCase):
         section = page.split('<section id="persistence"', 1)[1].split('</section>', 1)[0]
         self.assertIn('DB 조건 충족', section)
         self.assertIn('전환·복원 통과 3/3종', section)
+        self.assertIn('--freeze-run</code> 입력 없음', page)
+        self.assertNotIn('복귀 확인 12/12', page)
         self.assertIn('기준 · Boot 3.5.16<code>' + 'a' * 64, section)
         self.assertIn('이행 후 · Boot 4.1.4<code>' + 'b' * 64, section)
         cards = section.split('<article>')[1:]
@@ -187,6 +189,41 @@ class CandidateBoardTests(unittest.TestCase):
             self.assertIn('전환 후 승인·집계</dt><dd>Boot 4.1.4', card)
             self.assertIn('복원 후 재승인·신청</dt><dd>Boot 3.5.16', card)
         self.assertIn('후보 보류', page)
+
+    def test_freeze_does_not_fill_missing_cuts_from_another_jdk_or_engine(self):
+        proof = dict(complete=False, run=str(self.source), trials=[
+            dict(jdk=25, engine='mysql', cut='switch', recovery_ns=3_750_000_000,
+                 window_ns=7_000_000_000, lost=0, duplicates=0),
+            dict(jdk=21, engine='postgres', cut='backup', recovery_ns=999_999_999,
+                 window_ns=9_000_000_000, lost=0, duplicates=0),
+        ])
+        section = candidate_board.freeze_comparison(proof)
+        self.assertIn('복귀 확인 2/12조합 · 일부만 대조 · 미대조 10개', section)
+        self.assertIn('복구 시간 0.999999999초 ~ 3.75초', section)
+        self.assertIn('쓰기 중지 시간 7초 ~ 9초', section)
+        first, second = section.split('<article>')[1:]
+        self.assertIn('JDK 21', first)
+        self.assertIn('백업 직후</dt><dd>복귀 확인 · 0.999999999초', first.split('MySQL')[0])
+        self.assertNotIn('복귀 확인', first.split('MySQL')[1])
+        self.assertIn('JDK 25', second)
+        self.assertNotIn('복귀 확인', second.split('MySQL')[0])
+        self.assertIn('조회 전용 전환 후</dt><dd>복귀 확인 · 3.75초', second.split('MariaDB')[0])
+        self.assertEqual(section.count('미대조</span>'), 10)
+        self.assertNotIn(str(self.source), section)
+
+    def test_all_freeze_combinations_leave_legacy_restore_and_release_unconfirmed(self):
+        data = candidate.assess(self.source)
+        data.freeze = dict(complete=True, trials=[
+            dict(jdk=jdk, engine=engine, cut=cut, recovery_ns=2_000_000_000,
+                 window_ns=3_000_000_000, lost=0, duplicates=0)
+            for jdk in (21, 25) for engine in ('postgres', 'mysql', 'mariadb') for cut in ('backup', 'switch')
+        ])
+        page = candidate_board.dashboard(data)
+        self.assertIn('복귀 확인 12/12조합 · 전체 대조', page)
+        self.assertIn('손실 0건 · 중복 0건', page)
+        self.assertIn('--persistence</code> 입력 없음', page)
+        self.assertNotIn('DB 조건 충족', page)
+        self.assertIn('후보 보류 · HOLD', page)
 
     def test_portal_without_cases_is_not_a_pass_even_if_no_failures(self):
         run = dict(boot='4.1.4', passed=True, war_sha256='a' * 64,
@@ -249,7 +286,7 @@ class CandidateBoardTests(unittest.TestCase):
     def test_summary_without_trial_tree_and_log_cannot_replace_previous_report(self):
         self.output.write_bytes(b'previous')
         (self.source / 'results.json').write_text('{"complete":true}', encoding='utf-8')
-        for option in ('--original', '--derived', '--services', '--starters', '--portal', '--persistence'):
+        for option in ('--original', '--derived', '--services', '--starters', '--portal', '--persistence', '--freeze-run'):
             with self.subTest(option=option), self.assertRaises(SystemExit) as error:
                 self.generate(option, str(self.source))
             self.assertEqual(error.exception.code, 2)

@@ -26,6 +26,7 @@ FULL = native.PROJECTS['line51']
 DEFAULT_TESTS = FULL - native.WITHOUT_XML['line51'].keys()
 SERVICES = native.run.BETA_SKIPS
 service = import_module('verification.runtime.beta-services.report')
+PREREQUISITE_TESTS = service.PREREQUISITES - {reactor51.ROOT}
 
 # 617153f5: 루트·모듈 POM과 src 전체 1,575개. 대조군은 각각 IO 시험 하나, 서비스 POM 네 개만 바뀐다.
 INPUTS = {
@@ -63,7 +64,7 @@ def case_digest(projects):
     return digest.hexdigest()
 
 
-def case_ids(module, group, *, binding=None):
+def case_ids(module, group, *, binding=None, skip_reasons=None):
     base = module.resolve() if group == 'original' else Path('/source') / module.parent.name / module.name
     system = 'Mac OS X' if group == 'original' else 'Linux'
     cases = Counter()
@@ -85,6 +86,9 @@ def case_ids(module, group, *, binding=None):
                            for child in node)):
                 raise ValueError(f'{case}: 시험 소속·중복·결과 오류')
             cases[case] += 1
+            skipped = node.find('skipped')
+            if skipped is not None and skip_reasons is not None:
+                skip_reasons[case] = skipped.get('message') or skipped.text or None
     return cases
 
 
@@ -95,12 +99,12 @@ def outcomes(cases, row):
     return result
 
 
-def differences(reference, observed, projects):
+def differences(reference, observed):
     """같은 사례 수·통과 수라도 다른 시험을 건너뛰거나 다른 ID가 대신하면 차이를 남긴다."""
     changed = {}
-    for name in sorted(observed):
-        expected = reference[name]
-        actual = outcomes(observed[name], projects[name])
+    for name in sorted(reference.keys() | observed.keys()):
+        expected = reference.get(name, {})
+        actual = observed.get(name, {})
         if expected != actual:
             changed[name] = dict(
                 missing=sorted(expected.keys() - actual.keys()),
@@ -108,6 +112,28 @@ def differences(reference, observed, projects):
                 outcomes={key: dict(expected=expected[key], actual=actual[key])
                           for key in sorted(expected.keys() & actual.keys()) if expected[key] != actual[key]},
             )
+    return changed
+
+
+def scope_report(records, expected, rows, reasons):
+    missing = {}
+    for name, cases in expected.items():
+        absent = cases.keys() - records[name].keys()
+        if absent:
+            missing[name] = dict(classification=rows[name]['classification'], ids=sorted(absent))
+    return dict(modules={name: len(records[name]) for name in sorted(records)},
+                differences=differences(expected, records),
+                skip_reasons={name: items for name, items in reasons.items() if items and name in records},
+                unreported=missing)
+
+
+def skip_differences(expected, actual):
+    changed = {}
+    for name in sorted(expected.keys() & actual.keys()):
+        before, after = expected[name], actual[name]
+        for case in sorted(before.keys() & after.keys()):
+            if before[case] != after[case]:
+                changed.setdefault(name, {})[case] = dict(expected=before[case], actual=after[case])
     return changed
 
 
@@ -242,7 +268,7 @@ def service_report(observed, data, inventory, issues):
     return result
 
 
-def linux_report(root, group, expected, *, scoped=False, reference=None, legacy=False):
+def linux_report(root, group, expected, *, scoped=False, reference=None, legacy=False, records=None):
     directory = root / group
     commit, image, run = (root / 'inputs').read_text(encoding='ascii').splitlines()
     if commit != native.sources()['line51']['commit']:
@@ -253,7 +279,7 @@ def linux_report(root, group, expected, *, scoped=False, reference=None, legacy=
         paths = ','.join(modules[name].relative_to(modules[reactor51.ROOT]).as_posix() for name in sorted(SERVICES))
         if (root / 'projects').read_text(encoding='ascii').strip() != paths:
             raise ValueError('서비스 모듈 선택 불일치')
-        modules = {name: modules[name] for name in SERVICES | service.PREREQUISITES}
+        modules = service.service_modules(modules)
     elif plan['default_controls'] != native.patches('line51'):
         raise ValueError('기본 사본 시험 수정안 불일치')
     with (directory / 'maven.log').open(encoding='utf-8') as lines:
@@ -279,7 +305,13 @@ def linux_report(root, group, expected, *, scoped=False, reference=None, legacy=
         if saved.get('execution') != binding:
             raise ValueError(f'{group}: 집계 실행 ID·사본 범위 불일치')
     names = DEFAULT_TESTS if group == 'default' else SERVICES
-    observed = {name: case_ids(modules[name], group, binding=binding) for name in names}
+    reasons = {}
+
+    def read_cases(name):
+        reasons[name] = {}
+        return case_ids(modules[name], group, binding=binding, skip_reasons=reasons[name])
+
+    observed = {name: read_cases(name) for name in sorted(names)}
     if group == 'default':
         result = coverage(data, expected)
         result.update(default_identity(observed, data, group))
@@ -290,11 +322,16 @@ def linux_report(root, group, expected, *, scoped=False, reference=None, legacy=
     else:
         result = service_report(observed, data, plan['services'], issues)
     if reference is not None:
-        result['differences'] = differences(reference, observed, rows)
+        records[group] = {name: outcomes(ids, rows[name]) for name, ids in observed.items()}
+        result.update(scope_report(records[group], {name: reference[name] for name in names}, rows, reasons))
         if group == 'services':
-            prerequisites = {name: case_ids(modules[name], group, binding=binding)
-                             for name in service.PREREQUISITES if name != reactor51.ROOT}
-            result['prerequisite_differences'] = differences(reference, prerequisites, rows)
+            records['prerequisites'] = {name: outcomes(read_cases(name), rows[name])
+                                        for name in sorted(PREREQUISITE_TESTS)}
+            prerequisites = scope_report(records['prerequisites'],
+                                         {name: reference[name] for name in PREREQUISITE_TESTS}, rows, reasons)
+            prerequisites['case_ids_sha256'] = case_digest(records['prerequisites'])
+            result['prerequisite_differences'] = prerequisites.pop('differences')
+            result['prerequisites'] = prerequisites
     data.update(exit_code=status, issues=issues)
     if saved != data:
         raise ValueError(f'{group}: 보관된 집계와 로그·XML 재판독 결과 불일치')
@@ -335,16 +372,42 @@ def baseline_report(baseline):
     original = coverage(data, expected)
     if original['build'] != 'SUCCESS' or original['missing_projects'] or not original['all_passed']:
         raise ValueError('기본 시험 프로젝트가 모두 도달한 원본 기준 필요')
-    observed = {name: case_ids(modules[name], 'original') for name in DEFAULT_TESTS}
+    reasons = {name: {} for name in DEFAULT_TESTS}
+    observed = {name: case_ids(modules[name], 'original', skip_reasons=reasons[name]) for name in DEFAULT_TESTS}
+    original['skip_reasons'] = {name: cases for name, cases in reasons.items() if cases}
+    if any(reason != 'Disabled on operating system: Mac OS X'
+           for cases in reasons.values() for reason in cases.values()):
+        raise ValueError('원본 조건부 생략 사유 불일치')
     original.update(default_identity(observed, data, 'original'), inputs_sha256=INPUTS['original'])
     return original, expected, observed, modules
 
 
-def verify(baseline, linux, *, legacy=False):
+def verify_pair(linux, original, expected, reference, legacy):
     # 기존 서비스 격리 판독기는 excel_coverage를 통해 이 모듈을 참조한다.
     regression = import_module('verification.runtime.ai-integrations.regression')
     commit = native.sources()['line51']['commit']
     network = regression.network(linux, commit)
+    records = {}
+    default = linux_report(linux, 'default', expected, scoped=True, reference=reference, legacy=legacy, records=records)
+    services = linux_report(linux, 'services', None, scoped=True, reference=reference, legacy=legacy, records=records)
+    if default['run'] != services['run'] or default['run'] != network['prefix']:
+        raise ValueError('기본·서비스·네트워크 실행 ID 불일치')
+    default['disabled_service_ids'] = {name: sorted(reference[name]) for name in default['tests_skipped_projects']}
+    expected_reasons = {name: dict.fromkeys(cases, 'Disabled on operating system: Linux')
+                        for name, cases in original['skipped_ids'].items()}
+    default['skip_reason_differences'] = skip_differences(expected_reasons, default['skip_reasons'])
+    services['overlap_differences'] = differences(
+        {name: records['default'][name] for name in PREREQUISITE_TESTS}, records['prerequisites'])
+    deltas = (default['differences'], services['differences'], services['prerequisite_differences'])
+    complete = not any(row['missing'] or row['unexpected'] for delta in deltas for row in delta.values())
+    reconciled = (default['build'] == 'SUCCESS' and default['totals'] == original['totals']
+                  and services['all_passed'] and not any(deltas) and not default['skip_reason_differences'])
+    return dict(decision='HOLD', commit=commit, network=network, xml_run_bound=not legacy, ids_complete=complete,
+                baseline=original, default_linux=default, service_only=services, reconciled=reconciled,
+                strict_passed=reconciled and not default['totals']['skipped'] and not default['tests_skipped_projects']), records
+
+
+def verify(baseline, linux, *, legacy=False, compare_legacy=None):
     original, expected, observed, modules = baseline_report(baseline)
     declared = {name: service.declared_cases(modules[name]) for name in SERVICES}
     if case_digest(declared) != SERVICE_IDS:
@@ -352,15 +415,25 @@ def verify(baseline, linux, *, legacy=False):
     reference = {name: dict.fromkeys(ids, 'passed') for name, ids in (observed | declared).items()}
     for name, cases in original['skipped_ids'].items():
         reference[name].update(dict.fromkeys(cases, 'skipped'))
-    default = linux_report(linux, 'default', expected, scoped=True, reference=reference, legacy=legacy)
-    services = linux_report(linux, 'services', None, scoped=True, reference=reference, legacy=legacy)
-    deltas = (default['differences'], services['differences'], services['prerequisite_differences'])
-    complete = not any(row['missing'] or row['unexpected'] for delta in deltas for row in delta.values())
-    reconciled = (default['build'] == 'SUCCESS' and default['totals'] == original['totals']
-                  and services['all_passed'] and not any(deltas))
-    return dict(decision='HOLD', commit=commit, network=network, xml_run_bound=not legacy, ids_complete=complete,
-                baseline=original, default_linux=default, service_only=services, reconciled=reconciled,
-                strict_passed=reconciled and not default['totals']['skipped'] and not default['tests_skipped_projects'])
+    result, records = verify_pair(linux, original, expected, reference, legacy)
+    if compare_legacy is not None:
+        prior, previous = verify_pair(compare_legacy, original, expected, reference, True)
+        if result['network']['prefix'] == prior['network']['prefix']:
+            raise ValueError('이전 실행과 현재 실행 ID 중복')
+        changes = {}
+        for role, current, old in (
+            ('default', result['default_linux'], prior['default_linux']),
+            ('services', result['service_only'], prior['service_only']),
+            ('prerequisites', result['service_only']['prerequisites'], prior['service_only']['prerequisites']),
+        ):
+            changes[role] = dict(differences=differences(previous[role], records[role]),
+                                 skip_reason_differences=skip_differences(old['skip_reasons'], current['skip_reasons']))
+        match = not any(any(change.values()) for change in changes.values())
+        result['legacy_comparison'] = dict(previous=prior, changes=changes, cases_match=match)
+        result['ids_complete'] &= prior['ids_complete']
+        result['reconciled'] &= prior['reconciled'] and match
+        result['strict_passed'] &= result['reconciled']
+    return result
 
 
 def inventory(baseline, linux, hosted, services=None):
@@ -379,19 +452,22 @@ def main(argv=None):
     source.add_argument('--inventory', type=Path, help='전체 회귀 재집계: 로컬 원본 보관 경로')
     source.add_argument('--verify', type=Path, help='기본·서비스 사본을 함께 실행한 Linux 디렉터리')
     parser.add_argument('--baseline', type=Path, help='--verify의 원본 보관 경로 (기본 build/phase8/05)')
-    parser.add_argument('--legacy', action='store_true', help='--verify에서 실행 ID가 없는 이전 XML만 허용')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--legacy', action='store_true', help='--verify에서 실행 ID가 없는 이전 XML만 허용')
+    mode.add_argument('--compare-legacy', type=Path, help='실행 ID 없는 이전 Linux 기본·서비스 쌍과 대조')
     parser.add_argument('--linux', type=Path, help='Linux 기본 대조군 보관 경로')
     parser.add_argument('--services', type=Path, help='별도 서비스 실행 경로 (생략 시 --linux의 서비스 사본)')
     parser.add_argument('--hosted', type=Path, nargs=3, help='호스팅 원본·대조군·추가 진단 ZIP의 실행 ID 폴더')
     args = parser.parse_args(argv)
-    if (args.baseline or args.legacy) and not args.verify:
-        parser.error('--baseline·--legacy는 --verify와 함께 지정하세요.')
+    if (args.baseline or args.legacy or args.compare_legacy) and not args.verify:
+        parser.error('--baseline·--legacy·--compare-legacy는 --verify와 함께 지정하세요.')
     if (bool(args.inventory) != bool(args.linux) or bool(args.inventory) != bool(args.hosted)
             or args.services and not args.inventory):
         parser.error('--inventory·--linux·--hosted는 함께 지정하세요.')
     try:
         if args.verify:
-            result = verify(args.baseline or Path('build/phase8/05'), args.verify, legacy=args.legacy)
+            result = verify(args.baseline or Path('build/phase8/05'), args.verify, legacy=args.legacy,
+                            compare_legacy=args.compare_legacy)
         elif args.inventory:
             result = inventory(args.inventory, args.linux, args.hosted, args.services)
         elif args.local:

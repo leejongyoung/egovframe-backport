@@ -16,20 +16,35 @@
 
 `ValidWhenParserTokenTypes.java`의 첫 줄도 출력명으로 `ValidWhenParser.java`를 적는다. 그래서 헤더에서 클래스 이름을 추정하지 않는다. JavaCC의 `ValangParser.java`를 참조하는 클래스는 4개다. 보조 파일에는 버전 3.0과 4.0이 섞여 있다. 센터 소스와 포크 양쪽에 있는 생성 Java **11개를 그대로** 대조했으며, Git의 문법 두 개로 재생성한 결과가 아니다. 리소스는 센터 기본 JAR과 일치하는 Git 쪽을 기준으로 삼는다. 센터 소스 JAR의 리소스로 바꾸면 [여섯 파일에서 줄바꿈 외 차이](validation-inputs.md)가 난다.
 
+### 문법은 같지만 생성 명령은 미확인
+
+두 문법은 포크 `projects/validation/src/java/`, 4.3.2 `Presentation/spring-modules-validation/src/main/resources/`, 세 JAR의 루트에서 아래 경로로 찾았다. **포크·4.3.2·센터 기본 JAR·PavLab은 바이트까지 같고 센터 소스 JAR만 CRLF 차이**다. 생성 Java 11개도 포크 `src/java/`와 센터 소스 JAR에서 문법과 같은 패키지에 있고, 각각 줄바꿈만 다르다. 4.3.2 Git에는 대조할 생성 Java가 없다.
+
+| 상대 경로 | 포크 바이트 · SHA-256 | 센터 소스 바이트 · SHA-256 |
+|---|---|---|
+| `org/springmodules/validation/commons/validwhen/ValidWhenParser.g` | 7,714 · `403e5492dbbeb32e9889c0df4ff4d9e4ed19db2db404b54948422bb1f4551115` | 7,994 · `b790c2b1441e3061340232cc60c32618351650163d1d81b543797009764aabf9` |
+| `org/springmodules/validation/valang/parser/valang.jj` | 19,671 · `ac0f2e5bc0f3f943e8ea1bfcaee5d02dfb54ad96f3786481f0c1395ee021245c` | 20,278 · `1771403c22a6629d8dea90c003008cb59d83af8bb7f000d9e0a84eaab0c2eda8` |
+
+- **ANTLR:** 문법이 `ValidWhenParser`와 `ValidWhenLexer`를 선언한다. 두 Java와 `ValidWhenParserTokenTypes.java`의 헤더 셋 모두 입력명 `ValidWhenParser.g`와 `2.7.5 (20050128)`을 명시한다. 이 표시는 실행 파일 자체를 인증하지 않는다.
+- **JavaCC:** `valang.jj`의 `PARSER_BEGIN`·`PARSER_END`는 `ValangParser`다. `ValangParser`, `ValangParserConstants`, `ValangParserTokenManager`의 Java 헤더에는 입력 문법명과 버전이 없다. 문법의 `java.util.ArrayList` 등 개별 import와 `ValangParser.java`의 `java.util.*`도 그대로 같지 않다. 같은 패키지의 `ParseException`·`Token`·`TokenMgrError`는 헤더에 3.0, `JavaCharStream`·`SimpleCharStream`은 4.0을 적었다. 앞의 파서 관련 세 파일에 이름이 등장하지 않는 것은 `SimpleCharStream`이다. 다섯 보조 파일을 한 번에 만들었다거나 특정 JavaCC 버전으로 생성했다고 볼 수 없다.
+- **명령 근거:** 포크 `build/`, `projects/common-build/`, `projects/validation/` 바로 아래 XML·properties·txt와 4.3.2 루트·모듈 POM, 총 27개에서 `antlr`, `javacc`, 두 문법 파일명을 대소문자 구분 없이 검색했다. 포크 Validation Ivy·POM과 4.3.2 루트 POM의 ANTLR 의존성·속성만 나온다. Ivy의 2.7.6이나 루트의 3.5는 생성기 버전 근거가 아니다. 이 범위에서 생성 명령은 찾지 못했다. 외부 실행 여부는 알 수 없다. 재현 판정에는 공급자가 실제 사용한 문법 개정판, 도구 파일과 버전, 명령·옵션, 생성 후 수정 및 기존 보조 파일 재사용 기록이 필요하다.
+
 ### 클래스별 대응표 다시 만들기
 
 저장소 루트에서 [원본 트리와 센터 사본](validation-inputs.md), 아래의 포크 ZIP·PavLab JAR을 사용한다. [대조기](../tools/validation_origin.py)는 [릴리스 원장](releases.csv)과 [잠금 명세](evidence-lock.json)의 커밋·루트 POM을 [실행환경 원장](build-inputs.json)과 함께 확인한다. 루트·MVC POM, `RteFieldChecks.java`, 모듈 전체, 센터 3개, 포크 ZIP과 PavLab JAR을 읽는다. 센터와 Git 모듈 및 기본 JAR에 내장된 POM이 같은지도 확인한다. 다운로드·컴파일·모듈 수정은 없다.
 
 ```sh
-mkdir -p build/phase14/07 &&
-out=$(mktemp -d build/phase14/07/run-XXXXXXXX) &&
+mkdir -p build/phase15/07 &&
+out=$(mktemp -d build/phase15/07/run-XXXXXXXX) &&
 mise exec python@3.12.16 -- python -B -m tools.validation_origin \
   --source build/phase9/05/original/source43 --repository build/phase7/center \
   --historical build/phase9/01 >"$out/origin.json" &&
 jq '{decision, java, classes, generated_headers, mapping_sha256,
+     generation, generation_command_verified, build_mentions,
      field: .mapping["org/springmodules/validation/commons/FieldChecks.java"]}' "$out/origin.json"
 ```
 
+- `generation`은 문법별로 사본 경로·크기·해시·포크 대비 결과와 생성 Java별 연결 근거를 표시한다. `java`의 키로 `mapping`에서 원문을 대조한다. `mentioned_by`는 이름 검색이지 호출 증거가 아니다. `build_mentions`는 검색 파일별 일치 행이며 빈 객체는 해당 표현이 없다는 뜻이다. `generation_command_verified=false`는 재생성 미확인이다.
 - `mapping`의 키는 센터 Java 경로다. 값은 센터·포크 원문 SHA-256, 포크 모듈 내 실제 경로, 줄바꿈 대조, 생성 표시가 있는 경우 그 첫 줄, 참조 클래스별 경로·major·SHA-256이다. 키를 정렬하고 들여쓰기 2칸, 비ASCII 문자 유지, 끝 LF를 적용한 UTF-8 JSON의 SHA-256은 `5d2d4b79e7934fb1f76fa652275392d9f076129f273b2c3800cc59d33c34c2d5`다. 이 값은 보관본 기준이며 서명이 아니다.
 - 종료 0은 대응표 일치다. 파일 누락, 원장·해시 불일치, 소스와 클래스 연결 누락은 종료 1이다. `original_center_command_verified=false`는 그대로다. 센터가 사용한 소스 개정판, 생성 절차, 컴파일러·클래스패스와 조립 명령은 이 대응표나 [별도 재컴파일 결과](../verification/runtime/validation/ant/inputs.md)로 확정하지 않는다.
 

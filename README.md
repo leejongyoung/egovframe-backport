@@ -6,7 +6,7 @@
 
 [공식 이력](history/README.md) · [검토 목록](advisories/README.md) · [호환성 기준](compatibility/README.md) · [기여 절차](CONTRIBUTING.md)
 
-[Phase 14 · 영속 DB 전환과 복귀](contribution/phase14.md) · [통합 업무 포털 실행](verification/transition/portal/README.md) · [Phase 13 · 최초 통합](contribution/phase13.md)
+[통합 업무 포털 실행](verification/transition/portal/README.md) · [Phase 14 · 영속 DB 전환과 복귀](contribution/phase14.md) · [Phase 13 · 최초 통합](contribution/phase13.md)
 
 같은 신청·승인 업무를 공개 Boot 3.5.16과 4.1.4에서 비교한다. 네 시험 스타터를 함께 넣되 인증은 Security가 담당하고, Access는 같은 DB를 읽는 서비스로 연결한다. 로컬 예제의 성공은 기존 BOM을 바꾸기만 하면 호환된다는 뜻도, 센터 배포 승인을 받았다는 뜻도 아니다.
 
@@ -18,6 +18,19 @@
 | 이번 차수에 어떤 권고를 검토할까? | [신규 공개 권고](advisories/egov.3.csv) | 2026-11-17 공지 이후 11-19·12-17에 공개된 Spring 권고 148건입니다. 범위 밖인 항목도 제외 근거와 함께 보존합니다. |
 | 이전 권고가 다른 계열에서만 조치됐나? | [이전 권고 재검토](advisories/prior.csv) | 별도로 선별한 28건입니다. 공식 목록에 없다는 이유만으로 미조치로 판정하지 않습니다. |
 | 어떤 버전과 모듈을 비교했나? | [실행환경 기준](compatibility/runtime.csv) · [BOM 모듈](compatibility/bom.csv) | 릴리스 태그의 관리 버전과 실제 애플리케이션에 포함된 라이브러리는 다를 수 있습니다. |
+
+## Phase 15 · 원본 재현과 쓰기 중지 후 복귀
+
+[이전 단계에서 정한 네 가지 조건](contribution/phase14.md#60--phase-15에서-보류를-다시-판단할-순서)을 따로 확인한다. **4.3.2·5.1.0-Beta-2·`egov.3` 모두 배포 보류**다. 번호는 작업 범위이지 시험 통과 수가 아니다.
+
+| 범위 | 확인할 내용 | 근거와 한계 |
+| --- | --- | --- |
+| 01–16 | 어떤 원본을 다시 빌드해야 하는가? | [공식 게시 파일](artifacts/changes.md) 11개가 보관본과 일치했다. [소스 JAR](artifacts/source-comparison.md) 31개 중 24개는 Beta-2에만, 7개는 두 Beta에 모두 일치한다. 게시 시각·실제 커밋·조립 명령은 [공급자 기록](contribution/supplier.md)이 필요하다. |
+| 17–32 | 실제 대상 OS에서 어떤 시험을 실행했는가? | [사례별 근거](verification/runtime/native/cases.md)와 [프로젝트 단위 결과](verification/runtime/native/comparison.md)를 구분한다. Linux나 Apple Silicon 결과로 Windows·Intel macOS의 누락을 채우지 않는다. |
+| 33–48 | 복원할 때 백업 뒤 확정한 업무를 잃지 않는가? | [쓰기 중지 방식](verification/transition/portal/README.md#전환-중-쓰기를-중지하고-원본으로-복귀하기)은 복귀 전까지 변경을 받지 않는다. 중지 중 요청을 자동으로 재처리하지 않는다. [기존 방식](contribution/phase14.md)은 백업 이후 이행판의 승인이 사라지는 대조군이다. |
+| 49–64 | 같은 파일로 배포 여부를 판단했는가? | [권리](upstream/permissions.md), [명세](sbom/portal.md), [서명 여부](artifacts/portal-observation.md)를 분리한다. [검토서](contribution/candidate.md)와 [현황판](contribution/candidate-board.md)의 통합 시험은 [외부 전달 동의](contribution/approval.md)나 공식 배포 승인이 아니다. |
+
+[Validation 조립물](artifacts/reproduction43.md)은 센터 리소스 10개가 같아도 클래스는 418개 중 209개만 일치한다. [MVC의 남은 차이](artifacts/mvc-delta.md)와 [포장 시각](artifacts/reproduction51.md)을 따로 대조한다. 조립이나 ZIP 표준화로 일치한 파일을 원본 재현으로 집계하지 않는다.
 
 ## Phase 12 · 실제 스타터로 검증한 전환 범위
 

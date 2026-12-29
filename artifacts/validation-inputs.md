@@ -1,6 +1,6 @@
 # 실행환경 4.3.2 · validation 0.9의 빌드 입력 대조
 
-2026-12-29 KST · `org.egovframe.rte:spring-modules-validation:0.9`
+2026-12-30 KST · `org.egovframe.rte:spring-modules-validation:0.9`
 
 **Git 모듈과 센터 기본 JAR의 리소스 10개는 경로와 바이트가 모두 같다. 하지만 Git 모듈에는 Java 소스도 클래스도 없다.** 센터는 별도 소스 JAR에 Java 314개를 제공한다. 기본 JAR에 든 클래스 418개를 어느 소스·의존성·생성 절차로 만들고 리소스와 합쳤는지는 같은 POM만으로 확인할 수 없다.
 
@@ -41,6 +41,28 @@
 두 TLD 모두 바이트가 다르지만 `tag_bodies`에서 본문 선언이 달라지는 태그는 하나다. `META-INF/valang.tld`의 `codebase`는 소스 JAR에서 문자열 `None`, [Git](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/spring-modules-validation/src/main/resources/META-INF/valang.tld#L13-L15)과 기본 JAR에서 `empty`다. 같은 파일의 `validate`는 모두 `JSP`, `spring-commons-validator.tld`의 `javascript`는 모두 `empty`다. 소스 JAR로 리소스를 덮어쓰지 않는다. 본문 선언 대조만으로 JSP 동작까지 판단하지 않는다.
 
 센터 소스 JAR의 첫 줄에는 `ValidWhenLexer`, `ValidWhenParser`, `ValidWhenParserTokenTypes` 3개에 `ANTLR 2.7.5 (20050128)` 표시가 있다. `ValangParser`·상수·토큰 관리자 등 8개에는 JavaCC 생성 표시가 있고 보조 파일에 `Version 3.0`과 `Version 4.0`이 섞여 있다. 문법 파일이 Git에 있어도 POM에는 생성 실행이 없다. `FieldChecks.java` 자체도 Commons Logging·Validator, Spring `Errors`, `ValidWhenLexer`·`ValidWhenParser`를 가져온다. `import`만으로 의존성 버전과 실제 클래스패스를 정할 수 없다.
+
+## 마지막에 어느 리소스를 덮어썼는가
+
+**네 후보 중 Git을 마지막에 적용한 16가지 순서만 센터 기본 JAR과 10/10 일치한다.** Git 단독도 포함되므로 먼저 다른 파일을 복사했는지, 복사했다면 어느 순서였는지는 알 수 없다. 기본 JAR은 정답 대조에만 쓰고 입력 후보에서 제외했다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m tools.validation_inputs \
+  --source build/phase9/05/original/source43 --repository build/phase7/center \
+  --historical build/phase9/01
+```
+
+`--historical`은 센터 소스 JAR(`sources`)과 Git(`git`)에 [공개 포크의 태그 ZIP과 PavLab 보관 JAR](validation-sources.md)(`tag`, `pavlab`)을 추가한다. `tag.zip`과 `spring-modules-validation-0.9.jar`는 [기존 기준](../verification/runtime/validation/recipe.py)의 크기와 SHA-256을 확인했다. 이 옵션을 빼면 두 입력의 단독·정방향·역방향만 비교한다.
+
+각 후보를 한 번 이하로 쓰고 빈 조합을 뺀 64가지 순서에서 메모리로 같은 경로의 앞 파일을 뒤 파일로 교체했다. 네 후보 모두 같은 10개 경로를 담고 있다. `resource_overlays.variants`에서 경로별 원본 바이트(`bytes`)와 CRLF만 LF로 바꾼 경우(`lf`)의 동률을 따로 읽는다.
+
+| 위 표의 파일군 | 원본 바이트로 구별되는 묶음 (`=`는 구별 불가) | 줄바꿈 통일 후 |
+| --- | --- | --- |
+| `spring.handlers`, `placeholder.txt` | 모두 같음 | 모두 같음 |
+| `ValidWhenParser.g`, `valang.jj` | 기본 JAR = Git = 태그 = PavLab / 소스 JAR | 모두 같음 |
+| TLD 2개, `spring.schemas`, XSD 2개, JS 1개 | 기본 JAR = Git / 태그 = PavLab / 소스 JAR | 기본 JAR = Git / 태그 = PavLab = 소스 JAR |
+
+마지막 여섯 파일은 **각각 하나만으로도** 세 가지 원본 결과를 구별한다. `resource_overlays.outcomes`는 일치 건수가 아니라 경로와 원본 바이트 전체가 같은 `orders`를 묶는다. `sources`가 마지막인 16가지는 2/10, `tag` 또는 `pavlab`이 마지막인 32가지는 4/10이다. 예컨대 `pavlab → git`과 `sources → git`은 같지만 역순은 각각 4/10과 2/10으로 다르다. 줄바꿈을 통일하면 역순 두 결과도 4/10으로 같아진다. 이 비교는 파일별 선별 복사·변환, 클래스 조립이나 공급자의 실제 명령을 입증하지 않는다. 재현 판정은 **HOLD**다.
 
 ## Git 모듈만 독립 빌드하기
 

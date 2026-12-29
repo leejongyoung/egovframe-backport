@@ -1,4 +1,4 @@
-# 19 · Beta-2 Batch 파일 자원 해제와 롤백
+# 20 · Beta-2 Batch 파일 복구와 핸들 해제
 
 2026-12-29 KST · 비공개 · HOLD. [원래 시험](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/core/item/file/EgovSafeFlatFileItemWriterChunkRetryTest.java#L40-L74)과 기존 [finally 대조군](../windows-retry.patch)을 비교했다. [제품 writer](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Batch/org.egovframe.rte.bat.core/src/main/java/org/egovframe/rte/bat/core/item/file/EgovSafeFlatFileItemWriter.java)는 두 쪽 모두 변경하지 않았다.
 
@@ -39,7 +39,19 @@ Windows x64는 두 ZIP을 [원장](../../native/runs.csv)·패치 지문·미통
 | `가나` (7 B) | `COMPLETED` · 2 · 0 | 같은 파일 식별자로 두 줄 14 B가 최종 경로에 남음 |
 | `가나!` (8 B) | `FAILED` · 1 · 1, `WriteFailedException` | 첫 커밋도 게시하지 않음. 기존 `OLD` + LF 4 B 유지 |
 
-두 경로 모두 JUnit 후처리 **전에** 임시 경로가 사라지고 해당 파일의 열린 핸들이 없어야 한다. Linux 실행은 독립 시험 8건(기존 6건과 Step 실행 2건), 원본 `EgovSafeFlatFileItemWriterTest` 5건, 원본·`finally` 재시도 시험 각 1건과 관측 사본 두 경로씩을 대조한다. 예상한 `FAILED`는 독립 시험 실패가 아니며 Windows 재검증이나 승인 근거도 아니다.
+두 경로 모두 JUnit 후처리 **전에** 임시 경로가 사라지고 해당 파일의 열린 핸들이 없어야 한다. 예상한 `FAILED`는 독립 시험 실패가 아니다.
+
+## 두 건씩 쓰는 Step의 실패와 복구 (Phase 15 · 20)
+
+`LINE-1`, `LINE-2`, `LINE-3`, `가나`를 순서대로 쓴다. 각 행은 UTF-8과 LF로 7 B다. 첫 청크 커밋 뒤와 다음 청크 롤백 직후(`afterChunkError`)에 임시 파일은 **첫 두 줄 14 B만** 담고 같은 핸들이 열려 있어야 한다. 최종 경로는 여전히 기존 `OLD` + LF다.
+
+| 조건 | 기대값 |
+| --- | --- |
+| 한도 27 B, 두 번째 청크까지 합계 28 B | 제품 writer가 두 번째 청크 전체를 쓰기 전에 `WriteFailedException`. 2건 쓰기·1회 커밋·1회 롤백. 같은 경로에서 두 번 실패해도 매번 기존 파일 식별자와 4 B 원문 유지 |
+| 실패 뒤 한도 28 B로 전체 재실행 | 기존 파일을 초기화하지 않고 새 writer로 첫 행부터 다시 처리. 롤백 없이 네 줄 28 B를 한 번씩 게시. `saveState=false`이므로 체크포인트 이어쓰기가 아님 |
+| 한도 28 B, 제품 writer가 두 번째 청크를 버퍼에 쓴 **뒤** 시험용 위임 코드에서 한 번 `IOException` 발생 | Spring Batch `faultTolerant`가 같은 Step에서 한 번 롤백하고 두 번째 청크만 다시 씀. 시도 순서 1·2 → 3·4 → 3·4, 최종 쓰기 4건. 전체 재실행과 동일한 바이트·순서 |
+
+모든 Step 반환 직후 임시 경로와 열린 핸들이 없어야 한다. Linux에서 독립 시험 10건, 원본 `EgovSafeFlatFileItemWriterTest` 5건, 원본·`finally` 재시도 시험 각 1건과 관측 사본 두 경로씩을 대조한다. `/proc/self/fd` 관측은 Linux 전용이다. 과거 Windows ZIP에는 이 두 건씩 쓰는 시험이 없으며 Windows 파일 잠금·UNC, Intel macOS, 프로세스 강제 종료 후 복구나 영속 DB 재시작은 판정하지 않는다. **HOLD 유지**.
 
 ## 재실행
 
@@ -51,4 +63,4 @@ mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-clo
 mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-close.run
 ```
 
-[실행기](run.py)는 `build/phase8/05/source51`의 Batch 입력 지문을 [기존 검사](../windows_batch.py)로 대조하고 해당 시험 XML의 `repo` 의존성과 JUnit Platform Launcher 1.12.2를 쓴다. `build/phase9/12/line51-arm64.iid`의 로컬 이미지에서 네트워크 없이 필요한 소스만 컴파일한다. `build/phase14/19` 아래 임시 사본과 컨테이너 임시 공간만 쓴다. 종료 0은 선택한 대조 결과 일치, 1은 JVM 실행·단언 실패, 2는 입력·준비·컴파일 오류다.
+[실행기](run.py)는 `build/phase8/05/source51`의 Batch 입력 지문을 [기존 검사](../windows_batch.py)로 대조하고 해당 시험 XML의 `repo` 의존성과 JUnit Platform Launcher 1.12.2를 쓴다. `build/phase9/12/line51-arm64.iid`의 로컬 이미지에서 네트워크 없이 필요한 소스만 컴파일한다. `build/phase15/20` 아래 임시 사본과 컨테이너 임시 공간만 쓴다. 종료 0은 선택한 대조 결과 일치, 1은 JVM 실행·단언 실패, 2는 입력·준비·컴파일 오류다.

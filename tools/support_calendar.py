@@ -15,7 +15,7 @@ from .provenance import unique_object
 from .release_history import fetch
 from .triage import iso_date
 
-REVIEWED = '2026-12-29'
+REVIEWED = '2026-12-30'
 PROJECTS = ('Spring Boot', 'Spring Framework', 'Spring Security', 'Spring Integration')
 FIELDS = 'project generation initial oss_end enterprise_end oss_date notice enterprise_example'.split()
 MONTHS = {'initial': 'initialRelease', 'oss_end': 'ossSupportEnd', 'enterprise_end': 'enterpriseSupportEnd'}
@@ -29,6 +29,8 @@ BOMS = {
 }
 CENTER = {'4.3.2': ('4.x', '2029-06'), '5.1.0-Beta-2': ('5.x', '2032-06')}
 CENTER_NOTICE = 'https://open.egovframe.org/oc/support/noticeItem.do?nttId=21217'
+ENTERPRISE_POLICY = ('https://techdocs.broadcom.com/us/en/truesource-software/platform/'
+                     'truesource-spring-enterprise/commercial/tse/support-lifecycle.html')
 
 
 def generation(version):
@@ -39,6 +41,12 @@ def generation(version):
 
 def source(project):
     return f"https://spring.io/page-data/projects/{project.lower().replace(' ', '-')}/page-data.json"
+
+
+def notice_date(at, notice):
+    match = re.fullmatch(r'https://spring\.io/blog/([0-9]{4}/[0-9]{2}/[0-9]{2})/[a-z0-9-]+/?', notice)
+    require(match, at, '게시일이 있는 Spring 블로그 공지 필요')
+    return iso_date(match[1].replace('/', '-'))
 
 
 def validate_period(at, row):
@@ -52,8 +60,8 @@ def validate_period(at, row):
         require(notice == '-', at, '종료 공지의 날짜 누락')
     else:
         iso_date(day)
-        require(initial <= day[:7] <= enterprise and notice.startswith('https://spring.io/blog/'),
-                at, '종료 공지 날짜 또는 출처 오류')
+        notice_date(at, notice)
+        require(initial <= day[:7] <= enterprise, at, '종료 공지 날짜 오류')
 
 
 def schedules(root):
@@ -119,8 +127,9 @@ def render(as_of, root=catalog.ROOT):
                 if example != '-' else '미확인'
             report.append(f'| {line} | {family} {end} ({status(as_of, end)}) | {project} | `{version}` | {key[1]} | {ref} |')
     report.extend([
-        '', f'[센터 공지 전재]({CENTER_NOTICE})는 계열 단위다. 개별 태그·베타의 보장 기한과 다음 백포팅 일정은 미확인이다. '
-        '상용판 번호는 확인일의 문서 예시로, 계약 자격이나 센터 조합 지원을 뜻하지 않는다.', '',
+        '', f'[2026-11-13 사무국 공지]({CENTER_NOTICE})는 계열 단위다. 개별 태그·베타의 보장 기한과 다음 백포팅 일정은 미확인이다. '
+        'Enterprise 종료 월과 문서 예시는 계약 기간·사용 자격·센터 조합 지원을 뜻하지 않는다. '
+        '4.3.2·5.1.0-Beta-2와 `egov.3` 모두 HOLD다.', '',
         '## 공개 Boot BOM 비교', '',
         '| Boot 원본 POM | Framework | Security | Integration |', '| --- | --- | --- | --- |',
     ])
@@ -129,18 +138,26 @@ def render(as_of, root=catalog.ROOT):
         report.append(f'| [{boot}]({url}) | ' + ' | '.join(deps) + ' |')
     report.extend([
         '', '## Spring 공개 지원표와 종료 공지', '',
-        '| 제품 | 계열 | 최초 공개 | OSS 종료 월 | OSS 종료일·발표일 | OSS 비교 | Enterprise 종료 월 | Enterprise 비교 |',
-        '| --- | --- | --- | --- | --- | --- | --- | --- |',
+        '| 제품 | 계열 | 최초 공개 | OSS 종료 월 | 표 기준 | 공지 게시일 | 공지 기준일 | 공지 기준 | Enterprise 종료 월 | Enterprise 비교 |',
+        '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ])
     for (project, series), row in rows.items():
         initial, oss, enterprise = row['initial'], row['oss_end'], row['enterprise_end']
         day = row['oss_date']
-        event = f"[{day}]({row['notice']})" if day != '-' else '미확인'
-        report.append(f'| [{project}]({source(project)}) | {series} | {initial} | {oss} | {event} | '
-                      f"{status(as_of, day if day != '-' else oss, initial)} | {enterprise} | "
-                      f'{status(as_of, enterprise, initial)} |')
+        event = '미확인 | - | -'
+        if day != '-':
+            posted = notice_date((project, series), row['notice'])
+            if day == posted.isoformat():
+                comparison = '종료 발표 전' if as_of < posted else '종료 발표일' if as_of == posted else '종료 발표 후'
+                event = f"[{posted}]({row['notice']}) | 게시일 | {comparison}"
+            else:
+                event = f"[{posted}]({row['notice']}) | {day} | {status(as_of, day, initial)}"
+        report.append(f'| [{project}]({source(project)}) | {series} | {initial} | {oss} | '
+                      f'{status(as_of, oss, initial)} | {event} | {enterprise} | {status(as_of, enterprise, initial)} |')
     report.extend([
         '', 'OSS는 명시한 종료일 또는 종료 발표일을 우선하고, 없으면 월만 비교한다. 종료 월 안에서는 일자를 추정하지 않는다. '
+        f'[Broadcom의 Boot 2.7.0 예시]({ENTERPRISE_POLICY})는 2023-06-30이지만 2.7.18 종료 발표는 2023-11-23이다. '
+        '발표 전까지 지원을 보장했다는 뜻은 아니다. '
         '[Integration 5.5.20 최종 OSS 발표](https://spring.io/blog/2023/11/22/spring-integration-6-2-goes-ga)는 '
         '지원표의 종료 월보다 늦지만 별도 종료일은 명시하지 않았다.', '',
         '[Spring 지원 정책](https://spring.io/support-policy/)과 센터 지원은 별개다. '

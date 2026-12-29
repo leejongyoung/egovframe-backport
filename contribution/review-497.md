@@ -1,8 +1,8 @@
 # 실행환경 #497 — Surefire 탐색 복구와 출력 격리
 
-**2026-12-29 22:49–22:51 KST · Phase 14-56 · 리뷰 대기 유지(HOLD).** [공식 #497](https://github.com/eGovFramework/egovframe-runtime/pull/497)은 열린 일반 PR입니다. 충돌은 없지만(`MERGEABLE`) 리뷰가 필요하고 병합은 차단돼 있습니다(`REVIEW_REQUIRED`·`BLOCKED`). 새 요청이 없어 추가 댓글·수정 커밋·별도 PR을 보류합니다. 새 리뷰가 오면 먼저 대상 SHA와 미해결 대화를 확인하고, 파티션 관련 요청은 #497에서 다룹니다. GraphQL `closingIssuesReferences`에 연결된 [#515](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/515)는 아직 열려 있고 댓글은 0건입니다. [#516](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/516)은 미병합 종료 상태입니다.
+**2026-12-30 01:18–01:19 KST · 리뷰 대기 유지(HOLD).** [공식 #497](https://github.com/eGovFramework/egovframe-runtime/pull/497)은 열림·초안 아님·미병합입니다. 충돌은 없지만(`MERGEABLE`) 리뷰가 필요하고 병합은 차단돼 있습니다(`REVIEW_REQUIRED`·`BLOCKED`). 새 요청이 없어 추가 댓글·수정 커밋·별도 PR을 보류합니다. 새 리뷰가 오면 먼저 대상 SHA와 미해결 대화를 확인하고, 파티션 관련 요청은 #497에서 다룹니다.
 
-**19:44 KST 대비 변경 없음.** 기준·제출·임시 병합 SHA와 리뷰·공식 검사 수가 그대로입니다. [일반 댓글 6건](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/497/comments?per_page=100)의 ID·작성자·본문·작성 및 수정 시각과 [타임라인 35건](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/497/timeline?per_page=100)의 이벤트 순서도 저장한 응답과 일치합니다. 마지막은 [12:28:11 작성자 댓글](https://github.com/eGovFramework/egovframe-runtime/pull/497#issuecomment-8172997817)로, [PR 최종 갱신 시각](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/497)과 같습니다.
+**12월 29일 22:49–22:51 KST 대비 변경 없음.** 기준·제출·임시 병합 SHA와 리뷰·공식 검사 수가 그대로입니다. [일반 댓글 6건](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/497/comments?per_page=100)과 [타임라인 35건](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/497/timeline?per_page=100)의 응답도 저장본과 일치합니다. 마지막은 [12월 29일 12:28:11 작성자 댓글](https://github.com/eGovFramework/egovframe-runtime/pull/497#issuecomment-8172997817)로, [PR 최종 갱신 시각](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/497)과 같습니다.
 
 이번에는 공개 메타데이터만 조회했습니다. [포크 단독 검증본 6차 작업 목록](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs/52429728319/attempts/6/jobs?per_page=60&page=1)에서 55개 중 Windows 시험 3개만 실패해 시험 작업은 **6/9 성공**입니다. 복구한 36건의 **9/9 환경 통과**는 이전 XML 대조 결과입니다. 공식 빌드 결과는 미확인입니다.
 
@@ -18,7 +18,7 @@
 | --- | ---: | ---: | ---: |
 | 공식 저장소 · 제출 HEAD | [0](https://api.github.com/repos/eGovFramework/egovframe-runtime/actions/runs?head_sha=2d30f4c4f0c25d47692ab67bdeb7c59f59021111) | [0](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111/check-runs) | [0](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111/status) |
 | 공식 저장소 · 임시 병합 커밋 | [0](https://api.github.com/repos/eGovFramework/egovframe-runtime/actions/runs?head_sha=93f203757517578de375ee72eae4966074b2946e) | [0](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/93f203757517578de375ee72eae4966074b2946e/check-runs) | [0](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/93f203757517578de375ee72eae4966074b2946e/status) |
-| 포크 · 제출 HEAD (이전 기록) | [0](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs?head_sha=2d30f4c4f0c25d47692ab67bdeb7c59f59021111) | [0](https://api.github.com/repos/leejongyoung/egovframe-runtime/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111/check-runs) | [0](https://api.github.com/repos/leejongyoung/egovframe-runtime/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111/status) |
+| 포크 · 제출 HEAD | [0](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs?head_sha=2d30f4c4f0c25d47692ab67bdeb7c59f59021111) | [0](https://api.github.com/repos/leejongyoung/egovframe-runtime/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111/check-runs) | [0](https://api.github.com/repos/leejongyoung/egovframe-runtime/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111/status) |
 
 GitHub가 계산한 [임시 병합 커밋 `93f20375`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/commits/93f203757517578de375ee72eae4966074b2946e)의 부모는 `89b47b26`과 `2d30f4c4`입니다. [제출본](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111)과 Git 트리(`d06fc429`)가 같지만 실제 병합된 것은 아닙니다.
 
@@ -32,7 +32,7 @@ GitHub가 계산한 [임시 병합 커밋 `93f20375`](https://api.github.com/rep
 
 ## 단독 검증과 Windows 동시 적용 대조
 
-포크의 [최신 실행 `c6ce9dfc`](https://github.com/leejongyoung/egovframe-runtime/actions/runs/52441207296)은 `work`에서 PR 현황·제출 커밋·파일을 확인한 작업입니다. 성공했지만 테스트를 다시 실행하지는 않았습니다.
+포크의 [`work` 실행 `c6ce9dfc`](https://github.com/leejongyoung/egovframe-runtime/actions/runs/52441207296)은 PR 현황·제출 커밋·파일을 확인한 작업입니다. 1차에 성공했지만 테스트를 다시 실행하지는 않았습니다. [단독 검증 실행](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs/52429728319)의 1–6차는 모두 `7e3c6adf`이며 [2차만 취소](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs/52429728319/attempts/2), 나머지 5회는 실패입니다. 아래 시험 집계는 6차에 표시된 작업만 셉니다.
 
 포크의 [전체 검증본 `7e3c6adf`](https://github.com/leejongyoung/egovframe-runtime/compare/2d30f4c4f0c25d47692ab67bdeb7c59f59021111...7e3c6adf85729ab3428e50e388eda46191b08545)과 [Excel 검증본 `fbda380a`](https://github.com/leejongyoung/egovframe-runtime/compare/2d30f4c4f0c25d47692ab67bdeb7c59f59021111...fbda380ae2aa851551710eda994daf363ccd7a63)는 각각 제출 HEAD에 워크플로와 Maven 설정만 추가했습니다. 아래에서 **단독**은 #508을 섞지 않았다는 뜻입니다.
 
@@ -94,18 +94,27 @@ GitHub가 계산한 [임시 병합 커밋 `93f20375`](https://api.github.com/rep
 
 ## 두 PR의 조회 기록 대조
 
-공식 저장소의 PR과 임시 병합, **그 PR의 작성자 포크**만 비교합니다. 루트에서 아래 Bash로 새 폴더에 공개 메타데이터를 저장합니다. `gh`는 GET만 사용하며 저장소를 내려받지 않습니다. 원시 응답은 비공개로 보관합니다.
+공식 저장소의 PR과 임시 병합, **그 PR의 작성자 포크**만 비교합니다. 루트에서 아래 Bash로 새 폴더에 공개 메타데이터를 저장합니다. `gh`는 REST GET과 GraphQL 조회만 사용하며 저장소를 내려받지 않습니다. 원시 응답은 비공개로 보관합니다.
 
 ```bash
 set -e
-mkdir -p build/phase14/56
-d=$(mktemp -d build/phase14/56/github.XXXXXXXX)
+mkdir -p build/phase15/56
+d=$(mktemp -d build/phase15/56/github.XXXXXXXX)
 echo "$d"
 up=eGovFramework/egovframe-runtime
 fork=leejongyoung/egovframe-runtime
 get() { gh api --hostname github.com -X GET "repos/$2/$3" >"$d/$1.json"; }
 get base "$up" git/ref/heads/main
 base=$(jq -er .object.sha "$d/base.json")
+gh api --hostname github.com graphql -f query='
+  query { repository(owner:"eGovFramework", name:"egovframe-runtime") {
+    a:pullRequest(number:497){...pr} b:pullRequest(number:508){...pr}
+  }}
+  fragment pr on PullRequest {
+    number state merged mergeable mergeStateStatus canBeRebased reviewDecision headRefOid baseRefOid
+    reviewThreads(first:100){totalCount nodes{isResolved}} reviews(first:100){totalCount}
+    commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}
+  }' >"$d/review.json"
 for n in 497 508; do
   get "$n-pr" "$up" "pulls/$n"
   head=$(jq -er .head.sha "$d/$n-pr.json")
@@ -153,8 +162,15 @@ for n, branch, head, merge, count, last in (
 
     p = read(f"{n}-pr")
     up = "eGovFramework/egovframe-runtime"
-    check(p["number"] == n and p["state"] == "open" and not p["draft"] and
+    check(p["number"] == n and p["state"] == "open" and not p["draft"] and not p["merged"] and
           p["mergeable"] is True and p["mergeable_state"] == "blocked", "상태")
+    g = read("review")["data"]["repository"]["a" if n == 497 else "b"]
+    check((g["number"], g["baseRefOid"], g["headRefOid"]) == (n, base, head) and
+          g["state"] == "OPEN" and not g["merged"] and g["mergeable"] == "MERGEABLE" and
+          g["mergeStateStatus"] == "BLOCKED" and g["reviewDecision"] == "REVIEW_REQUIRED" and
+          g["reviews"]["totalCount"] == g["reviewThreads"]["totalCount"] == 0 and
+          g["commits"]["nodes"] == [{"commit": {"oid": head, "statusCheckRollup": None}}],
+          "GraphQL 리뷰·병합·검사")
     for key, repo, ref, sha in (("base", up, "main", base),
                                ("head", "leejongyoung/egovframe-runtime", branch, head)):
         r = p[key]
@@ -182,4 +198,4 @@ for n, branch, head, merge, count, last in (
 PY
 ```
 
-이 비교는 지정한 시점의 REST 응답에 한정됩니다. 답변 직전에는 GraphQL `reviewDecision`·`reviewThreads`(해결 여부 포함), 공식 타임라인과 새 검사의 실제 결론도 다시 읽습니다. `pending`만으로 실행 중이라고 답하지 않습니다.
+이 비교는 지정한 시점의 REST·GraphQL 응답에 한정됩니다. 답변 직전에는 리뷰·대화(해결 여부 포함), 공식 타임라인과 새 검사의 실제 결론도 다시 읽습니다. `pending`만으로 실행 중이라고 답하지 않습니다.
