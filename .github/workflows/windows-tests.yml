@@ -56,7 +56,7 @@ jobs:
           git init --bare -q $db
           git -C $db fetch --no-tags --depth=1 https://github.com/eGovFramework/egovframe-runtime.git "${tag}:${tag}"
           if ((git -C $db rev-parse "$tag^{commit}") -ne $rev) { throw '태그 대상 불일치' }
-          git -C $db -c core.autocrlf=false archive -o "$run/runtime.tar" $rev
+          git -C $db -c core.autocrlf=false -c core.eol=lf archive -o "$run/runtime.tar" $rev
           tar -xf "$run/runtime.tar" -C $src
           $cases = python -X utf8 -m tools.windows_cases --source $src --selector
           if ($LASTEXITCODE -ne 0 -or !$cases) { throw '원본 시험 선택 실패' }
