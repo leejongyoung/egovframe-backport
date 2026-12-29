@@ -1,5 +1,7 @@
 # 센터 빌드의 소스 JAR 확인
 
+이 표는 소스 JAR의 **파일명**을 조사한 기준 기록입니다. 이후 [고지 본문 대조](notices.md)는 바이너리까지 포함하고 제3자 접두사가 붙은 고지 파일도 읽으므로 집계가 다릅니다. 파일은 [검증 캐시](cache.md)에만 보관하고, [소스·바이너리 대응](pairing.md)은 별도 근거로 확인합니다.
+
 2026-12-29에 [관리 좌표](../artifacts/coordinates.csv)별로 [공식 Maven 저장소](https://maven.egovframe.go.kr/maven/)의 `artifact-version-sources.jar`를 조회했습니다. [결과](sources.csv)의 한 행은 태그 수와 무관하게 `group,artifact,version` 한 조합입니다.
 
 | 차수 | 소스 JAR 확인 | 그중 라이선스·고지 파일명 확인 | 404·410 | 확인 불가 | BOM 제외 |

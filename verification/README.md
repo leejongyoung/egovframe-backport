@@ -2,6 +2,15 @@
 
 두 빌드가 `src/test/java/org/egovframe/backport/`의 `FrameworkTest`, `SecurityTest`, `IntegrationTest`를 JUnit 4.13.2로 실행한다. Spring Boot, 웹 서버, 배포 대상, 계정은 필요 없다. 이 시험은 선택한 라이브러리 조합의 동작을 비교하며 실제 애플리케이션의 호환성이나 보안 조치 효과를 증명하지 않는다.
 
+## 전체 조합 검사
+
+저장소 루트에서 `python3 -m tools.run_matrix`를 실행하면 [JDK 표](jdks.csv)에서 제외한 한 조합을 뺀 7개를 차례로 실행한다. 기준 조합에는 Maven 3.9.16, 탐색 조합에는 Gradle 9.9.4를 사용한다. Python 3.12 이상과 JDK 8·17·21·25가 필요하다. `python3 -m tools.jdks --require 8 17 21 25`로 먼저 확인할 수 있다.
+
+실행할 때마다 `build/verification/run-…/`을 새로 만들어 조합별 시험 XML과 로컬 클래스 경로를 분리한다. Maven은 빈 설정과 기본 `~/.m2/repository`를, Gradle은 프로젝트의 `build/verification/gradle` 캐시를 사용한다. 의존성이 없으면 공식 저장소에 접속한다. 첫 실패에서 중단하므로 이전 실행의 통과 결과가 새 보고서에 섞이지 않는다. 실행 중 같은 프로젝트에서 다른 `clean` 작업을 하지 않는다.
+
+- [공통 회귀 시험](regression.md)의 결과와 실제 시험 JVM은 [조합 보고서](matrix.md) `matrix.md`로 확인한다. 기준 JVM의 실제 클래스 경로 SBOM은 해당 실행의 `sbom/`에 저장한다. 절대 경로가 포함된 자료는 공유하지 않는다.
+- [Tomcat 9·10.1](tomcat/README.md)과 [공식 예제](sample/README.md)는 별도 Maven 프로젝트다. 공통 시험의 통과 횟수에 두 통합 시험을 합치지 않는다. 각각의 실행 조건과 확인 범위를 참고한다.
+
 ## 실행
 
 `verification/`에서 **한 번에 한 계열만** 선택한다. Maven 3.9.16과 Gradle 9.9.4를 기준으로 하며 래퍼는 포함하지 않는다. 두 도구를 같은 JDK에서 먼저 비교하려면 JDK 17을 사용한다.

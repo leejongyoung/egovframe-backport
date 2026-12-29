@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>org.egovframe.backport</groupId>
+  <artifactId>sample-verification</artifactId>
+  <version>1.0.0</version>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.install.skip>true</maven.install.skip>
+    <maven.deploy.skip>true</maven.deploy.skip>
+    <line43.active>false</line43.active>
+    <line51.active>false</line51.active>
+    <selected.lines>${line43.active}:${line51.active}</selected.lines>
+    <sample.path>egovframework/example/cmmn/web/${sample.file}</sample.path>
+  </properties>
+
+  <profiles>
+    <profile>
+      <id>line43</id>
+      <properties>
+        <line43.active>true</line43.active>
+        <line>line43</line>
+        <maven.compiler.release>8</maven.compiler.release>
+        <jdk.range>[1.8,1.9)</jdk.range>
+        <servlet.group>javax.servlet</servlet.group>
+        <servlet.version>4.0.1</servlet.version>
+        <egov.framework>5.3.39-egov.2</egov.framework>
+        <mvc.artifact>org.egovframe.rte.ptl.mvc</mvc.artifact>
+        <mvc.version>4.3.2</mvc.version>
+        <mvc.sha256>400383d531467c826bf5a411a273fae92d0180e276f5734056952f8d6610882b</mvc.sha256>
+        <sample.commit>d5ec49f233cd6fc3fb0d5c440c50c6925a3a5de9</sample.commit>
+        <sample.file>EgovImgPaginationRenderer.java</sample.file>
+        <sample.sha256>d07f6a1081e00167e71a96165d14f51b5b51ae6ec46f801cf4d9539e6868da7a</sample.sha256>
+      </properties>
+    </profile>
+    <profile>
+      <id>line51</id>
+      <properties>
+        <line51.active>true</line51.active>
+        <line>line51</line>
+        <maven.compiler.release>17</maven.compiler.release>
+        <jdk.range>[17,18)</jdk.range>
+        <servlet.group>jakarta.servlet</servlet.group>
+        <servlet.version>6.0.0</servlet.version>
+        <egov.framework>6.2.19-egov.2</egov.framework>
+        <mvc.artifact>egovframe-rte-ptl-mvc</mvc.artifact>
+        <mvc.version>5.1.0</mvc.version>
+        <mvc.sha256>6b7bd0bbfd2a32aea4eba0a1e229873bbb4ac378b41b2e8fac408eb94449f512</mvc.sha256>
+        <sample.commit>158daebd2bfdab951e90ad526c3d2a6b6b42513b</sample.commit>
+        <sample.file>EgovKrdsPaginationRenderer.java</sample.file>
+        <sample.sha256>7825ef1b5bc8ae12cdc069b38317f190893e4119839f58b35f735007ec81513d</sample.sha256>
+      </properties>
+      <dependencyManagement>
+        <dependencies>
+          <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-commons</artifactId>
+            <version>1.15.12-egov.2</version>
+          </dependency>
+          <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-observation</artifactId>
+            <version>1.15.12-egov.2</version>
+          </dependency>
+        </dependencies>
+      </dependencyManagement>
+      <dependencies>
+        <dependency>
+          <groupId>jakarta.annotation</groupId>
+          <artifactId>jakarta.annotation-api</artifactId>
+          <version>2.1.1</version>
+        </dependency>
+      </dependencies>
+    </profile>
+  </profiles>
+
+  <repositories>
+    <repository>
+      <id>central</id>
+      <url>https://repo.maven.apache.org/maven2/</url>
+      <snapshots><enabled>false</enabled></snapshots>
+    </repository>
+    <repository>
+      <id>egovframe</id>
+      <url>https://maven.egovframe.go.kr/maven/</url>
+      <snapshots><enabled>false</enabled></snapshots>
+    </repository>
+  </repositories>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.springframework</groupId>
+        <artifactId>spring-framework-bom</artifactId>
+        <version>${egov.framework}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>org.egovframe.rte</groupId>
+      <artifactId>${mvc.artifact}</artifactId>
+      <version>${mvc.version}</version>
+      <!-- 페이지 계산·렌더링에 필요한 API만 아래에서 선택한다. -->
+      <exclusions>
+        <exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-context</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>${servlet.group}</groupId>
+      <artifactId>${servlet.group}-api</artifactId>
+      <version>${servlet.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>junit</groupId>
+      <artifactId>junit</artifactId>
+      <version>4.13.2</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <directory>target/${line}</directory>
+    <sourceDirectory>${project.build.directory}/sample</sourceDirectory>
+    <testSourceDirectory>src/${line}/java</testSourceDirectory>
+    <plugins>
+      <plugin>
+        <artifactId>maven-clean-plugin</artifactId>
+        <version>3.4.1</version>
+      </plugin>
+      <plugin>
+        <artifactId>maven-resources-plugin</artifactId>
+        <version>3.3.1</version>
+      </plugin>
+      <plugin>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <version>3.5.0</version>
+        <executions>
+          <execution>
+            <goals><goal>enforce</goal></goals>
+            <configuration>
+              <rules>
+                <requireProperty>
+                  <property>selected.lines</property>
+                  <regex>true:false|false:true</regex>
+                  <regexMessage>프로필 하나만 선택하세요: -Pline43 또는 -Pline51</regexMessage>
+                </requireProperty>
+                <requireJavaVersion><version>${jdk.range}</version></requireJavaVersion>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.2.0</version>
+        <executions>
+          <execution>
+            <id>verify-sample-inputs</id>
+            <phase>generate-sources</phase>
+            <goals><goal>run</goal></goals>
+            <configuration>
+              <target>
+                <pathconvert property="mvc.jar">
+                  <restrict>
+                    <path refid="maven.compile.classpath"/>
+                    <name name="**/${mvc.artifact}-${mvc.version}.jar"/>
+                  </restrict>
+                </pathconvert>
+                <fail message="MVC JAR SHA-256 불일치: ${mvc.artifact}:${mvc.version}">
+                  <condition><not><checksum file="${mvc.jar}" algorithm="SHA-256" property="${mvc.sha256}"/></not></condition>
+                </fail>
+                <property name="download" location="${project.build.directory}/${sample.file}.download"/>
+                <fail message="오프라인 캐시에 ${sample.file}이 없습니다. 온라인에서 먼저 clean test를 실행하세요.">
+                  <condition><and>
+                    <istrue value="${settings.offline}"/>
+                    <not><available file="${download}"/></not>
+                  </and></condition>
+                </fail>
+                <get src="https://raw.githubusercontent.com/eGovFramework/egovframe-web-sample/${sample.commit}/src/main/java/${sample.path}"
+                     dest="${download}" skipexisting="true" maxtime="30" retries="1"/>
+                <fail message="공식 예제 SHA-256 불일치: ${sample.file}">
+                  <condition><not><checksum file="${download}" algorithm="SHA-256" property="${sample.sha256}"/></not></condition>
+                </fail>
+                <copy file="${download}" tofile="${project.build.sourceDirectory}/${sample.path}" overwrite="true"/>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.14.1</version>
+        <configuration>
+          <proc>none</proc>
+          <includes><include>${sample.path}</include></includes>
+        </configuration>
+      </plugin>
+      <plugin>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.5.4</version>
+        <configuration><failIfNoTests>true</failIfNoTests></configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

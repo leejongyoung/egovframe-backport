@@ -41,7 +41,7 @@ python3 -m tools.sbom --output build/sbom --line 5.1.0-Beta-2 \
 - 입력은 UTF-8 절대 경로 목록이다. 운영체제 경로 구분자(Unix `:`, Windows `;`)나 줄바꿈으로 구분한다. `group/경로/artifact/version/artifact-version[-classifier].jar` 형태의 Maven 저장소만 지원한다. Gradle 전용 해시 캐시 경로는 지원하지 않는다.
 - `build`, `egov:inventory=verification-resolved`에는 **목록에 있는 파일만** 한 번씩 넣는다. 전이 의존성도 포함하고 classifier는 PURL에서 구별한다. 로컬 파일에서 SHA-256을 직접 계산하며 관리 목록의 해시·선언으로 대체하지 않는다. 빈 목록, 저장소 밖 경로, 잘못된 파일은 오류다.
 - `--line`에 해당하는 관리 모듈과 `-egov.` 버전은 [JAR 관측값](../artifacts/checksums.csv)에 있는 계열별 버전과 SHA-256이 모두 맞아야 한다. 다른 계열의 JAR이나 변경된 파일이면 생성을 중단한다. 관리 대상이 아닌 외부 의존성은 읽은 해시만 기록한다. 전체 지역 캐시에 모든 버전이 있을 필요는 없다.
-- 두 모드 모두 시간과 임의 ID를 넣지 않고 순서를 고정한다. JSON에 로컬 경로를 남기지 않는다. 경로 파일·캐시·JAR은 공유하지 않는다. 생성기는 로컬 파일만 쓰며, [검증 CI](../.github/workflows/verification.yml)는 결과 JSON과 JUnit XML만 비공개 작업 산출물로 14일 보관한다.
+- 두 모드 모두 시간과 임의 ID를 넣지 않고 순서를 고정한다. JSON에 로컬 경로를 남기지 않는다. 경로 파일·캐시·JAR은 공유하지 않는다. 생성기는 로컬 파일만 쓰며, [검증 CI](../.github/workflows/verification.yml)는 검증 SBOM과 [빌드 영수증](../artifacts/integrity.md), JUnit XML, 조합 보고서와 [계열 비교](comparison.md)를 비공개 작업 산출물로 14일 보관한다.
 
 ## 형식 확인
 

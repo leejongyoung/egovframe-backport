@@ -1,0 +1,60 @@
+{
+  "files": {
+    "artifacts/checksums.csv": {
+      "bytes": 92180,
+      "sha256": "569b3866594df9e5ad3478887accc87f4374c6bee83a0820497d73219059ae26"
+    },
+    "artifacts/coordinates.csv": {
+      "bytes": 25975,
+      "sha256": "9b0b4317593b0050d316da8971268a7be4135266518a4c6e5573890f969aa751"
+    },
+    "artifacts/poms.csv": {
+      "bytes": 134733,
+      "sha256": "921072858bb6544fbff1223aaeef9989f384cc3169e6bcd2ea6d9d854dccddad"
+    },
+    "artifacts/releases.csv": {
+      "bytes": 494,
+      "sha256": "0e63e58a0313bd8727fe15822ba2f74f566b13b9acb31882928f93b90c7da041"
+    },
+    "compatibility/bom.csv": {
+      "bytes": 37186,
+      "sha256": "1bca350d21fa59dd22c31438c123a5635af2eba17347c738dff61a4c6280413b"
+    },
+    "compatibility/runtime.csv": {
+      "bytes": 3708,
+      "sha256": "ada39cb81778216f5dd6b147bc52d51a0b0afc5726b9761a832746e4641c2e28"
+    },
+    "upstream/sources.csv": {
+      "bytes": 93793,
+      "sha256": "c3865601af9f10d5a6f19f4d23b9a7b741fb856efce07a78e89e15a5b69280d9"
+    }
+  },
+  "releases": {
+    "v4.3.1-Final": {
+      "bytes": 47065,
+      "commit": "5454aa0501e17b2683617d5f80e60d9ece67e0c3",
+      "sha256": "c7fd43061026bba59b57196ec1ff98726c02594ba79622e3017fc14008ba23ff",
+      "url": "https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/5454aa0501e17b2683617d5f80e60d9ece67e0c3/pom.xml"
+    },
+    "v4.3.2-Final": {
+      "bytes": 48165,
+      "commit": "34c80d0f2c1dd6aaa491481e27a9961fa7222fb9",
+      "sha256": "b27544cfdecd73b18422b8bdaae34601542f90ad40f1d9dbdba3b38b024efbe3",
+      "url": "https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/pom.xml"
+    },
+    "v5.1.0-Beta": {
+      "bytes": 48646,
+      "commit": "cd9938f5471a0f17afc8fbb234b15703f1d8f918",
+      "sha256": "18fbd812f23266c781eed2e09a6ea36d62c48d0e4af7f2f184e2b9647b4a9500",
+      "url": "https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/cd9938f5471a0f17afc8fbb234b15703f1d8f918/pom.xml"
+    },
+    "v5.1.0-Beta-2": {
+      "bytes": 56804,
+      "commit": "617153f5854ed707b93a3783f2b95743035460b1",
+      "sha256": "f687c2a674d0436f02fe762e0d9034251d6c7894a0bd7d96870a78b0c78bc907",
+      "url": "https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/617153f5854ed707b93a3783f2b95743035460b1/pom.xml"
+    }
+  },
+  "snapshot_sha256": "e689d845dec29b41cb522c2bfdcacbe9f3de6600ac7051a72e06c1983bcb4813",
+  "version": 1
+}

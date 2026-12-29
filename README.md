@@ -15,6 +15,25 @@
 | 이전 권고가 다른 계열에서만 조치됐나? | [이전 권고 재검토](advisories/prior.csv) | 별도로 선별한 28건입니다. 공식 목록에 없다는 이유만으로 미조치로 판정하지 않습니다. |
 | 어떤 버전과 모듈을 비교했나? | [실행환경 기준](compatibility/runtime.csv) · [BOM 모듈](compatibility/bom.csv) | 릴리스 태그의 관리 버전과 실제 애플리케이션에 포함된 라이브러리는 다를 수 있습니다. |
 
+## Phase 3 · 기여 전 확인 사항
+
+**[계열별 사용 조건과 검토 상태](reviews/README.md)**에서 시작합니다. 핵심 권고 38건을 두 실행환경으로 나누면 확인할 항목은 69건입니다. 원문을 정리한 것과 담당자가 검토를 마친 것은 별개입니다. [Spring Boot 지원 경로](reviews/boot.md)는 별도입니다.
+
+| 확인 목적 | 자료와 실행 방법 |
+| --- | --- |
+| 공식 파일과 출처 | [검증 캐시](upstream/cache.md) · [소스와 바이너리 대응](upstream/pairing.md) · [빌드 재현성](artifacts/reproducibility.md) |
+| 재배포 전 확인 | [LICENSE·NOTICE 본문 및 Spring Data 부모 POM](upstream/notices.md) · [공급망 무결성](artifacts/integrity.md) |
+| 정상 동작과 호환성 | [공통 API](verification/regression.md) · [JDK별 검증](verification/README.md) · [Tomcat](verification/tomcat/README.md) · [공식 예제](verification/sample/README.md) |
+| 변경 검토와 기여 | [SBOM 비교](sbom/comparison.md) · [센터 제안서 초안](contribution/proposal.md) · [문서 PR 초안](contribution/pull-request.md) |
+
+```sh
+python3 -m tools.provenance check
+python3 -m tools.reviews check
+python3 -m tools.report --output build/reports/index.html
+```
+
+공개 파일을 다시 받을 때만 [Release evidence](.github/workflows/evidence.yml)를 수동 실행합니다. 고정된 SHA-256과 대조한 뒤 소스·바이너리 대응, 고지, 빌드 메타데이터 CSV만 14일 보관합니다. JAR은 공유하지 않습니다. 같은 좌표와 해시만으로 수정 소스의 정확한 커밋이나 재배포 허가를 확정할 수 없습니다.
+
 ## Phase 2 · 배포 근거와 재현 검증
 
 [네 릴리스의 원본](artifacts/provenance.md)에서 `-egov.1`·`-egov.2`가 붙은 고유 관리 좌표 334개를 추렸습니다. **모듈 322개와 BOM 12개**입니다. 실제 설치 목록, 보안 패치의 효과, 재배포 권한을 뜻하지 않습니다.
