@@ -12,18 +12,19 @@
 | `refs/heads/contribution` | 공식 원격 조회에 해당 행이 없었습니다. [기준 커밋의 CI](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/.github/workflows/ci.yml#L4-L8)는 `contribution` 푸시와 이 브랜치 대상 PR을 지정합니다. 포크에 같은 이름의 브랜치가 있어도 공식 제출 대상으로 삼지 않으며 `main`의 CI 통과로 해석하지 않습니다. |
 | `5.1.x` · `v5.1.0-Beta-2` | 둘 다 [617153f5854ed707b93a3783f2b95743035460b1](https://github.com/eGovFramework/egovframe-runtime/commit/617153f5854ed707b93a3783f2b95743035460b1)입니다. `main`과 [파일 트리](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/trees/e243504ce9e6cde056ee5866a3275cf84ab685c1?recursive=1)는 같지만 커밋은 다릅니다. 태그는 본문에 인용한 POM의 기준이지 분기점이 아닙니다. |
 
-**제출 준비 직전에 공식 원격을 다시 조회합니다.** 보관본에는 일부 브랜치만 있어 `contribution` 유무를 판정할 수 없습니다. 아래 명령은 저장소 루트에서 새 조회 결과를 저장한 뒤 아래의 오프라인 적용 시험까지 실행합니다. 보관본 경로는 필요에 따라 바꿉니다.
+**제출 준비 직전에 공식 원격을 다시 조회합니다.** 보관본에는 일부 브랜치만 있어 `contribution` 유무를 판정할 수 없습니다. 아래 명령은 저장소 루트에서 공개 참조를 조회하고, 이번 시험에 쓴 [cmarkgfm](https://pypi.org/project/cmarkgfm/2025.10.22/)을 별도 경로에 설치한 뒤 임시 작업 트리에서 패치와 렌더링 결과를 대조합니다. 원문이나 패치를 렌더링 서비스에 보내지 않습니다.
 
 ```sh
 (
   set -eu
-  mkdir -p build/phase8/29
-  out=$(mktemp -d build/phase8/29/check-XXXXXXXX)
+  mkdir -p build/phase9/31
+  out=$(mktemp -d build/phase9/31/check-XXXXXXXX)
   git ls-remote --symref https://github.com/eGovFramework/egovframe-runtime.git \
     HEAD refs/heads/main refs/heads/contribution refs/heads/5.1.x \
     refs/tags/v5.1.0-Beta-2 'refs/tags/v5.1.0-Beta-2^{}' > "$out/refs"
-  python3 -m tools.readme_trial --git-dir build/phase5/runtime/objects.git \
-    --remote-refs "$out/refs"
+  python3 -m pip install --only-binary=:all: --target "$out/renderer" cmarkgfm==2025.10.22
+  TMPDIR="$PWD/$out" PYTHONPATH="$out/renderer" python3 -m tools.readme_trial \
+    --git-dir build/phase5/runtime/objects.git --remote-refs "$out/refs" --render
 )
 ```
 
@@ -47,17 +48,23 @@ python3 -m tools.readme_trial --git-dir "$dir/objects.git"
 | 변경본 README SHA-256 | `2d8627b5212355f914602ceb02857e559bdd1efe79cbcc5b59fc03a3bb725cea` |
 | 적용 전 → 후 Git 트리 ID | `e243504ce9e6cde056ee5866a3275cf84ab685c1` → `e1549fcd07d7e90aa1b3e9eb149c6c56cd3a0d32` |
 
-보관본의 `refs/heads/main`과 고정 커밋, 적용 전 트리 ID와 두 입력 해시를 대조합니다. 전체 트리의 파일 객체 크기를 조회하고 임시 Git 인덱스에 `git read-tree`로 고정 트리를 읽어 `git apply --cached --whitespace=error`로 적용합니다. **`git diff --cached --check`를 통과했고 적용 후 트리 ID도 위 기준과 일치했습니다.** `git diff-tree -r`로 적용 전후 전체를 비교하고, 변경본이 예시 7줄만 삽입한 원문과 바이트 단위로 같은지 확인합니다. 누락된 객체, 문맥 불일치, 예상 밖의 경로·모드·내용 변경이 있으면 실패합니다.
+보관본의 `refs/heads/main`과 고정 커밋, 적용 전 트리 ID와 두 입력 해시를 대조합니다. 전체 파일 객체의 크기를 확인한 뒤 빈 임시 저장소에서 `git read-tree -m -u`로 기준 트리 전체를 꺼냅니다. `git apply --index --whitespace=error`로 파일과 인덱스에 함께 적용했습니다. **`git diff --cached --check`를 통과했고 `git diff-files`에 남은 차이는 없었습니다.** `git diff-tree -r`로 적용 전후 전체를 비교하고, 작업 트리의 README가 예시 7줄만 삽입한 원문과 바이트 단위로 같은지 확인합니다. 누락된 객체, 문맥 불일치, 예상 밖의 경로·모드·내용 변경이 있으면 실패합니다.
 
-새 객체와 인덱스는 임시 저장소와 함께 삭제합니다. 위 트리 ID는 파일 상태의 비교값이지 공개 커밋이 아닙니다. 보관본·기존 인덱스·작업 트리를 바꾸거나 네트워크에 접속하지 않습니다. 원격 최신 여부, 화면 표시, 링크 응답, 빌드와 JUnit은 이 시험의 판정 범위가 아닙니다.
+새 객체와 인덱스, 작업 사본은 임시 저장소와 함께 삭제합니다. 위 트리 ID는 파일 상태의 비교값이지 공개 커밋이 아닙니다. `tools.readme_trial`은 보관본·기존 인덱스·작업 트리를 바꾸거나 네트워크에 접속하지 않습니다. 기본 실행만으로는 원격 참조나 렌더링을 확인하지 않습니다.
+
+## 렌더링과 링크 확인 · 2026-12-29 KST
+
+- **로컬 HTML:** 위 `--render` 실행에서 변경 전후 README 전체를 GitHub Flavored Markdown으로 변환했습니다. 버전표와 Spring Boot 인용문까지, 그리고 ‘요구사항’부터 문서 끝까지 HTML이 각각 같았습니다. 사이에 강조한 예시 제목, 두 항목의 번호 목록, 주의 문단이 생겼습니다. 첫 항목의 링크 3개와 둘째 항목의 링크 2개는 **표시명·순서·HTTPS 주소가 모두 일치**했습니다. Markdown 문자열만이 아니라 목록 안의 실제 `<a href>`를 대조했습니다.
+- **공개 주소 응답:** 별도 HTTPS GET으로 중복을 제외한 주소 4개가 모두 HTTP 200이었습니다. 루트 POM 링크 둘은 같은 파일의 다른 줄을 가리킵니다. `#` 뒤는 서버에 보내지 않으므로 보관본의 `617153f5`에서 [508~514행의 BOM 가져오기](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L508-L514)와 [73행의 버전 속성](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L73)을 따로 확인했습니다. 센터에서 받은 BOM·모듈 POM·소스 JAR은 각각 6,007·3,012·856,341바이트였으며 [POM 기록](../artifacts/poms.csv)과 [소스 기록](../upstream/sources.csv)의 SHA-256과 일치했습니다. [#503 대조 절차](source-review.md)에서는 바이너리도 별도로 확인합니다.
+- **남은 확인:** 로컬 변환 결과는 GitHub PR 미리보기나 브라우저 화면 검사가 아닙니다. 이번 적용 시험에서 실행환경 빌드와 JUnit을 실행하지 않았습니다. 공개 주소 응답은 조회 당시의 결과이며 `--render`로 갱신되지 않습니다.
 
 화면 비교용 파일이 필요할 때만 아래처럼 두 사본을 새 디렉터리에 저장합니다. `--preview`는 검사를 통과한 변경본만 표준 출력에 씁니다.
 
 ```sh
 (
   set -eu
-  mkdir -p build/phase8/29
-  out=$(mktemp -d build/phase8/29/preview-XXXXXXXX)
+  mkdir -p build/phase9/31
+  out=$(mktemp -d build/phase9/31/preview-XXXXXXXX)
   python3 -m tools.readme_trial --git-dir "$dir/objects.git" --preview > "$out/after.md"
   GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= GIT_NO_REPLACE_OBJECTS=1 \
     git -C "$dir/objects.git" cat-file blob 89b47b26edfc57d2033fe04412ddd9e45960fd31:README.md > "$out/before.md"

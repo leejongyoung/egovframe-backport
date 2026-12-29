@@ -30,6 +30,42 @@
 
 5.1의 별도 Boot 스타터 부모는 [Boot 3.5.16의 `spring-integration.version`](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/3.5.16/spring-boot-dependencies-3.5.16.pom)을 [Beta](https://github.com/eGovFramework/egovframe-runtime/blob/cd9938f5471a0f17afc8fbb234b15703f1d8f918/Parent/org.egovframe.boot.starter.parent/pom.xml#L73-L79)와 [Beta-2](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Parent/org.egovframe.boot.starter.parent/pom.xml#L71-L75) 각각의 센터 버전으로 재정의합니다. 실행환경 루트 속성과 이름이 다릅니다. 소비자 프로젝트의 최종 선택은 그 프로젝트의 의존성 트리에서 확인해야 합니다.
 
+## 공개 배포판과 센터판의 빌드 단서
+
+비교 기준은 Maven Central의 [5.5.20 BOM](https://repo.maven.apache.org/maven2/org/springframework/integration/spring-integration-bom/5.5.20/spring-integration-bom-5.5.20.pom)과 [6.5.10 BOM](https://repo.maven.apache.org/maven2/org/springframework/integration/spring-integration-bom/6.5.10/spring-integration-bom-6.5.10.pom) 및 각 BOM이 관리하는 소스·기본 JAR입니다. 그룹·모듈 목록은 계열별로 센터의 두 BOM과 같고, 각 BOM 안의 관리 버전은 모두 해당 BOM 버전과 같습니다. **공개판과 비교한 센터 모듈 156개 중 150개는 소스 코드가 일치했지만, 클래스까지 일치한 것은 90개입니다.** 소스 JAR과 기본 JAR의 파일 전체 SHA-256은 각각 0/156개가 일치했습니다.
+
+모듈 일치는 해당 종류의 모든 경로와 비압축 SHA-256이 같다는 뜻입니다. 소스 코드는 `.java`·`.kt`·`.groovy`, 클래스는 `.class`를 셌습니다. 줄바꿈은 바꾸지 않았고 리소스·매니페스트·ZIP 기록은 이 두 종류의 일치 판정에서 제외했습니다. 아래 파일 수는 **같은 경로에서 내용이 다른 것**이며 한쪽에만 있는 경로는 별도로 셌습니다.
+
+| 공개판 → 센터판 | 소스 일치 모듈 | 클래스 일치 모듈 | 소스 차이 | 클래스 차이 | 공개판에만 있는 클래스 |
+|---|---:|---:|---:|---:|---:|
+| `5.5.20` → `-egov.1` | 36/37 | 21/37 | 2/1,910 | 37/2,114 | 2 |
+| `5.5.20` → `-egov.2` | 36/37 | 21/37 | 5/1,910 | 40/2,114 | 2 |
+| `6.5.10` → `-egov.1` | 39/41 | 9/41 | 3/2,067 | 313/2,290 | 1 |
+| `6.5.10` → `-egov.2` | 39/41 | 39/41 | 6/2,067 | 7/2,290 | 1 |
+
+- 한쪽에만 있는 소스나 센터에만 있는 클래스는 없었습니다. 소스 차이는 5.5에서 `core`, 6.5에서 `core`와 `jdbc`에만 있었습니다. 6.5의 `jdbc` 차이는 두 센터판 모두 한 파일입니다.
+- **센터판끼리** `-egov.1` → `-egov.2`를 비교하면 두 계열 모두 `core`의 소스 세 파일만 달랐습니다. 클래스는 5.5에서 3개(1개 모듈), 6.5에서 312개(32개 모듈)가 달랐습니다. 6.5의 31개 모듈은 같은 소스 코드에 다른 클래스가 들어 있었습니다. 두 계열 모두 추가·삭제된 소스·클래스 경로는 없었습니다.
+- 기본 JAR 234개의 `Implementation-Version`은 각 배포 버전과 일치했습니다. `Created-By`는 모두 Oracle Corporation의 JDK로, 공개판 → 센터 1차 → 2차 순으로 5.5는 `14.0.2` → `17.0.6` → `17.0.13`, 6.5는 `17.0.19` → `17.0.13` → `17.0.20.1`이었습니다. 반면 클래스 헤더의 주 버전은 5.5 전체가 `52`(Java 8), 6.5 전체가 `61`(Java 17)입니다. 이 차이만으로 실제 컴파일러나 클래스 차이의 원인을 특정할 수 없습니다.
+
+따라서 센터에 빌드 기록을 요청할 때는 소스 변경 이력과 함께 **같은 소스의 클래스가 달라진 모듈**에 대한 컴파일러·옵션·클래스패스·생성 코드 입력도 확인해야 합니다. 특히 6.5의 두 센터판은 `core` 외 모듈도 비교 대상입니다. 이 결과는 공개 배포 파일끼리의 비교이며, Git 태그를 빌드하거나 센터 수정본의 기준 커밋을 확인한 결과가 아닙니다.
+
+### 대조 재현
+
+저장소 루트에서 Python 3.12로 실행합니다. `--repository`는 [센터 캐시](pairing.md)입니다. [대조 도구](../tools/integration_origins.py)는 센터의 BOM 4개와 JAR 312개를 [잠금 원장](../artifacts/evidence-lock.json)의 근거로 확인합니다. 공개판은 BOM 2개와 JAR 156개를 사용합니다. 공개 버전별로 Maven 상대 경로를 정렬하고 `SHA-256 두칸공백 경로` 형식의 각 행을 LF로 끝낸 목록의 SHA-256을 도구의 `PUBLIC`과 비교합니다. 이는 관측 파일을 다시 식별하기 위한 값이지 공급자 서명이 아닙니다.
+
+```sh
+# 새 공개판 캐시를 만들 때만 --fetch-central 사용. 기존 캐시에서는 이 옵션을 빼고 오프라인 대조.
+python3 -m tools.integration_origins --repository build/phase3/maven \
+  --central build/phase9/15/central --fetch-central \
+  --output build/phase9/15/integration.json
+
+# 6.5 센터판 사이에서 소스는 같고 클래스가 다른 모듈
+jq '.comparisons[] | select(.reference == "6.5.10-egov.1") |
+    .same_sources_different_classes' build/phase9/15/integration.json
+```
+
+`releases`에는 버전별 입력 URL·SHA-256, `created_by`별 기본 JAR 수와 `class_major`별 클래스 수가 있습니다. `comparisons`의 `reference`가 기준, `center`가 대조 대상입니다. `sources`·`classes`의 `equal`·`changed`는 공통 경로의 파일 수, `reference_only`·`center_only`는 한쪽에만 있는 파일 수, `equal_module`·`equal_jar`는 각각 내용 일치 모듈 수와 JAR 전체 일치 수입니다. `modules`에서 모듈별로 같은 항목을 확인할 수 있습니다. 입력 누락이나 해시 불일치는 오류로 끝나지만, 서로 다른 배포판의 내용 차이는 정상적인 관측 결과입니다.
+
 ## 대표 파일: `spring-integration-core`
 
 버전은 센터 POM으로, SHA-256은 해당 파일로 연결됩니다. 센터 배포 파일의 로컬 사본을 [POM](../artifacts/poms.csv)·[소스](sources.csv)·[기본 JAR](../artifacts/checksums.csv) 원장과 대조한 결과 네 버전의 12개 해시가 일치했습니다.

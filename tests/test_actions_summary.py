@@ -95,13 +95,37 @@ class ActionsSummaryTests(unittest.TestCase):
         platform = ('platform.yml', 'workflow_dispatch')
         self.runs = [run(5, *platform)]
         self.jobs['5'] = jobs(self.runs[0], 'linux / line43 / Temurin 8', 'linux / line51 / Temurin 17',
-                              'windows / line43 / Temurin 8', 'windows / line51 / Temurin 17', 'report')
+                              'windows / line43 / Temurin 8', 'windows / line51 / Temurin 17', 'report',
+                              'macos / line43 / Temurin 8', 'macos / line51 / Temurin 17')
+        full = self.jobs['5']
+        self.jobs['5'] = jobs(self.runs[0], *(job['name'] for job in full['jobs'][:-2]))
+        self.assertIn('macos / line43 / Temurin 8` 누락', self.check(platform))
+        self.jobs['5'] = full
         rows = self.jobs['5']['jobs']
         text = self.check(platform, ok=True)
         rows.reverse()
         self.assertEqual(text, self.check(platform, ok=True))
         rows[1]['id'] = rows[0]['id']
         self.assertIn('중복 작업', self.check(platform))
+
+    def test_confirmed_reproduction_of_failure_cannot_replace_an_original_build(self):
+        original = ('runtime.yml', 'workflow_dispatch')
+        repeat = ('reproducibility.yml', 'workflow_dispatch')
+        self.runs = [run(7, *original, conclusion='failure'), run(8, *repeat)]
+        self.jobs['7'] = jobs(self.runs[0], 'v4.3.2-Final / Temurin 8', 'v5.1.0-Beta-2 / Temurin 17')
+        self.jobs['7']['jobs'][0]['conclusion'] = 'failure'
+        self.jobs['8'] = jobs(self.runs[1], 'Repeat / 5.1.0-Beta-2 original',
+                              'Repeat / 4.3.2 MVC failure control', 'Repeat / 4.3.2 rebuilt validation')
+        text = self.check(original, repeat)
+        self.assertIn('모두 성공: 1/2', text)
+        self.assertIn('실패(failure)', text)
+
+    def test_partial_service_matrix_is_not_full_verification(self):
+        services = ('services.yml', 'workflow_dispatch')
+        self.runs = [run(9, *services)]
+        self.jobs['9'] = jobs(self.runs[0], 'service (mongodb)', 'service (cassandra)',
+                              'service (redis)', 'service (r2dbc)')
+        self.assertIn('`service (boot)` 누락', self.check(services))
 
     def test_extra_duplicate_and_untrusted_job_data_cannot_pass_or_inject_markdown(self):
         self.jobs['1'] = jobs(self.push, 'validate', 'validate', '| untrusted\n::notice::')

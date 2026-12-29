@@ -1,0 +1,28 @@
+{
+  "artifact": {
+    "id": 18116294286,
+    "receipt": {
+      "cases": [
+        "org.egovframe.rte.fdl.filehandling.EgovFilesSecurityTest#윈도우_ADS와_끝_공백은_경로로_해석되지_않아_거부된다",
+        "org.egovframe.rte.fdl.filehandling.EgovFilesSecurityTest#윈도우_드라이브_UNC_루트상대_경로는_차단된다",
+        "org.egovframe.rte.fdl.filehandling.EgovFilesSecurityTest#윈도우_드라이브_상대_경로는_기준_드라이브_기준으로_붙어_기준_안에_남는다",
+        "org.egovframe.rte.fdl.filehandling.EgovFilesSecurityTest#윈도우_예약_장치명은_거부된다",
+        "org.egovframe.rte.fdl.filehandling.EgovFilesTest#윈도우에서는_역슬래시가_구분자라_탈출로_차단된다"
+      ],
+      "environment": {
+        "java.specification.version": "17",
+        "java.version": "17.0.21.1",
+        "os.arch": "amd64",
+        "os.name": "Windows Server 2025"
+      },
+      "passed": 5,
+      "revision": "617153f5854ed707b93a3783f2b95743035460b1"
+    },
+    "zip_sha256": "1be1d5accf38503251ecbab86607415b91e0793caac4787c0a360593a9ab0510"
+  },
+  "run": {
+    "head_sha": "662c1333ea3fe54cfb35d8a563c0ba66f07d1906",
+    "run_attempt": 1,
+    "run_id": 52456741973
+  }
+}

@@ -7,7 +7,7 @@ MODULES = {ROOT: 'pom', VALIDATION: 'jar', MVC: 'jar', 'other': 'pom'}
 FILE = '/work/Presentation/org.egovframe.rte.ptl.mvc/src/main/java/org/egovframe/rte/ptl/mvc/validation/RteFieldChecks.java'
 
 
-def log(control=False):
+def log(control=False, recovered=False):
     names = [name for name in MODULES if not control or name != VALIDATION]
     lines = ['[INFO] Reactor Build Order:', *(f'[INFO] {name}  [{MODULES[name]}]' for name in names)]
     rows = []
@@ -16,7 +16,7 @@ def log(control=False):
         lines.extend([f'[INFO] Building {name} {version} [{i}/{len(names)}]',
                       f'[INFO] --- clean:3.2.0:clean (default-clean) @ {name} ---'])
         status = 'SUCCESS'
-        if name == MVC and not control:
+        if name == MVC and not (control or recovered):
             lines.append(f'[INFO] --- compiler:3.14.0:compile (default-compile) @ {name} ---')
             status = 'FAILURE'
         elif MODULES[name] == 'jar':
@@ -26,8 +26,8 @@ def log(control=False):
         rows.append(f'[INFO] {label} .... {status} [ 1 s]')
     lines.append('[INFO] Reactor Summary' + (f' for {ROOT} 4.3.2:' if control else ':'))
     lines.extend(rows)
-    lines.extend(['[INFO] -----', '[INFO] BUILD SUCCESS' if control else '[INFO] BUILD FAILURE'])
-    if not control:
+    lines.extend(['[INFO] -----', '[INFO] BUILD SUCCESS' if control or recovered else '[INFO] BUILD FAILURE'])
+    if not (control or recovered):
         lines.extend(['[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.14.0:compile '
                       f'(default-compile) on project {MVC}: Compilation failure: Compilation failure:',
                       f'[ERROR] {FILE}:[21,44] package org.springmodules.validation.commons does not exist',
@@ -47,6 +47,18 @@ class Reactor43Test(unittest.TestCase):
         self.assertEqual('SUCCESS', control['projects'][MVC])
         with self.assertRaises(ValueError):
             verify(log(True), MODULES)
+
+    def test_recovery_requires_full_success_not_an_original_or_external_control(self):
+        recovered = log(recovered=True)
+        self.assertEqual(len(MODULES), verify(recovered, MODULES, recovered=True)['success'])
+        with self.assertRaises(ValueError):
+            verify(recovered, MODULES)
+        for text in [log(), log(True), recovered.replace(f'{MVC} 4.3.2 .... SUCCESS', f'{MVC} 4.3.2 .... SKIPPED'),
+                     recovered.replace(f':jar (default-jar) @ {MVC}', 'missing')]:
+            with self.assertRaises(ValueError):
+                verify(text, MODULES, recovered=True)
+        with self.assertRaises(ValueError):
+            verify(recovered, MODULES, control=True, recovered=True)
 
     def test_reject_incomplete_or_different_build(self):
         row = '[INFO] other 4.3.2 .... SUCCESS [ 1 s]\n'

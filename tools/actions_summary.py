@@ -9,11 +9,18 @@ from pathlib import Path
 from . import platform_results, provenance, weekly_health as actions
 
 CHECKS = ('catalog.yml', 'verification.yml')
+MANUAL_JOBS = {
+    'windows-tests.yml': ['windows'],
+    'runtime.yml': ['v4.3.2-Final / Temurin 8', 'v5.1.0-Beta-2 / Temurin 17'],
+    'reproducibility.yml': ['Repeat / 5.1.0-Beta-2 original', 'Repeat / 4.3.2 MVC failure control',
+                            'Repeat / 4.3.2 rebuilt validation'],
+    'services.yml': [f'service ({name})' for name in ('mongodb', 'redis', 'cassandra', 'r2dbc', 'boot')],
+}
 TRIGGERS = {
     'push': CHECKS,
     'pull_request': CHECKS,
     'schedule': (*actions.SCHEDULE, 'weekly-health.yml'),
-    'workflow_dispatch': (*actions.SCHEDULE, 'catalog.yml', 'platform.yml', 'evidence.yml'),
+    'workflow_dispatch': (*actions.SCHEDULE, 'catalog.yml', 'platform.yml', 'evidence.yml', *MANUAL_JOBS),
 }
 RUN_FIELDS = ('id', 'run_attempt', 'head_sha', 'head_branch', 'path', 'event', 'created_at', 'status', 'conclusion')
 JOB_FIELDS = ('id', 'run_id', 'run_attempt', 'head_sha', 'head_branch', 'name', 'status', 'conclusion')
@@ -22,7 +29,7 @@ JOB_FIELDS = ('id', 'run_id', 'run_attempt', 'head_sha', 'head_branch', 'name', 
 def required_jobs():
     platform = [f"{system} / {profile} / Temurin {row['test_jdk']}"
                 for profile, row in platform_results.baselines().items() for system in platform_results.SYSTEMS]
-    return {**actions.required_jobs(), 'catalog.yml': ['validate'], 'platform.yml': [*platform, 'report'],
+    return {**actions.required_jobs(), **MANUAL_JOBS, 'catalog.yml': ['validate'], 'platform.yml': [*platform, 'report'],
             'evidence.yml': ['release-evidence'], 'weekly-health.yml': ['health']}
 
 

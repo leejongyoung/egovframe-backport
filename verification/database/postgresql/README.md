@@ -31,6 +31,22 @@ bash verification/database/postgresql/web.sh python3 -m tools.board_ci \
 - 초기 글을 넣은 뒤부터 트리거가 기록한 변경은 `SAMPLE-00002`의 등록 → 수정 → 삭제 각 한 건이다. 작성자는 같고 제목과 본문이 바뀌며 사용 여부는 `Y`에서 `N`으로 바뀐다. 삭제 직전 값은 수정 결과와 같다.
 - `SAMPLE`에는 초기 글만 남고 [10개씩 채번하는 설정](https://github.com/eGovFramework/egovframe-web-sample/blob/6e2493d4854118c4e36887424a53c361cc6a77f5/src/main/resources/egovframework/spring/context-idgen.xml)에 따라 `IDS.NEXT_ID`는 12다. 이력도 임시 DB와 함께 삭제한다.
 
+### 확장: 같은 DB에서 웹 앱 두 번 기동
+
+`--extended`를 `web.sh`의 **첫 인자**로 넣는다. 실행기는 뒤따르는 명령을 한 번만 호출한다. 그 명령 안에서 같은 WAR로 `board_ci`를 차례로 두 번 실행한다. 각 실행의 화면과 `result.json`은 다른 경로에 보관한다.
+
+```sh
+bash verification/database/postgresql/web.sh --extended bash -ec '
+  for round in 1 2; do
+    python3 -m tools.board_ci --database postgresql --home "$1" --war "$2" \
+      --screenshots "build/phase9/19/screens-$round"
+  done
+' board "$home" "$war"
+```
+
+- 두 JVM은 각각 10개씩 번호를 예약한다. 두 번째 글은 `SAMPLE-00003`이 아니라 `SAMPLE-00012`다. 새 `psql` 연결은 `SAMPLE-00002`, `SAMPLE-00012` 순서로 각 세 건만 커밋됐는지, [브라우저가 보낸 한글 제목·본문](../../web-sample/board.py)이 각 이력과 같은지, 초기 글의 모든 값이 그대로이며 다음 번호가 22인지 대조한다.
+- **웹 요청과 별개로** 두 실행이 끝난 DB에서 `psql`이 한글 제목 50자·본문 200자·작성자 10자를 저장하고 유니코드 값과 대조한다. [예외 블록](https://www.postgresql.org/docs/17/plpgsql-control-structures.html#PLPGSQL-ERROR-TRAPPING)에서 기존 키 중복(`23505`) 시 직전 수정이 취소되고 제목 51자는 거부(`22001`)되는지 확인한다. 시험 글과 등록 이력은 명시적으로 `ROLLBACK`하고 위의 최종 대조에서 둘 다 남지 않았는지 확인한다. 웹 화면의 제약 오류 처리나 Spring의 예외 변환을 이 SQL로 판정하지 않는다.
+
 ## 격리와 종료
 
 [run.sh](run.sh)는 명령과 인자를 그대로 받는다. 매번 `/tmp/egov-pg.XXXXXXXXXX` 형식의 전용 디렉터리에 [새 클러스터](https://www.postgresql.org/docs/17/app-initdb.html)를 만든다. 기존 `PGDATA`나 접속 서비스 설정은 쓰지 않는다. 관리용 `psql`은 전용 Unix 소켓에서 `peer`로 인증하고, TCP는 `127.0.0.1`의 OS 할당 임시 포트에서만 `scram-sha-256`으로 인증한다. 포트 선택과 서버 시작 사이에 다른 프로세스가 포트를 차지해 시작할 수 없으면 시험 명령을 실행하지 않는다.

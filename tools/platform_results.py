@@ -18,7 +18,9 @@ from . import jdks, matrix, provenance, verification_summary, weekly_health
 PROJECT = verification_summary.PROJECT
 SNAPSHOT = PROJECT / 'platform-results.json'
 
-SYSTEMS = ('linux', 'windows')
+HISTORICAL_SYSTEMS = ('linux', 'windows')
+SYSTEMS = (*HISTORICAL_SYSTEMS, 'macos')
+SCOPE = 'v2-linux-windows-macos'
 ARCHES = ('amd64', 'x86_64', 'aarch64')
 OUTCOMES = ('success', 'failure', 'skipped', 'cancelled')
 COUNTS = ('tests', 'failures', 'errors', 'skipped')
@@ -61,10 +63,12 @@ def collect(source, system, baseline, maven, expected):
 
     # Never serialize messages, test names, paths or unrestricted JVM properties.
     name, arch, vendor = next(iter(environments)) if len(environments) == 1 else ('', '', '')
-    observed = 'windows' if name.startswith('Windows ') else 'linux' if name == 'Linux' else None
+    observed = 'windows' if name.startswith('Windows ') else {
+        'Linux': 'linux', 'Mac OS X': 'macos', 'macOS': 'macos',
+    }.get(name)
     version = next(iter(run.versions)) if len(run.versions) == 1 else ''
     return {
-        'os': system, 'profile': run.profile, 'maven': maven,
+        'scope': SCOPE, 'os': system, 'profile': run.profile, 'maven': maven,
         'observed': observed, 'arch': arch if arch in ARCHES else None,
         'jdk': version if VERSION.fullmatch(version) else None,
         'temurin': vendor in ('Temurin', 'Eclipse Adoptium'),
@@ -73,8 +77,10 @@ def collect(source, system, baseline, maven, expected):
     }
 
 
-def valid(data, system, profile, run=None):
-    return (isinstance(data, dict) and data.keys() == (FIELDS | {'run'} if run else FIELDS)
+def valid(data, system, profile, run=None, *, historical=False):
+    fields = FIELDS if historical else FIELDS | {'scope'}
+    return (isinstance(data, dict) and data.keys() == (fields | {'run'} if run else fields)
+            and (historical or data['scope'] == SCOPE)
             and (not run or data['run'] == run and all(type(data['run'][key]) is int
                                                       for key in ('run_id', 'run_attempt')))
             and data.get('os') == system and data.get('profile') == profile
@@ -130,7 +136,7 @@ def report(source, plan, expected, run=None):
             runtime = f"{data.get('observed') or '—'} / {data.get('arch') or '—'}"
             rows.append(f"{prefix} {ran} | {data['failures']} | {data['errors']} | {data['skipped']} | "
                         f"{runtime} | {data.get('jdk') or '—'} | {reason or '통과'} |")
-    lines = ['# 운영체제별 공통 회귀 시험 · Temurin · 비공식 검증용', '',
+    lines = [f'# 운영체제별 공통 회귀 시험 · Temurin · {SCOPE} · 비공식 검증용', '',
              f'예정 {len(rows)}개 조합 · 시험 기록 {executed}개 · **통과 {passed}/{len(rows)}**', '',
              '| 요청 OS | 실행환경 | 기준 JDK | 예정 | 실행 | 실패 | 오류 | 건너뜀 | 관측 OS / CPU | 관측 JDK | 판정 |',
              '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |', *rows, '',
@@ -153,20 +159,22 @@ def actions_run():
                     os.environ['GITHUB_SHA'])
 
 
-def inputs_digest(revision=None):
+def inputs_digest(revision=None, *, historical=False):
     # Compare the tested tree with the current project, not with HEAD: the snapshot
     # itself necessarily lands after the tested commit. Ignore checkout CRLF only.
     def digest(files):
         hashes = {name: hashlib.sha256(raw.replace(b'\r\n', b'\n')).hexdigest() for name, raw in files}
         return hashlib.sha256(provenance.encode(hashes)).hexdigest()
 
-    paths = ('verification/pom.xml', 'verification/jdks.csv', 'verification/src')
+    paths = ('verification/pom.xml', 'verification/jdks.csv')
+    if not historical:
+        paths += ('.github/workflows/platform.yml', 'tools/platform_results.py')
     if revision:
-        raw = subprocess.run(['git', 'archive', '--format=zip', revision, '--', *paths], cwd=PROJECT.parent,
-                             check=True, capture_output=True, timeout=20).stdout
+        raw = subprocess.run(['git', 'archive', '--format=zip', revision, '--', *paths, 'verification/src'],
+                             cwd=PROJECT.parent, check=True, capture_output=True, timeout=20).stdout
         with ZipFile(io.BytesIO(raw)) as tree:
             return digest((item.filename, tree.read(item)) for item in tree.infolist() if not item.is_dir())
-    files = [PROJECT.parent / path for path in paths[:2]]
+    files = [PROJECT.parent / path for path in paths]
     files.extend(path for path in (PROJECT / 'src').rglob('*') if path.is_file())
     return digest((path.relative_to(PROJECT.parent).as_posix(), path.read_bytes()) for path in files)
 
@@ -217,29 +225,35 @@ def ingest(run, plan):
     if selected.keys() != artifact_names(attempt, plan).keys():
         raise ValueError('시도별 산출물 구성 오류')
     artifacts = {name: download(item, run) for name, item in selected.items()}
-    evidence = {'run': run, 'inputs_sha256': inputs_digest(run['head_sha']), 'artifacts': artifacts}
+    evidence = {'scope': SCOPE, 'run': run, 'inputs_sha256': inputs_digest(run['head_sha']), 'artifacts': artifacts}
     return {'evidence': evidence, 'sha256': hashlib.sha256(provenance.encode(evidence)).hexdigest()}
 
 
-def artifact_names(attempt, plan):
+def artifact_names(attempt, plan, *, historical=False):
+    systems = HISTORICAL_SYSTEMS if historical else SYSTEMS
     return {f'platform-{attempt}-{system}-{profile}': (system, profile)
-            for system in SYSTEMS for profile in plan}
+            for system in systems for profile in plan}
 
 
-def assess(snapshot, plan, expected):
+def assess(snapshot, plan, expected, *, historical=False):
+    # Only an explicit historical check can select the old untagged schema.
+    # Neither the artifact count nor missing fields may shrink the current plan.
     evidence = snapshot['evidence']
     if snapshot['sha256'] != hashlib.sha256(provenance.encode(evidence)).hexdigest():
         raise ValueError('보관본 무결성 오류')
-    if evidence['inputs_sha256'] != inputs_digest():
+    fields = {'run', 'inputs_sha256', 'artifacts'}
+    if not historical:
+        fields.add('scope')
+    if (not isinstance(evidence, dict) or evidence.keys() != fields
+            or not historical and evidence['scope'] != SCOPE):
+        raise ValueError('보관본 시험 범위 불일치')
+    if evidence['inputs_sha256'] != inputs_digest(historical=historical):
         raise ValueError('공통 시험 입력 변경')
     run = identity(**evidence['run'])
     artifacts = evidence['artifacts']
-    names = artifact_names(run['run_attempt'], plan)
+    names = artifact_names(run['run_attempt'], plan, historical=historical)
     if not isinstance(artifacts, dict) or artifacts.keys() != names.keys():
         raise ValueError('조합 누락 또는 시도 불일치')
-    # Legacy receipts have no run field. Only the API-bound import above can
-    # supply their provenance. Do not mix tagged and untagged cells.
-    tagged = any('run' in item['receipt'] for item in artifacts.values())
     seen = set()
     holds = {}
     for name, (system, profile) in names.items():
@@ -247,7 +261,7 @@ def assess(snapshot, plan, expected):
         number, data = item['id'], item['receipt']
         if (type(number) is not int or number <= 0 or number in seen
                 or not re.fullmatch('[0-9a-f]{64}', item['zip_sha256'])
-                or not valid(data, system, profile, run if tagged else None)):
+                or not valid(data, system, profile, None if historical else run, historical=historical)):
             raise ValueError('산출물 식별자·해시·실행 또는 조합 불일치')
         seen.add(number)
         if reason := verdict(data, plan[profile], expected):
@@ -263,7 +277,7 @@ def platform_hold(profile):
         snapshot = json.loads(SNAPSHOT.read_bytes(), object_pairs_hook=provenance.unique_object)
         return assess(snapshot, plan, len(methods())).get(profile)
     except READ_ERRORS:
-        return '교차 OS 근거 누락·불일치: 같은 커밋·시도의 네 조합과 시험 입력을 확인하세요(verification/platform.md).'
+        return '교차 OS 근거 누락·불일치: 같은 커밋·시도의 여섯 조합과 시험 입력을 확인하세요(verification/platform.md).'
 
 
 def main(argv=None):
@@ -282,28 +296,32 @@ def main(argv=None):
         command.add_argument('--input', type=Path, required=True)
         command.add_argument('--output', type=Path, required=True)
         command.add_argument('--actions', action='store_true', help='현재 Actions 실행·시도·커밋과 연결')
-    fetch = commands.add_parser('ingest', help='gh api로 지정한 시도의 네 영수증을 검증해 보관')
+    fetch = commands.add_parser('ingest', help='gh api로 지정한 시도의 여섯 영수증을 검증해 보관')
     fetch.add_argument('--run', type=int, required=True)
     fetch.add_argument('--attempt', type=int, required=True)
     fetch.add_argument('--revision', required=True)
     fetch.add_argument('--output', type=Path, required=True, help='build/ 아래의 JSON')
     check = commands.add_parser('check', help='보관본과 현재 공통 시험 입력을 오프라인 대조')
     check.add_argument('--input', type=Path, default=SNAPSHOT)
+    check.add_argument('--historical', action='store_true', help='과거 Linux·Windows 네 조합만 대조(현행 근거 아님)')
     args = parser.parse_args(argv)
     try:
         expected = methods()
         if args.command in ('ingest', 'check'):
+            historical = args.command == 'check' and args.historical
             if args.command == 'ingest':
                 snapshot = ingest(identity(args.run, args.attempt, args.revision), plan)
             else:
                 snapshot = json.loads(args.input.read_bytes(), object_pairs_hook=provenance.unique_object)
-            if assess(snapshot, plan, len(expected)):
+            if assess(snapshot, plan, len(expected), historical=historical):
                 raise ValueError('교차 OS 시험 미통과')
             if args.command == 'ingest':
                 provenance.save(args.output, snapshot)
             run = snapshot['evidence']['run']
+            scope = '과거 v1-linux-windows (현행 근거 아님)' if historical else SCOPE
+            count = len(snapshot['evidence']['artifacts'])
             print(f"실행 {run['run_id']} · 시도 {run['run_attempt']} · {run['head_sha']} · "
-                  f"통과 4/4 · 총 {4 * len(expected)}건")
+                  f"{scope} · 통과 {count}/{count} · 총 {count * len(expected)}건")
             return 0
         run = actions_run() if args.actions else None
         if args.command == 'collect':

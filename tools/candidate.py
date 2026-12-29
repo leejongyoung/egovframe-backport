@@ -5,6 +5,7 @@ import csv
 import json
 import re
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
@@ -140,30 +141,40 @@ def line_review(line, lock, pins, jars, sources, counts, bound, permissions, reb
     platform = platform_results.platform_hold('line' + catalog.LINES[line])
     if platform is not None:
         holds.append('교차 OS: ' + platform)
-    rights = '미대조'
-    if permissions is not None:
-        rights = (f'캐시 일치 {permissions["match"]}/{len(keys)} · '
-                  f'세 항목 모두 충족 {permissions["approved"]}/{len(keys)}')
     if permissions is None or not keys or permissions['approved'] != len(keys):
         holds.append('권리: 원장과 같은 POM·기본 JAR·소스 JAR에 대한 소스 대응, 라이선스, 재배포 '
                      '검토 근거를 모두 확인한다(`upstream/permissions.md`).')
-    runtime = '미대조'
     if rebuild is None:
         holds.append('실행환경: 대체 없는 두 계열의 재빌드 대조 JSON을 지정한다.')
     else:
         totals, missing = rebuild
         size = totals['jar_projects']
-        runtime = (f'target {totals["targets"]}/{size} · 대조 {totals["compared"]}/{size} · '
-                   f'JAR 전체 SHA-256 일치 {totals["identical"]}/{totals["compared"]}')
         if missing:
             holds.append('실행환경 target 누락: ' + ', '.join(f'`{gav}`' for gav in missing))
         if totals['identical'] != size:
             holds.append('실행환경: 전체 JAR의 센터 대조와 파일 해시 일치가 필요하다. '
                          '클래스 일치만으로 대신하지 않는다(`artifacts/jar-comparison.md`).')
     holds.extend(MANUAL_HOLDS)
+    return dict(line=line, release=release, pairs=pairs, modules=len(keys), counts=counts,
+                bound=bound, platform=platform, permissions=permissions, rebuild=rebuild, holds=holds)
+
+
+def render_line(*, line, release, pairs, modules, counts, bound, platform, permissions, rebuild, holds):
+    tag = phase2.CURRENT[line]
+    total = sum(counts.values(), Counter())
+    rights = '미대조'
+    if permissions is not None:
+        rights = (f'캐시 일치 {permissions["match"]}/{modules} · '
+                  f'세 항목 모두 충족 {permissions["approved"]}/{modules}')
+    runtime = '미대조'
+    if rebuild is not None:
+        totals, _ = rebuild
+        size = totals['jar_projects']
+        runtime = (f'target {totals["targets"]}/{size} · 대조 {totals["compared"]}/{size} · '
+                   f'JAR 전체 SHA-256 일치 {totals["identical"]}/{totals["compared"]}')
     rows = [f'## {line} · {"보류" if holds else "내부 근거 충족"}', '',
             f'- 기준: [{tag}]({release["url"]}) · 실행환경 커밋 `{release["commit"]}`',
-            f'- 관리 모듈 중 바이너리·소스 JAR 원장 쌍: {pairs}/{len(keys)} (POM 전용 BOM 제외)',
+            f'- 관리 모듈 중 바이너리·소스 JAR 원장 쌍: {pairs}/{modules} (POM 전용 BOM 제외)',
             f'- 기준 Maven ↔ 검증 SBOM: {"미대조" if bound is None else "일치" if bound else "불일치"}',
             f'- 교차 OS 공통 시험: {"통과" if platform is None else "보류"}',
             f'- 실행환경 재빌드: {runtime}',
@@ -175,11 +186,32 @@ def line_review(line, lock, pins, jars, sources, counts, bound, permissions, reb
         rows.append(f'| {product} | {group["pending"]} | {group["reviewing"]} | '
                     f'{group["needs-confirmation"]} | {group["deferred"]} | {group["reviewed"]} |')
     rows.extend(['', *(f'- {hold}' for hold in holds), ''])
-    return rows, not holds
+    return rows
 
 
-def evaluate(source, *, repository=None, reviews_file=None, rebuild=None):
-    """검토서, 내부 근거 충족 여부, 지정 실행의 통합 검증·의존성·SBOM 대조 통과 여부를 반환한다."""
+@dataclass
+class Assessment:
+    lines: list[dict]
+    approved: int
+    total_reviews: int
+    locked_files: int
+    snapshot: str
+    junit_ok: bool
+    parity_ok: bool
+    verification: str
+    parity: str
+
+    @property
+    def verified(self):
+        return all(row['bound'] is True for row in self.lines)
+
+    @property
+    def complete(self):
+        return all(not row['holds'] for row in self.lines)
+
+
+def assess(source, *, repository=None, reviews_file=None, rebuild=None):
+    """계열별 검토 수치와 보류 근거를 한 번만 계산해 문서와 화면에서 공유한다."""
     root = catalog.ROOT
     if not source.is_dir():
         raise ValueError('한 실행의 검증 결과 디렉터리가 필요합니다.')
@@ -203,24 +235,31 @@ def evaluate(source, *, repository=None, reviews_file=None, rebuild=None):
             if run.scope == 'baseline':
                 bom = sbom_diff.load(source / 'sbom' / f'verification-resolved-{run.line}.cdx.json')
                 bindings[run.line] = classpath_parity.baseline_matches(inventories[run.directory], run.line, bom)
-    complete = True
-    lines = ['# 내부 릴리스 후보 검토 · 비공식 · 배포 금지', '',
-             f'원장 {len(lock["files"])}개 잠금 대조 · 스냅샷 `{lock["snapshot_sha256"]}`', '',
-             f'핵심 공개 권고 독립 승인: {approved}/{len(notes)} (CVE·계열별, 패치 승인 아님)', '',
-             '## 지정 실행의 공통 필수 조건', '',
-             f'- JUnit·검증 SBOM·빌드 영수증: {"통과" if verified else "미통과 — 아래 실패 조합과 영수증 확인"}',
-             f'- Maven·Gradle 시험 JAR: {"일치" if matched else "미통과 — 아래 누락·버전·해시 차이 확인"}', '',
-             '세부 결과는 아래 계열별 표를 따른다. 두 검사 모두 필요하며 성공해도 보안 조치나 배포를 승인하지 않는다. '
-             '교차 OS 보관본, 권리 검토와 실행환경 재빌드 대조는 지정 실행과 별도다.', '']
+    results = []
     for line in catalog.LINES:
         tag = phase2.CURRENT[line]
-        rows, ready = line_review(line, lock, pins, tables['.jar'], tables['-sources.jar'],
-                                  review_counts(current, decisions, line), bindings.get(line),
-                                  permissions.get(tag), runtime.get(tag))
-        lines.extend(rows)
-        complete &= ready
-    lines.extend(['## 지정 실행 재집계', '', verification.removeprefix('# '), parity])
-    return '\n'.join(lines), complete, all(bindings.get(line, False) for line in catalog.LINES)
+        results.append(line_review(line, lock, pins, tables['.jar'], tables['-sources.jar'],
+                                   review_counts(current, decisions, line), bindings.get(line),
+                                   permissions.get(tag), runtime.get(tag)))
+    return Assessment(results, approved, len(notes), len(lock['files']), lock['snapshot_sha256'],
+                      verified, matched, verification, parity)
+
+
+def evaluate(source, *, repository=None, reviews_file=None, rebuild=None):
+    """검토서, 내부 근거 충족 여부, 지정 실행의 통합 검증·의존성·SBOM 대조 통과 여부를 반환한다."""
+    data = assess(source, repository=repository, reviews_file=reviews_file, rebuild=rebuild)
+    lines = ['# 내부 릴리스 후보 검토 · 비공식 · 배포 금지', '',
+             f'원장 {data.locked_files}개 잠금 대조 · 스냅샷 `{data.snapshot}`', '',
+             f'핵심 공개 권고 독립 승인: {data.approved}/{data.total_reviews} (CVE·계열별, 패치 승인 아님)', '',
+             '## 지정 실행의 공통 필수 조건', '',
+             f'- JUnit·검증 SBOM·빌드 영수증: {"통과" if data.junit_ok else "미통과 — 아래 실패 조합과 영수증 확인"}',
+             f'- Maven·Gradle 시험 JAR: {"일치" if data.parity_ok else "미통과 — 아래 누락·버전·해시 차이 확인"}', '',
+             '세부 결과는 아래 계열별 표를 따른다. 두 검사 모두 필요하며 성공해도 보안 조치나 배포를 승인하지 않는다. '
+             '교차 OS 보관본, 권리 검토와 실행환경 재빌드 대조는 지정 실행과 별도다.', '']
+    for result in data.lines:
+        lines.extend(render_line(**result))
+    lines.extend(['## 지정 실행 재집계', '', data.verification.removeprefix('# '), data.parity])
+    return '\n'.join(lines), data.complete, data.verified
 
 
 def report(source, *, repository=None, reviews_file=None, rebuild=None):

@@ -13,12 +13,29 @@
 | 실행환경 [MVC 5.1.0 기본 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.jar) | [원장](../artifacts/build-inputs.json)의 63,743바이트, SHA-256 `6b7bd0bbfd2a32aea4eba0a1e229873bbb4ac378b41b2e8fac408eb94449f512`인 파일은 어느 커밋에서 어떤 명령으로 만들었나요? 같은 버전을 다시 게시했다면 시점별로 어떤 파일인가요? | 게시일별 태그·전체 커밋, 실제 부모 POM·프로필, JDK·Maven·플러그인 버전, ZIP 시각·권한 설정과 결과 해시를 연결한 빌드 기록이 필요합니다. |
 | [Spring Data MongoDB 3.4.18-egov.1](https://maven.egovframe.go.kr/maven/org/springframework/data/spring-data-mongodb/3.4.18-egov.1/spring-data-mongodb-3.4.18-egov.1.pom) · [SFTP 5.5.20-egov.1](https://maven.egovframe.go.kr/maven/org/springframework/integration/spring-integration-sftp/5.5.20-egov.1/spring-integration-sftp-5.5.20-egov.1.jar)과 [egov.2](https://maven.egovframe.go.kr/maven/org/springframework/integration/spring-integration-sftp/5.5.20-egov.2/spring-integration-sftp-5.5.20-egov.2.jar) | [고지 본문 조사](../upstream/notices.md)에서 MongoDB 양쪽 JAR에 고지 파일을 찾지 못했습니다. 센터 수정분의 조건과 고지 위치는 어디인가요? SFTP의 `JSCH_LICENSE.txt`는 실제 포함한 어느 파일에 적용되나요? | 버전별 포함 파일·권리자와 라이선스 원문, 수정 표시, 소스 보존·제공 조건, 바이너리 동봉 문구와 NOTICE 위치를 [귀속 점검표](../upstream/attribution.md)에 대조합니다. 부모 선언이나 파일명으로 빈칸을 채우지 않습니다. |
 
-**실행환경 MVC의 커밋을 별도로 묻는 이유**
+### 검증 모듈 0.9 — 어떤 입력을 어떤 순서로 합쳤나?
+
+확인 대상은 [센터 POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.pom)과 함께 게시된 **기본 JAR 475,072바이트, SHA-256 `0a777ae009f79810998f9ea98e1cef662c6e3625fc595874a5e6a532c6acac9e`**입니다. [4.3.2의 MVC 의존성](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/org.egovframe.rte.ptl.mvc/pom.xml#L38-L41)을 따라 같은 빌드에서 만든 0.9에는 리소스 10개만 있어 `RteFieldChecks`의 상위 클래스가 없습니다. 센터 JAR을 의존성으로 쓰는 방법이 아니라 **그 JAR을 만드는 절차**가 질문입니다.
+
+- [공개 포크의 `release-0_9`](../artifacts/validation-sources.md)와 센터 소스 JAR의 Java 314개는 줄바꿈을 맞추면 같습니다. [PavLab 보관본](../artifacts/fieldchecks.md)과 센터 기본 JAR은 클래스 418개가 바이트까지 같습니다. 서로 다른 두 비교로 어느 쪽이 실제 입력인지 고를 수 없습니다.
+- [재컴파일 실험](../verification/runtime/recovery/README.md)에서 제공된 파서 소스를 쓰고 Git 리소스에 클래스를 보충하면 패키징이 원본 30/31에서 31/31로 바뀝니다. 클래스 경로·major는 418/418, 바이트는 **209/418**만 일치하고 `FieldChecks.class`도 다릅니다. 센터 클래스를 그대로 보충한 418/418은 재컴파일 결과가 아닙니다.
+
+| 먼저 확인할 질문 | 요청할 공개 자료와 대조 방법 |
+| --- | --- |
+| ① 기존 클래스를 사용했나요? | 사용했다면 원본 저장소 URL·좌표·파일명·SHA-256과 추출 대상, 제외·교체한 경로 목록을 요청합니다. [클래스별 대조](../artifacts/fieldchecks.md)로 추가·삭제·변경을 구분합니다. 일부만 컴파일했다면 그 경로에만 ②를 적용합니다. |
+| ② 직접 컴파일한 부분은 어떤 입력인가요? | 원본 전체 커밋 또는 소스 묶음의 해시, 게시 소스 JAR과의 차이, 적용 순서가 있는 수정 목록, 컴파일러·JDK·부트 클래스 경로·의존성 버전과 해시, 소스 묶음별 옵션과 명령을 요청합니다. `ValidWhenParser.g`와 `valang.jj` 각각에 대해 생성했다면 ANTLR·JavaCC 버전과 명령, 생성하지 않았다면 사용한 생성 Java의 위치와 해시를 확인합니다. 클래스 major 47·49와 포장 JDK 표기를 구분합니다. |
+| ③ 어느 리소스를 마지막에 넣었나요? | 위 두 경로 모두 작업 시작 디렉터리, 복사·덮어쓰기 순서와 조립 스크립트 판본, 실제 실행 명령, 매니페스트·내장 POM·ZIP 시각과 권한 설정, 게시일과 결과 해시를 요청합니다. [리소스 10개](../artifacts/validation-inputs.md) 전부를 대조합니다. 특히 `META-INF/valang.tld`의 `codebase` 본문 선언은 소스 JAR의 `None`이 아니라 Git·기본 JAR의 `empty`입니다. |
+
+**답변 판독:** 담당자가 해당 해시의 입력과 절차를 연결하면 그 범위만 공급자 설명으로 기록합니다. 원본 URL만 받았거나 조립 단계가 빠지면 남은 항목은 미확인입니다. 별도 작업 공간에서 같은 입력으로 다시 만든 뒤 클래스·리소스의 경로와 비압축 바이트, 포장 정보, 최종 SHA-256을 차례로 대조합니다. 내용만 같으면 내용 일치, 전체 해시까지 같을 때만 해당 파일 재현으로 기록합니다. [문의 경로](packet.md)에서 공개 자료가 없다는 답변을 받으면 공개 가능한 대체 근거와 인용 범위만 확인합니다. 비공개 원본·내부 로그·인증 정보는 요청하지 않습니다.
+
+### 실행환경 MVC의 커밋을 별도로 묻는 이유
 
 - 첫 Beta와 Beta-2의 Maven 버전은 모두 `5.1.0`입니다. 관측한 [루트·MVC POM](../artifacts/build-environment.md)은 첫 Beta와 다르고 Beta-2와 같습니다. [웹 설정 부모 POM](https://maven.egovframe.go.kr/maven/org/egovframe/web/egovframe-web-config-parent/5.1.0/egovframe-web-config-parent-5.1.0.pom)도 [main의 해당 파일](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/Parent/org.egovframe.web.config.parent/pom.xml)과 일치했습니다. 그러나 [Beta-2 `617153f5`와 main `89b47b26`](../upstream/runtime.md)은 커밋이 달라도 파일 트리가 같습니다. 버전이나 POM만으로 배포 커밋을 고르거나 정식 출시로 볼 수 없습니다.
 - Beta-2의 [MVC 소스 37개](../artifacts/source-comparison.md)는 센터 소스 JAR과 일치합니다. [Temurin 17·Maven 3.9.12 대조군](../artifacts/jar-comparison.md)에서는 MVC를 포함한 31개 모듈 모두 비압축 파일이 일치해도 ZIP 시각·외부 속성이 달라 JAR 전체 해시가 일치한 것은 0개였습니다. 이 조합이 센터의 실제 빌드 환경이라는 뜻은 아닙니다.
 
-**[#503 사례](source-review.md) 답변을 판독하는 기준**
+답변의 각 게시 시점에 대해 [센터 POM·소스·기본 JAR](../artifacts/build-inputs.json) 세 파일의 SHA-256과 전체 커밋을 한 줄로 연결합니다. 현재 파일과 일치하는 건만 그 시점의 출처 설명으로 사용합니다. `5.1.0`이라는 답변이나 트리 일치만으로 커밋을 정하지 않고, 현재 파일 확인을 과거 재게시 여부에 대한 답변으로 쓰지 않습니다.
+
+### [#503 사례](source-review.md) 답변을 판독하는 기준
 
 - Maven 경로나 `DispatcherServlet.java` 일치만 확인되면 **소스 조회**에만 사용합니다. [Spring 원본 태그](../upstream/framework.md)는 비교 기준이지 센터가 사용한 기준 태그라는 증거가 아닙니다. `6.2.19-egov.2`의 [소스 JAR](../upstream/sources.csv)과 [배포 JAR](../artifacts/checksums.csv)은 [각각의 SHA-256](proposal.md)으로 식별합니다. 공개 이력이 없다면 답변에서 허용한 인용 범위만 기록하고 생성 파일·추가 입력과 재배포 권한은 별도로 확인합니다.
 - **README 제안**은 위 출처 질문과 따로 처리합니다. 조회 예시를 제안해도 된다는 답변은 빌드 근거도 PR 제출 승인도 아닙니다. [대상 브랜치와 문서 확인 방법](readme-change.md)은 #503에서 먼저 협의합니다.

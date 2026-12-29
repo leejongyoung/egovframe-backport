@@ -7,7 +7,7 @@ from secrets import token_hex
 
 from playwright.sync_api import Locator, Page, Response, expect, sync_playwright
 
-from journeys import discard_edit
+from journeys import SEED_PREFIX, discard_edit, expect_seed_page
 
 
 ROOT = 'http://127.0.0.1:18085/sample/'
@@ -55,6 +55,19 @@ class Board:
         expect(self.page.locator('#listForm #table th')).to_have_count(6)
         expect(self.rows).to_have_count(count)
 
+    def pagination(self) -> None:
+        self.search(SEED_PREFIX, count=10, by_id=True)
+        expect_seed_page(self.rows, 1)
+        paging = self.page.locator('#paging')
+        self.follow(paging.get_by_role('link', name='2', exact=True), LIST)
+        expect_seed_page(self.rows, 2)
+        self.follow(self.rows.first.get_by_role('link'), ROOT + 'updateSampleView.do')
+        form = self.page.locator('#detailForm')
+        expect(form.locator('#id')).to_have_value('SAMPLE-00104')
+        self.follow(form.locator('a[href="javascript:fn_egov_selectList();"]'), LIST)
+        expect_seed_page(self.rows, 2)
+        expect(paging.locator('strong')).to_have_text('2')
+
     def submit(self, action: str) -> None:
         function = 'delete' if action == 'delete' else 'save'
         with self.page.expect_response(lambda r: r.url.partition('?')[0] == LIST) as listing:
@@ -86,7 +99,7 @@ class Board:
         return record_id
 
     def exercise(self) -> None:
-        title = f'등록한 분류 {self.marker}'
+        title = f'등록한 분류 서울+東京 {self.marker}'
         revised = f'수정한 분류 {self.marker}'
         body = '등록한 카테고리 설명입니다.'
         edited = '설명을 바꾸고 사용하지 않도록 설정했습니다.'
@@ -94,6 +107,7 @@ class Board:
         self.open_list()
         expect(self.rows.first).to_be_visible()
         self.capture('list')
+        self.pagination()
         self.search(self.marker, count=0)
         self.follow(self.page.locator('a[href="javascript:fn_egov_addView();"]'), ROOT + 'addSample.do')
         self.page.locator('#name').fill(title)
@@ -128,6 +142,7 @@ class Board:
         self.search(record_id, by_id=True, count=0)
         self.capture('deleted')
         print('카테고리명 필수 입력·재설정·저장 없이 목록 복귀·한글 이름 검색(수정 전 1건 → 수정 후 0건) 통과')
+        print('ID 15건 쪽 이동·상세에서 두 번째 쪽 복귀·공백 설명 경고 통과')
         print(f'카테고리 {record_id}: 등록·조회·수정·재조회·삭제 통과, 삭제 후 Name 0건 / ID 0건')
 
 

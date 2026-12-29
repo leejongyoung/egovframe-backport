@@ -1,6 +1,6 @@
 # 실행환경 #505 댓글 대조 근거
 
-**2026-12-29 · 초안 유지, 미게시** — 12월 22일 등록된 [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)는 [열린 상태](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505)이며 [공개 댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/comments)은 0건입니다. [#408 본문](https://github.com/eGovFramework/egovframe-runtime/issues/408)의 Boot 4 전환 검토는 제안자의 의견입니다. [9월 20일 센터 답변](https://github.com/eGovFramework/egovframe-runtime/issues/408#issuecomment-5748071038)은 차기 버전 반영을 검토하겠다는 내용이지 Boot 4 지원 확약이 아닙니다.
+**2026-12-29 · 초안 유지, 미게시** — 새 이슈가 아니라 [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)에서 **센터 스타터 사용자가 참고할 공식 지침과 지원 조합**만 추가로 묻습니다. [이슈 API](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505)에서 열린 상태(`Backlog`), 마지막 갱신 12월 22일 11:03 KST, 댓글 0건을 확인했고 [공개 댓글 목록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/comments)도 비어 있었습니다. 이 상태만으로 센터의 채택·거절 여부를 판단하지 않습니다.
 
 ## 원문과 [댓글 초안](issue-505.md)의 차이
 
@@ -9,7 +9,12 @@
 | ① 두 권고 반영 여부, ② 3.5.18에 해당하는 백포트 계획·일정 | **3.5.x 유지:** 센터 스타터 기준으로 권고별 적용 조건과 반영 버전 또는 임시 대응 지침을 어디서 확인할 수 있는지 묻습니다. 배포 일정을 다시 묻지 않습니다. |
 | ③ 실행환경 5.x의 Boot 4.0.10 이상 지원 여부 또는 4.x 대응 계획 | **4.x 전환:** OSS 지원이 남은 [4.1.x](https://docs.spring.io/spring-boot/4.1/system-requirements.html)·[4.2.x](https://docs.spring.io/spring-boot/4.2/system-requirements.html)는 외부 배포에 Servlet 6.1 이상이 필요합니다. 이 요건과 별개로 센터가 지원하는 실행환경·스타터·Boot·외부 WAS 버전 조합을 묻습니다. |
 
-두 권고에 대한 답변을 [다른 Boot 권고](../reviews/boot.md)의 조치 근거로 확대하지 않습니다. 자체 빌드의 소스 위치는 [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)에서 다룹니다.
+**답변이 오면** 센터 답변이나 공지의 링크·날짜와 적용 대상 버전을 기록하고 아래 기준에 따라 질문을 줄입니다.
+
+- **유지:** 두 권고 각각에 대해 센터 스타터의 적용 조건과 조치가 명시된 안내가 있으면 해당 항목은 다시 묻지 않습니다. 임시 지침만 있으면 적용 범위와 해제 조건을 기록하되 수정판 배포로 처리하지 않습니다. 반영 버전이 제시되면 [실제 앱에서 배포 좌표를 대조](../reviews/boot.md)합니다.
+- **전환:** 외부 WAR 배포를 포함한 지원 조합표나 명시적인 미지원 답변이 있으면 그 범위의 문의를 마칩니다. 한 계열만 안내됐다면 다른 계열로 확대하지 않습니다. [#408 본문](https://github.com/eGovFramework/egovframe-runtime/issues/408)의 Boot 4 전환은 제안자의 의견이며 [9월 20일 센터 답변](https://github.com/eGovFramework/egovframe-runtime/issues/408#issuecomment-5748071038)은 차기 버전 반영 검토에 그칩니다.
+
+두 질문이 모두 해소되면 댓글을 게시하지 않습니다. 12월분 등 [다른 Boot 권고](../reviews/boot.md)의 판정과 [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)의 자체 빌드 출처 확인은 별도입니다.
 
 ## 센터가 안내한 범위
 
@@ -33,7 +38,7 @@
 
 ## 지원표 변경 확인
 
-[Spring Boot 지원표](https://spring.io/projects/spring-boot#support)의 [공개 JSON](https://spring.io/page-data/projects/spring-boot/page-data.json)에서 확인한 기준입니다. 종료 **월**만으로 특정 날짜까지 지원된다고 추정하지 않습니다. 예를 들어 4.0.x는 12월 말이 아니라 12월 17일에 종료가 발표됐습니다.
+2026-12-29 [Spring Boot 지원표](https://spring.io/projects/spring-boot#support)의 [공개 JSON](https://spring.io/page-data/projects/spring-boot/page-data.json)을 `--online --strict`로 대조한 결과 아래 네 계열의 일정은 모두 일치했습니다(`unchanged`). 종료 **월**만으로 특정 날짜까지 지원된다고 추정하지 않습니다. 예를 들어 4.0.x는 12월 말이 아니라 12월 17일에 종료가 발표됐습니다.
 
 | 계열 | 최초 공개 | OSS 종료 | Enterprise 종료 |
 | --- | --- | --- | --- |
@@ -46,10 +51,10 @@
 
 ```sh
 python3 -m tools.boot_watch --json page-data.json --strict
-python3 -m tools.boot_watch --online
+python3 -m tools.boot_watch --online --strict
 ```
 
 - `--online`만 Spring 공개 JSON을 조회합니다. 3.5.x 이상 계열의 추가·누락, 최초 공개 월 또는 지원 종료 월이 달라지면 `drift`에 기준값과 관측값을 표시합니다. `status`는 `unchanged`(일치), `changed`(차이), `unknown`(조회·해석 불가)입니다. `--strict`는 차이와 미확인 모두 종료 코드 1을 반환합니다.
 - 차이가 있으면 [전환 조건](../reviews/boot.md)과 Spring의 계열별 발표를 다시 대조한 뒤 이 표와 [관측 기준](../tools/boot_watch.py)을 함께 검토합니다. `unknown`은 원자료의 접근 가능 여부와 표 형식부터 확인합니다. 날짜 경과, 정책 문구, 개별 수정판·권고, 센터 공지나 이슈 답변은 자동으로 비교하지 않습니다.
 
-게시 직전 [이슈와 답변](https://github.com/eGovFramework/egovframe-runtime/issues/505), Spring의 지원 계열, [센터 공지](https://www.egovframe.go.kr/home/ntt/nttList.do?menuNo=74&bbsId=6)를 다시 대조합니다. 이미 안내된 질문은 빼고 [문서별 검토](reviews.md)와 [제출 승인](approval.md)을 별도로 확인합니다.
+게시 직전 [이슈와 답변](https://github.com/eGovFramework/egovframe-runtime/issues/505), Spring의 지원 계열, [센터 공지](https://egovframe.go.kr/home/ntt/nttList.do?menuNo=74&bbsId=6)를 다시 대조합니다. 이미 안내된 질문은 빼고 최종 문안에 대한 [문서별 검토](reviews.md)와 [제출 승인](approval.md)을 별도로 확인합니다.

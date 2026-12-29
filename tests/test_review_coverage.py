@@ -1,4 +1,5 @@
 import csv
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,6 +26,8 @@ class ReviewCoverageTests(unittest.TestCase):
         self.decisions = self.root / 'reviews/decisions.csv'
         self.output = self.root / 'build/phase7/coverage.csv'
         self.write_decisions()
+        with (self.root / reviews.HISTORY).open('w', encoding='utf-8', newline='') as stream:
+            csv.writer(stream).writerow(reviews.EVENT_FIELDS)
 
     def write_decisions(self, *rows):
         with self.decisions.open('w', encoding='utf-8', newline='') as stream:
@@ -32,8 +35,8 @@ class ReviewCoverageTests(unittest.TestCase):
             writer.writerow(reviews.DECISION_FIELDS)
             writer.writerows(rows)
 
-    def export(self):
-        counts = review_coverage.export(self.output, self.root)
+    def export(self, **options):
+        counts = review_coverage.export(self.output, self.root, **options)
         with self.output.open(encoding='utf-8', newline='') as stream:
             rows = list(csv.DictReader(stream))
         return rows, counts
@@ -117,6 +120,78 @@ class ReviewCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'source'):
             self.export()
         self.assertFalse(self.output.exists())
+
+    def snapshot(self, name, fix='5.8.29'):
+        path = self.root / name
+        row = {
+            'cve': 'CVE-2026-59331', 'published': '2026-11-19', 'project': 'Spring Security',
+            'severity': 'HIGH', 'advisory': 'https://spring.io/security/cve-2026-59331/',
+            'artifacts': ['org.springframework.security:spring-security-rsocket'],
+            'versions': [
+                {'introduced': start, 'last-affected': end,
+                 'fixes': [{'version': version, 'availability': availability}] if version else []}
+                for start, end, version, availability in (
+                    ('5.8.0', '5.8.28', fix, 'enterprise'),
+                    ('6.5.0', '6.5.12', '6.5.13', 'enterprise'),
+                    ('7.0.0', '7.0.8', '7.0.9', 'oss'),
+                    ('7.1.0', '7.1.2', '7.1.3', 'oss'))
+            ],
+        }
+        path.write_text(json.dumps([row, {'cve': 'CVE-2026-59411'}]), encoding='utf-8')
+        return path
+
+    def test_refresh_limits_changes_to_selected_line_and_keeps_missing_units(self):
+        before = self.snapshot('before.json')
+        after = self.snapshot('after.json', '5.8.30')
+        rows, _ = self.export(source=after, previous=before)
+        units = {r['line']: r for r in rows if r['cve'] == 'CVE-2026-59331'}
+        changed, same = units['4.3.2'], units['5.1.0-Beta-2']
+        self.assertEqual((changed['comparison'], changed['revisions']), ('changed', 'fixes_43'))
+        self.assertEqual(json.loads(changed['differences']), {
+            'fixes_43': {'ledger': ['5.8.29 (enterprise)'], 'spring': ['5.8.30 (enterprise)']}})
+        self.assertEqual((same['comparison'], same['recheck']), ('same', ''))
+        missing = [r for r in rows if r['cve'] == 'CVE-2026-59394']
+        self.assertEqual([(r['line'], r['comparison']) for r in missing], [('5.1.0-Beta-2', 'missing')])
+        self.assertNotIn('CVE-2026-59411', {r['cve'] for r in rows})
+
+        restored, _ = self.export(source=before, previous=after)
+        old = next(r for r in restored if r['cve'] == changed['cve'] and r['line'] == changed['line'])
+        self.assertEqual(old['comparison'], 'same')
+        self.assertIn('fixes_43', old['recheck'])
+
+    def test_incomplete_vendor_record_not_reported_as_fix_removal(self):
+        source = self.snapshot('latest.json', None)
+        rows, _ = self.export(source=source)
+        row = next(r for r in rows if r['cve'] == 'CVE-2026-59331' and r['line'] == '4.3.2')
+        self.assertEqual((row['comparison'], row['differences'], row['previous_sha256']), ('limited', '', ''))
+        self.assertIn('fixes_43', row['limited'])
+
+    def test_stale_local_review_is_flagged_even_when_spring_matches(self):
+        source = self.snapshot('latest.json')
+        key = 'CVE-2026-59331', '4.3.2'
+        url = 'https://spring.io/security/cve-2026-59331/'
+        self.write_decisions((*key, 'deferred', '근거 확인 시 재검토', url))
+        _, current, _ = catalog.load(self.root)
+        notes = reviews.load_reviews(current, self.root)
+        revision = reviews.revisions(current, notes, reviews.load_decisions(notes, self.root), self.root)
+        reviews.record(self.root, key, 'deferred', revision[key], 'reviewer', '1', '근거 확인 시 재검토')
+        self.write_decisions((*key, 'deferred', '공급자 답변 시 재검토', url))
+        history = self.root / reviews.HISTORY
+        original = history.read_bytes(), self.decisions.read_bytes()
+        rows, _ = self.export(source=source)
+        row = next(r for r in rows if (r['cve'], r['line']) == key)
+        self.assertEqual((row['comparison'], row['state']), ('same', 'deferred'))
+        self.assertIn('근거 변경', row['recheck'])
+        self.assertEqual((history.read_bytes(), self.decisions.read_bytes()), original)
+
+    def test_snapshot_collision_or_invalid_previous_keeps_existing_output(self):
+        self.export()
+        original = self.output.read_bytes()
+        with self.assertRaisesRegex(ValueError, '입력과 출력'):
+            self.export(source=self.output)
+        with self.assertRaisesRegex(ValueError, '--input'):
+            self.export(previous=self.root / 'previous.json')
+        self.assertEqual(self.output.read_bytes(), original)
 
     def test_build_link_cannot_overwrite_decisions(self):
         (self.root / 'build').mkdir()

@@ -7,15 +7,13 @@ from secrets import token_hex
 
 from playwright.sync_api import Page, expect, sync_playwright
 
-from journeys import discard_edit
+from journeys import SEED_PREFIX, discard_edit, dismiss, expect_seed_page
 
 
 ROOT = "http://127.0.0.1:18085/sample/"
 
 
-def search(page: Page, keyword: str, *, by_id: bool = False, count: int) -> None:
-    # 직전 저장 결과나 Flash Attribute가 아닌 새 목록에서 다시 조회한다.
-    page.goto(ROOT)
+def filter_list(page: Page, keyword: str, *, by_id: bool) -> None:
     condition = "0" if by_id else "1"
     page.locator("#searchCondition").select_option(condition)
     page.locator("#searchKeyword").fill(keyword)
@@ -23,10 +21,41 @@ def search(page: Page, keyword: str, *, by_id: bool = False, count: int) -> None
     expect(page).to_have_url(ROOT + "egovSampleList.do")
     expect(page.locator("#searchCondition")).to_have_value(condition)
     expect(page.locator("#searchKeyword")).to_have_value(keyword)
+
+
+def search(page: Page, keyword: str, *, by_id: bool = False, count: int) -> None:
+    # 직전 저장 결과나 Flash Attribute가 아닌 새 목록에서 다시 조회한다.
+    page.goto(ROOT)
+    filter_list(page, keyword, by_id=by_id)
     expect(page.locator(".search-result-count strong")).to_have_text(str(count))
     expect(page.locator(".sample-list-table tbody tr")).to_have_count(count)
     if count == 0:
         expect(page.locator(".sample-list-empty")).to_be_visible()
+
+
+def pagination(page: Page) -> None:
+    rows = page.locator(".sample-list-table tbody tr")
+    unit = page.locator("#listForm #pageUnit")
+
+    def check(index: int, size: int) -> None:
+        expect_seed_page(rows, index, size)
+        expect(unit).to_have_value(str(size))
+        expect(page.locator(".search-result-count strong")).to_have_text("15")
+
+    filter_list(page, SEED_PREFIX, by_id=True)
+    check(1, 10)
+    page.locator("#paging a.next").click()
+    check(2, 10)
+    # 표시 건수 변경은 검색 조건을 유지하되 첫 쪽부터 다시 보여야 한다.
+    unit.select_option("5")
+    check(1, 5)
+    page.locator("#paging").get_by_role("link", name="3", exact=True).click()
+    check(3, 5)
+    rows.first.get_by_role("link").click()
+    expect(page.locator("#detailForm #id")).to_have_value("SAMPLE-00104")
+    page.locator('button[onclick="sampleList()"]').click()
+    check(3, 5)
+    expect(page.locator("#paging .next.disabled")).to_be_visible()
 
 
 def submit(page: Page, action: str) -> None:
@@ -67,7 +96,7 @@ def board(page: Page, screenshots: Path, *, crud_only: bool = False) -> None:
         page.screenshot(path=screenshots / f"{stage}.png", full_page=True, animations="disabled")
 
     user = token_hex(5)
-    title = f"검증용 게시글 {user}"
+    title = f"검증용 게시글 {user}" if crud_only else f"검증용 서울+東京 {user}"
     revised = f"수정한 검증 게시글 {user}"
     body = "등록한 게시글의 내용을 다시 조회합니다."
     edited = "수정한 제목과 본문, 사용 여부를 다시 조회합니다."
@@ -75,6 +104,8 @@ def board(page: Page, screenshots: Path, *, crud_only: bool = False) -> None:
     page.goto(ROOT)
     expect(page.locator(".sample-list-table")).to_be_visible()
     capture("list")
+    if not crud_only:
+        pagination(page)
     search(page, user, count=0)
     page.locator('button[onclick="sampleCreate()"]').click()
     expect(page).to_have_url(ROOT + "addSampleView.do")
@@ -103,6 +134,11 @@ def board(page: Page, screenshots: Path, *, crud_only: bool = False) -> None:
 
     # 같은 ID와 작성자, 수정한 내용까지 확인한 상세 화면에서만 삭제한다.
     detail(page, user, revised, edited, "N", record_id)
+    if not crud_only:
+        dismiss(page.locator('button[onclick="sampleDelete()"]'), 'confirm', '삭제하시겠습니까?')
+        expect(page.locator("#detailForm #id")).to_have_value(record_id)
+        # 취소 직후의 폼이 아니라 새 목록과 상세에서 저장된 값을 다시 확인한다.
+        detail(page, user, revised, edited, "N", record_id, by_title=True)
     capture("updated")
     submit(page, "Delete")
     search(page, user, count=0)
@@ -110,6 +146,7 @@ def board(page: Page, screenshots: Path, *, crud_only: bool = False) -> None:
     capture("deleted")
     if not crud_only:
         print("카테고리명 필수 입력·수정 취소·재설정·한글 이름 검색(수정 전 1건 → 수정 후 0건) 통과")
+        print("ID 15건 쪽 이동·표시 건수 변경·목록 복귀·공백 설명 경고·삭제 취소 후 재조회 통과")
     print(f"게시글 {record_id}: 등록·조회·수정·재조회·삭제 및 삭제 후 검색 통과 ({screenshots})")
 
 

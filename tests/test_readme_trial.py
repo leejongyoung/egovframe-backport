@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools import catalog, publication, readme_trial
+from tools import briefs, catalog, publication, readme_trial
 
 
 class ReadmeTrialTests(unittest.TestCase):
@@ -67,6 +67,29 @@ class ReadmeTrialTests(unittest.TestCase):
         ):
             with self.subTest(refs=changed), self.assertRaisesRegex(ValueError, '원격 참조'):
                 readme_trial.check_remote(changed)
+
+    def test_rendered_links_must_be_clickable_in_the_right_step_without_changing_surroundings(self):
+        before = '<blockquote>Spring Boot</blockquote><h2>요구사항</h2><p>JDK 17</p>'
+        root, version, bom, module, sources = briefs.EXAMPLE
+        section = (
+            '<p><strong>소스 JAR 찾기: <code>spring-webmvc</code> 예시</strong></p>'
+            f'<ol><li><a href="{root}">루트 POM</a><a href="{version}">Spring Framework BOM 버전</a>'
+            f'<a href="{bom}">해당 BOM</a></li><li><a href="{module}">모듈 POM</a>'
+            f'<a href="{sources}">소스 JAR</a></li></ol>'
+            '<p>소스 JAR만으로는 어떤 수정 커밋이 반영됐는지 확정할 수 없습니다.</p>'
+        )
+        after = before.replace('<h2>', section + '<h2>')
+        readme_trial.check_rendered(before, after)
+        for changed in (
+            after.replace('#L508-L514', ''),
+            after.replace(f'<a href="{sources}">소스 JAR</a>', f'<code>[소스 JAR]({sources})</code>'),
+            after.replace('</li><li>', '').replace('버전</a>', '버전</a></li><li>'),
+            after.replace('<ol>', '<ul>').replace('</ol>', '</ul>'),
+            after.replace('Spring Boot', 'Boot'),
+            after.replace('JDK 17', 'JDK 8'),
+        ):
+            with self.subTest(html=changed), self.assertRaisesRegex(ValueError, '렌더링'):
+                readme_trial.check_rendered(before, changed)
 
     def test_stale_commit_and_changed_source_are_distinct(self):
         with self.assertRaisesRegex(ValueError, '커밋'):

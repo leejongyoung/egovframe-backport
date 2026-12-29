@@ -22,7 +22,12 @@
 | 4.1.x | 2027-07 | 2028-07 | [4.1.4 발표](https://spring.io/blog/2026/12/17/spring-boot-4-1-4-available-now) 기준으로 아래 조합과 다음 전환 시점을 검토한다. |
 | 4.2.x | 2027-12 | 2028-12 | [4.2.1 발표](https://spring.io/blog/2026/12/17/spring-boot-4-2-1-available-now) 기준으로 Framework·Security·Batch 등 4.1과 다른 조합을 별도 시험한다. |
 
-3.5.x 유지 근거가 없으면 담당자·재검토일·미확인 권고를 기록하고 전환 시험을 병행한다. 상용판은 [공개 버전 목록](https://enterprise.spring.io/page-data/projects/spring-boot/page-data.json)과 권고의 수정판 표기만 대조한다. 상용 소스·바이너리·비공개 자료는 반입하거나 재배포하지 않는다.
+2026-12-29 [Maven Central의 `org.springframework.boot:spring-boot` 목록](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot/maven-metadata.xml)에서 각 계열의 마지막 정식 버전은 순서대로 `3.5.16`·`4.0.11`·`4.1.4`·`4.2.1`이었다. [Enterprise 공개 목록](https://enterprise.spring.io/page-data/projects/spring-boot/page-data.json)의 `3.5.19`는 Central의 3.5.x에서 확인되지 않는다. 상용 소스·바이너리·비공개 자료는 반입하거나 재배포하지 않는다.
+
+**채택 판단:** 센터 지원이 필요한 5.1 베타 앱에서는 3.5.16을 비교 기준으로만 두고, 현재 자료만으로 3.5.x 유지나 Boot 4 운영 전환을 승인하지 않는다. 센터와 구독 공급자의 지원 범위는 각각 확인한다.
+
+- **3.5.x 유지가 필요한 경우:** 센터 공지의 권고별 대상 모듈·반영 버전과 앱 배포물의 좌표를 맞춘다. 구독 경로라면 공급자가 실제 혼용 조합을 지원하는지와 센터가 해당 교체를 지원하는지를 따로 기록한다. 임시 조치에 의존할 때는 담당자·재검토일·미확인 권고와 조치 종료 조건을 남긴다.
+- **OSS 지원이 필수인 경우:** 3.5.x와 4.0.x는 제외한다. 센터와 WAS가 모두 허용하는 후보 중 4.2.1은 OSS 잔여 기간이 더 길고, 4.1.4는 4.2 조합을 지원하지 않는 연동 제품이 있을 때 비교할 대상이다. 지원 조합이 확인되지 않으면 격리된 전환 시험과 운영 채택을 구분한다. 외부 WAS가 Servlet 6.0까지만 지원하면 두 후보 모두 WAS 전환이 먼저다.
 
 ### 부모 POM과 실행 조건 비교
 
@@ -49,14 +54,11 @@
 
 위 두 권고의 3.5.x 범위는 3.5.0–3.5.17이고, 3.5.18은 Enterprise 전용이다. 당시 OSS 수정판은 4.0.10·4.1.3이다. **3.5.18도** 12월의 [CVE-2026-59463](https://spring.io/security/cve-2026-59463/)·[CVE-2026-59464](https://spring.io/security/cve-2026-59464/) 범위에 들어간다. 이 두 건의 수정판은 3.5.19(Enterprise)와 4.0.11·4.1.4·4.2.1(OSS)이다. 11월 두 건의 반영 여부와 구분해 확인한다.
 
-## 센터에 확인할 사항
+## 센터 지원 근거의 범위
 
 [11월 17일 배포 공지](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)와 [11월 26일 베타 안내](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1975)는 5.1 베타의 Boot 3.5.16 지원을 명시한다. [#408 답변](https://github.com/eGovFramework/egovframe-runtime/issues/408#issuecomment-5748071038)은 상향 제안 검토, [#181 답변](https://github.com/eGovFramework/egovframe-runtime/issues/181#issuecomment-3230577867)은 스타터와 예제 안내다. 어느 쪽도 후속 권고의 조치 내역이나 Boot 4 지원 일정은 아니다.
 
-[#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)는 12월 22일 등록된 제안으로 확인일 현재 [공개 댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/comments)이 없다. [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)의 자체 빌드 출처 요청이나 다른 모듈의 `-egov.2` 표기를 Boot 조치 근거로 쓰지 않는다. [센터 공지](https://www.egovframe.go.kr/home/ntt/nttList.do?menuNo=74&bbsId=6)와 [기술지원 → 묻고 답하기](https://www.egovframe.go.kr/home/sub.do?menuNo=69)에서 다음을 구분해 확인한다.
-
-- **3.5.x 유지:** [Beta 2](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)와 후속 배포별로 권고가 반영된 모듈·버전, 적용 조건과 임시 지침은 무엇인가? 별도 백포트 계획과 일정이 공지됐는가? 부모 POM의 `5.1.0`만으로 정식판이나 조치 여부를 추정하지 않는다.
-- **4.x 전환:** 센터가 지원하는 실행환경·스타터·Boot 마이너·외부 WAS 조합과 전환 가이드가 있는가? [표준프레임워크 5.x 지원 종료 월](../compatibility/support.md)은 Boot 4 지원 개시일이나 3.5.x 패치 제공 기한이 아니다.
+[#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)는 실행환경 5.x 전반을 묻지만, [추가 문의](../contribution/boot-review.md)는 5.1 베타 스타터를 쓰는 앱의 유지·전환 판단에 필요한 내용으로 좁힌다. [센터 공지](https://egovframe.go.kr/home/ntt/nttList.do?menuNo=74&bbsId=6)나 [기술지원 답변](https://www.egovframe.go.kr/home/sub.do?menuNo=69)이 있으면 [Beta 2](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)와 후속 배포를 구별해 적용한다. 부모 POM의 `5.1.0`은 정식판의 증거가 아니며, 다른 모듈의 `-egov.2` 표기는 Boot 조치 근거가 아니다. [표준프레임워크 5.x 지원 종료 월](../compatibility/support.md)도 Boot 4 지원 개시일이나 3.5.x 패치 제공 기한이 아니다.
 
 ## 전환 승인 전 확인 사항
 

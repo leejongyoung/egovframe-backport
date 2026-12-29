@@ -1,0 +1,43 @@
+{
+  "date_kst": "2026-12-29",
+  "commit": "34c80d0f2c1dd6aaa491481e27a9961fa7222fb9",
+  "scope": "Presentation/spring-modules-validation",
+  "derived": true,
+  "jdk": "1.8.0_514",
+  "maven": "3.9.16",
+  "goals": "-o -B -ntp -N -Dmaven.test.skip=true clean package",
+  "timezone": "UTC",
+  "git_module_sha256": "17ec730bc686b4d4c9c539270a8dea988d84ea87a5eb19256566fde32edf5015",
+  "evidence": [
+    {
+      "kind": "javac",
+      "input_jar_sha256": "b3c06ac97846a959057ab1ae196ee5f534ff9f7acb5a3f2373a351b4bc9f50a8",
+      "receipt_sha256": "9511eff7eeee2e8fa0e9e986761a42dd6217c72d5f19045e95e004413ad8c8a6",
+      "build": "SUCCESS",
+      "output_jar_bytes": 474745,
+      "output_jar_sha256": "e306603564200a7e3504edee37e62621f6748a7a0c69d95e65463db710e1e9b3",
+      "embedded_pom_matches_git": true,
+      "classes": 418,
+      "resources": 10,
+      "tree_sha256": {
+        "classes": "d599968c103153f3604cdfa17295cd8a06a7315c2a8f40b180a64b43a5506a63",
+        "resources": "ea62fd99099abdba3846b0d1c9b7902f017f88082176b944bf8c22ee33d2a0e2"
+      }
+    },
+    {
+      "kind": "pinned-center",
+      "input_jar_sha256": "0a777ae009f79810998f9ea98e1cef662c6e3625fc595874a5e6a532c6acac9e",
+      "build": "SUCCESS",
+      "output_jar_bytes": 475070,
+      "output_jar_sha256": "9482def95f968256d79dd90e530402f58c178e8feb1cb9c3e23ea5fd7016a34c",
+      "embedded_pom_matches_git": true,
+      "classes": 418,
+      "resources": 10,
+      "tree_sha256": {
+        "classes": "430a069d953e1420eb918870e36359982697354afcdeaf341a13548e10ebb50c",
+        "resources": "ea62fd99099abdba3846b0d1c9b7902f017f88082176b944bf8c22ee33d2a0e2"
+      }
+    }
+  ],
+  "limits": "별도 트리의 validation 한 모듈에서 clean 후 보충 클래스와 Git 리소스의 바이트를 확인했다. 전체 리액터나 단위시험 결과가 아니다. 포장 시각은 고정하지 않았다. 원본에서는 클래스가 없어 MVC 컴파일에 실패한다."
+}

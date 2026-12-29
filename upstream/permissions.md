@@ -23,15 +23,39 @@ python3 -m unittest discover -s tests -p 'test_rights_gate.py'
 ## SPDX 선언과 LICENSE·NOTICE 근거 분리
 
 ```sh
-python3 -m tools.license_evidence --repository build/phase3/maven
+python3 -m tools.license_evidence --repository build/phase3/maven \
+  --parent-repository build/phase7/maven43 --parent-repository build/phase7/maven51 \
+  --output build/phase9/16/license-evidence.csv
 python3 -m unittest discover -s tests -p 'test_license_evidence.py'
 ```
 
-`build/phase8/11/license-evidence.csv`는 [귀속 고지 조사](attribution.md)의 좌표·파일 해시·본문 경로·본문 해시를 유지합니다. 검토표와 연결할 때는 GAV와 세 파일의 SHA-256을 모두 대조하세요. 2026-12-29에 같은 캐시로 확인한 결과는 다음과 같습니다.
+`build/phase9/16/license-evidence.csv`는 [귀속 고지 조사](attribution.md)의 좌표·파일 해시·본문 경로·본문 해시를 유지합니다. 검토표와 연결할 때는 GAV와 세 파일의 SHA-256을 모두 대조하세요. 2026-12-29에 위 명령으로 대조한 결과는 다음과 같습니다.
 
 - `declared_spdx`: 모듈 POM의 이름과 공식 주소가 함께 맞는 318개만 [Apache-2.0](https://spdx.org/licenses/Apache-2.0.html)입니다. [부모만 확인한 4개](notices.md#직접-라이선스-선언이-없는-spring-data-4건)는 `parent_spdx`에만 표시합니다. `NOASSERTION`은 해당 열에서 식별자를 확정하지 않았다는 뜻입니다. 복수 선언이나 이름·주소 불일치, 미확인 선언을 JAR 문구로 보충하지 않습니다.
 - `binary_apache_text`·`sources_apache_text`: LICENSE 계열 본문 하나에 Apache 2.0과 [제4조 관련 네 문구](notices.md)가 함께 있는 `phrases`는 각각 271개·40개입니다. 전문 일치를 뜻하지 않습니다. `absent`는 후보 미발견(51개·280개), `unknown`은 조사 불가(각 0개)입니다. 소스 2개의 `insufficient`는 `JSCH_LICENSE.txt`만 있어 주 라이선스 사본을 별도로 확인해야 합니다. NOTICE의 Apache 표기는 세지 않습니다.
 - `review_reasons`의 `evidence-gaps` 320개는 `evidence_gaps`에서 파일별 미발견·미식별·제목 불일치 등을 확인합니다. 나머지 2개도 부모 적용 범위와 제3자 조건 확인이 필요합니다. `third-party-clues`는 내장 코드나 조건의 단서이지 해당 라이선스의 확정이 아닙니다. `follow_up`에 따라 **322개 모두 수동 검토**합니다.
+
+### 부모 선언 원문 대조
+
+`parent_check=verified`인 Spring Data 4건에서 모듈부터 첫 선언까지 **상위 참조 6개, 서로 다른 부모 POM 4개**를 오프라인으로 대조했습니다. Commons 두 버전은 한 단계, MongoDB와 JPA는 센터 중간 부모를 거쳐 두 단계입니다. Commons·MongoDB는 `spring-data-parent:2.7.18`, JPA는 `spring-data-parent:3.5.13`에서 `Apache License, Version 2.0`과 [공식 주소](https://www.apache.org/licenses/LICENSE-2.0)를 함께 확인했습니다. `parent_chain`은 자식에 가까운 순서로 `GAV@SHA-256`을 나열하며, `parent_license_url`은 원문 대조 때만 채웁니다.
+
+- `--parent-repository`는 [부모 POM 4개](notices.md#직접-라이선스-선언이-없는-spring-data-4건)를 보관한 Maven 저장소마다 한 번 지정합니다. 각 단계의 좌표·해시·참조와 부모의 `pom` 패키징을 확인하고, 중간에 다른 선언이 있거나 필수 POM 누락·동일 좌표 사본 간 불일치가 있으면 종료 코드 2로 중단합니다. 기존 CSV를 새 결과로 쓰지 마세요.
+- 부모 저장소 옵션을 생략하면 이전처럼 자식 POM 해시에 연결된 조사 기록만 인용합니다(`recorded`, `parent-chain` 재대조 필요). 부모 근거가 없는 행의 `parent_check`는 비웁니다. `--output`의 기본값은 `build/phase8/11/license-evidence.csv`입니다.
+- `verified`는 POM 문서 간 연결을 뜻합니다. `relativePath`를 따라 빌드하거나 Maven 유효 모델을 계산하지 않습니다. **센터 수정분에도 같은 조건이 적용되는지는 미확정**입니다.
+
+### 검토 요청 나누기
+
+`review_routes`를 `;`로 나눠 해당 담당자에게 `follow_up`과 원문 위치를 전달합니다. 한 좌표에 여러 요청이 있으므로 행 수를 더하지 않습니다.
+
+| 요청 | 좌표 수 | 확인할 내용 |
+| --- | ---: | --- |
+| `parent-scope` | 4 | 공급자·법무: 부모의 선언이 해당 버전의 수정 파일에도 적용되는 근거 |
+| `binary-copy` / `sources-copy` | 51 / 282 | 배포 담당자: 기본·소스 JAR별 주 라이선스 사본 제공 위치. 양쪽 미발견은 51건, 소스 쪽 282건은 미발견 280건과 단서 부족 2건입니다. |
+| `unidentified-license` | 2 | 법무: SFTP의 `JSCH_LICENSE.txt` 적용 대상. 기본 JAR에 주 라이선스 문구가 있어도 별도 검토합니다. |
+| `supplier-notice` | 320 | 공급자: 소스 쪽 고지 미발견 319건과 JPA 제목 불일치 1건의 원문·대상 버전 |
+| `third-party` | 234 | 개발·법무: 실제 포함한 코드와 조건 대조. 이 중 소스 제공 관련 조건문은 70건, 소스 고지 유지·바이너리 재현·추천 제한 문구는 각각 69건입니다. |
+
+`recover-cache`는 읽을 수 없는 입력 복구, `declaration`은 미확정 선언 대조 요청입니다(이번에는 각각 0건). 고지가 모두 보이는 Commons 2건도 `parent-scope`와 `third-party`에 해당합니다. 표시된 요청 외에 **모든 좌표에서** 수정분 권리와 실제 배포 구성을 별도 검토합니다.
 
 이 표는 SPDX 문서나 최종 적용 라이선스 판정이 아닙니다. 검토 결정을 읽거나 만들지 않으며 `--reviews` 입력으로 사용할 수 없습니다.
 
