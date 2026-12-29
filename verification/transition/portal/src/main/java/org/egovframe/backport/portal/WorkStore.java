@@ -19,9 +19,11 @@ public class WorkStore {
     private static final String ALL = SELECT + " order by id desc";
     private static final String MINE = SELECT + " where applicant = ? order by id desc";
     private final JdbcTemplate jdbc;
+    private final WriteWindow window;
 
-    public WorkStore(JdbcTemplate jdbc) {
+    public WorkStore(JdbcTemplate jdbc, WriteWindow window) {
         this.jdbc = jdbc;
+        this.window = window;
     }
 
     @Transactional(readOnly = true)
@@ -44,6 +46,7 @@ public class WorkStore {
     // 제목은 중복 가능하다. 신청자별 재전송만 DB의 고유 제약으로 거부한다.
     @Transactional
     public Item apply(String username, String title, String key) {
+        window.requireOpen();
         var keys = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             var statement = connection.prepareStatement(
@@ -55,12 +58,13 @@ public class WorkStore {
             return statement;
         }, keys);
         long id = keys.getKey().longValue();
-        WorkAudit.record(jdbc, id, username, "APPLY");
+        WorkAudit.record(jdbc, window, id, username, "APPLY");
         return new Item(id, title, username, "PENDING");
     }
 
     @Transactional
     public Item approve(long id, String approver) {
+        window.requireOpen();
         int changed = jdbc.update("""
                 update work_request set status = 'APPROVED', approved_by = ?
                 where id = ? and status = 'PENDING'
@@ -68,7 +72,7 @@ public class WorkStore {
         if (changed == 0) {
             throw new IllegalStateException("승인 대기 중인 신청이 아닙니다.");
         }
-        WorkAudit.record(jdbc, id, approver, "APPROVE");
+        WorkAudit.record(jdbc, window, id, approver, "APPROVE");
         return jdbc.queryForObject(SELECT + " where id = ?", ITEM, id);
     }
 }

@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZipInfo
 
 from tools.jar_compare import inventory
-from tools.jar_modes import classify, summarize
+from tools.jar_modes import classify, counterfactuals, summarize
 
 
 class JarModeTests(unittest.TestCase):
@@ -24,6 +24,41 @@ class JarModeTests(unittest.TestCase):
             if reverse_central:
                 archive.filelist.reverse()
         return inventory(self.path)
+
+    def test_independent_changes_reproduce_only_the_corresponding_raw_bytes(self):
+        a = ('A.class', b'code', 0o100644, 0, 3)
+        b = ('b/', b'', 0o40755, 16, 3)
+        private = ('A.class', b'code', 0o100600, 0, 3)
+        target = self.archive(a, b).summary['sha256']
+        for entries, reverse, expected in (
+                ((a, b), True, {'order_only', 'order_and_mode'}),
+                ((b, a), True, {'order_only', 'order_and_mode'}),
+                ((private, b), False, {'mode_only', 'order_and_mode'}),
+                ((b, private), False, {'order_and_mode'}),
+                ((a, ('b/', b'', 0o40755, 17, 3)), False, set()),
+                ((('A.class', b'other', 0o100600, 0, 3), b), False, set())):
+            with self.subTest(entries=entries, reverse=reverse):
+                jar = self.archive(*entries, reverse_central=reverse)
+                before = self.path.read_bytes()
+                result = counterfactuals(self.path, jar)
+                self.assertEqual(self.path.read_bytes(), before)
+                self.assertEqual({k for k, digest in result.items() if digest == target}, expected)
+
+    def test_independent_changes_keep_timestamps_and_refuse_unknown_modes(self):
+        a = ('A.class', b'code', 0o100644, 0, 3)
+        target = self.archive(a).summary['sha256']
+        with ZipFile(self.path, 'w') as archive:
+            info = ZipInfo('A.class', (2026, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, b'code')
+        changed = inventory(self.path)
+        self.assertNotIn(target, counterfactuals(self.path, changed).values())
+        unknown = self.archive(('A.class', b'code', 0o100644, 0, 0))
+        with self.assertRaises(ValueError):
+            counterfactuals(self.path, unknown)
+        with self.assertRaises(ValueError):
+            counterfactuals(self.path, changed)
 
     def test_non_unix_upper_word_is_not_a_permission_and_low_word_is_independent(self):
         left = self.archive(('A.class', b'code', 0o100644, 0, 3), ('x', b'x', 0o100644, 0, 3))

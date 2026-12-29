@@ -1,6 +1,26 @@
 # 4.3.2 원본 전체 반복 빌드와 JAR 차이
 
-**2026-12-29 KST · 새 원본 빌드 두 번 모두 MVC 컴파일에서 실패했다.** 기본 JAR 28개 중 27개만 반복 생성됐다. 누락 클래스를 따로 보충한 파생본끼리는 28개 모두 일치하지만 센터와 전체 SHA-256이 같은 JAR은 두 조건 모두 없다. [후보 판정](../contribution/candidate-board.md)은 **HOLD**다.
+**원본 빌드 두 번 모두 MVC 컴파일에서 실패했다.** 기본 JAR 28개 중 27개만 반복 생성됐다. 누락 클래스를 따로 보충한 파생본끼리는 28개 모두 일치하지만 센터와 전체 SHA-256이 같은 JAR은 두 조건 모두 없다. [후보 판정](../contribution/candidate-board.md)은 **HOLD**다.
+
+## 15차 · Validation 조립 영수증과 최종 JAR 대조
+
+14차의 빌드 네 건을 **다시 빌드하지 않고** 대조했다. `spring-modules-validation:0.9`의 최종 JAR을 A·B에서 각각 열어 경로별 비압축 바이트를 비교했다. 아래 해시는 파일 전체 SHA-256의 앞 12자리다.
+
+| 최종 JAR | A / B | 보관 Git 원본 대비 추가 클래스 / 같은 리소스 | 센터와 같은 클래스 / 리소스 |
+| --- | --- | --- | --- |
+| Git 원본 | `be093b8a2ce6` / `be093b8a2ce6` | 0 / 10 | 클래스 없음 / 10 |
+| 파생본 | `1ef6ed907a48` / `1ef6ed907a48` | 418 / 10 | 209 / 10 |
+
+각 파생본의 조립 영수증(`9511eff7eeee`)과 조립 JAR(`b3c06ac97846`)을 리소스 경로·`target/classes`·최종 JAR까지 연결했다. 최종 JAR의 클래스·리소스·Maven 메타데이터는 각각 해당 보관본(원본 `08e6fd34871b`, 파생본 `3c88b69d83a3`)과 같았다. 보관본은 ZIP 시각이 달라 그대로 반복 산출물로 쓸 수 없다. 센터 기본 JAR(`0a777ae009f7`)과는 파생본의 `FieldChecks`를 포함한 클래스 209개가 다르다. **공급자의 조립 명령이나 소스 개정판을 확인한 것은 아니다.**
+
+저장소 루트에서 다음과 같이 대조한다. `--assembly`의 [보관 원본·파생본·조립물 경로](../verification/runtime/validation/README.md#원본에서-빠진-418개-클래스의-조립-경로-확인하기)와 센터 기본·소스 JAR, 아래의 원본·파생본 반복 폴더가 필요하다. JSON의 조립 부분이 같아도 원본이나 파생본 기록이 다른 입력에서 왔다면 거부한다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m verification.runtime.repro43.pair \
+  --work build/phase14/14/run-aO1KCGvR --assembly build/phase14/08/assembly-GFJgXQIb
+```
+
+예상 종료값은 **1**(원본 MVC 양쪽 미생성)이다. 입력 불일치는 **2**다. 새 보고서는 `build/phase15/10/comparison-*/report.json`에 쓴다. `modules["org.egovframe.rte:spring-modules-validation:0.9"].overlay`의 `a.validation`과 `b.validation`에서 각각 영수증·조립물 해시, 클래스·리소스 지문, 보관 원본 대비 추가 수와 센터 일치 수를 확인할 수 있다.
 
 ## 14차 · 원본과 독립 조립 파생본을 각각 두 번 빌드
 

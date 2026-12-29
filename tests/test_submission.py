@@ -1,3 +1,4 @@
+import csv
 import hashlib
 import os
 import tempfile
@@ -41,7 +42,49 @@ class SubmissionTests(unittest.TestCase):
             self.assertCountEqual(archive.read('SHA256SUMS').decode('ascii').splitlines(), checksums)
         submission.export(self.output, self.root)
         self.assertEqual(self.output.read_bytes(), original)
-        submission.verify(self.output, self.root)
+        self.assertEqual(submission.verify(self.output, self.root), hashlib.sha256(original).hexdigest())
+
+    def test_exact_action_target_path_and_latest_package_only(self):
+        draft = self.folder / 'issue-503.md'
+        other = self.folder / 'same.md'
+        other.write_bytes(draft.read_bytes())
+        digest = hashlib.sha256(draft.read_bytes()).hexdigest()
+        record = self.root / 'private.csv'
+        for action in submission.ACTIONS:
+            with self.subTest(action=action):
+                with record.open('w', newline='') as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(submission.DECISION_FIELDS)
+                    writer.writerow(['2026-01-01T00:00:00.000000Z', action, 'A', draft, digest,
+                                     'approved', 'test', 'test'])
+                self.assertEqual(submission.check_scope(draft, action, 'A', record), digest)
+                for different in set(submission.ACTIONS) - {action}:
+                    with self.assertRaises(ValueError):
+                        submission.check_scope(draft, different, 'A', record)
+                with self.assertRaises(ValueError):
+                    submission.check_scope(draft, action, 'B', record)
+                with self.assertRaises(ValueError):
+                    submission.check_scope(other, action, 'A', record)
+                with self.assertRaises(ValueError):
+                    submission.check_scope(draft, action, 'A')
+                draft.write_bytes(other.read_bytes() + b'\n')
+                with self.assertRaises(ValueError):
+                    submission.check_scope(draft, action, 'A', record)
+                draft.write_bytes(other.read_bytes())
+                with record.open('a', newline='') as stream:
+                    csv.writer(stream).writerow(['2026-01-02T00:00:00.000000Z', action, 'A', draft, digest,
+                                                 'revoked', 'test', 'test'])
+                with self.assertRaises(ValueError):
+                    submission.check_scope(draft, action, 'A', record)
+
+    def test_verified_package_is_not_an_inquiry_or_a_decision(self):
+        digest = submission.export(self.output, self.root)
+        self.assertEqual(digest, hashlib.sha256(self.output.read_bytes()).hexdigest())
+        with self.assertRaisesRegex(ValueError, '문안'):
+            submission.check_scope(self.output, 'send-inquiry', 'A')
+        for action in ('adopt-candidate', 'release'):
+            with self.assertRaisesRegex(ValueError, digest):
+                submission.check_scope(self.output, action, 'A')
 
     def test_unpinned_edits_fail_both_operations_without_replacing_previous_zip(self):
         submission.export(self.output, self.root)

@@ -1,6 +1,6 @@
 # Beta-2 전체 회귀 · 실행별 도달 범위
 
-**2026-12-29 · HOLD.** [Beta-2 원본](https://github.com/eGovFramework/egovframe-runtime/tree/617153f5854ed707b93a3783f2b95743035460b1)의 보관 결과와 Phase 13 Linux 기본 대조군은 각각 **3,099/3,104**다. 원본 POM이 끈 서비스 네 모듈의 **37/37**은 별도 실행이다. 기본 시험의 미실행을 메우지 않으며 전건 통과가 아니다. **엄격 종료 코드는 1**이다. Maven 성공과 별개로 기본 사본에 Windows 전용 파일 시험 생략 5건과 서비스 네 모듈의 비활성 설정이 남았다. 호스팅 러너는 새로 실행하지 않았다.
+**2026-12-30 · HOLD.** [Beta-2 원본](https://github.com/eGovFramework/egovframe-runtime/tree/617153f5854ed707b93a3783f2b95743035460b1)과 Phase 13·14 Linux 기본 대조군은 각각 **3,099/3,104**다. 원본 POM이 끈 서비스 네 모듈의 **37/37**은 별도 실행이다. 기본 시험의 미실행을 메우지 않으며 전건 통과가 아니다. **엄격 종료 코드는 1**이다. Maven 성공과 별개로 기본 사본에 Windows 전용 파일 시험 생략 5건과 서비스 네 모듈의 비활성 설정이 남았다. 호스팅 러너는 새로 실행하지 않았다.
 
 ## 분모와 미실행
 
@@ -11,6 +11,8 @@
 | 사본 | Maven | 도달 / 대상 | XML | 통과 / 기록 | 실패·오류·건너뜀 |
 | --- | --- | ---: | ---: | ---: | ---: |
 | 로컬 macOS 원본 `clean verify` | 성공 | 24 / 24 | 374 | 3,099 / 3,104 | 0·0·5 |
+| Phase 14 Linux arm64 기본 `services-wwH04Tij/default` | 성공 | 24 / 24 | 374 | 3,099 / 3,104 | 0·0·5 |
+| Phase 14 Linux arm64 서비스만 `services-wwH04Tij/services` | 성공 | 4 / 4 | 6 | 37 / 37 | 0·0·0 |
 | Phase 13 Linux arm64 기본 · [로컬 입력](controls/beta-offline-io.md) `services-hBnrZkS3/default` | 성공 | 24 / 24 | 374 | 3,099 / 3,104 | 0·0·5 |
 | Phase 13 Linux arm64 서비스만 `services-hBnrZkS3/services` | 성공 | 4 / 4 | 6 | 37 / 37 | 0·0·0 |
 | Linux arm64 기본 · [로컬 입력](controls/beta-offline-io.md) `services-GcY6UAhj/default` | 성공 | 24 / 24 | 374 | 3,099 / 3,104 | 0·0·5 |
@@ -51,6 +53,20 @@
 [대조군 #52474598740 · 시도 1](https://github.com/leejongyoung/egovframe-backport/actions/runs/52474598740/attempts/1)에서는 세 OS 모두 네 모듈까지 도달했다. Linux와 Windows는 각각 394/394, macOS는 393/394다. Windows는 Batch 오류로 전체 Maven은 실패했다. macOS의 Excel 64/65에서 `EgovExcelBatchUploadTest.testDefaultUploadExcelAutoIsUnsupportedForOtherImplementations` 174행의 `Mockito.mock`이 `IllegalStateException`으로 끝났다. [이 모듈만 별도 계측하는 차이](controls/macos-excel.patch)는 최초 대조군에 포함하지 않았다. [기본 사본과 추가 서비스 사본](beta-services/README.md)도 합산하지 않는다.
 
 [추가 진단 #52477356831](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1)에서 macOS Excel은 65/65, MVC는 212/212였다. 대신 [AI core 제한 시간 초과](controls/macos-ai.md)로 연동 두 모듈이 생략됐다. 앞선 117건을 가져와 이번 실행의 통과로 기록하지 않는다.
+
+## 두 Linux 실행의 사례별 대조
+
+```sh
+mise exec python@3.12.16 -- python -B -m tools.beta_coverage \
+  --verify build/phase14/24/services-wwH04Tij \
+  --compare-legacy build/phase12/21/services-hBnrZkS3
+```
+
+각 실행을 원본과 먼저 대조하고 두 실행의 `모듈 + 클래스#메서드`와 결과를 직접 비교한다. `legacy_comparison.changes`의 기본 24개·서비스 4개·선행 시험 2개 모듈 모두 누락·추가·결과·생략 사유 차이가 없었다(`cases_match=true`). 각 실행의 `service_only.overlap_differences`도 비었다. 선행 163건은 기본 사본에도 있는 같은 ID로, 서비스 실적에 더하지 않는다. 서비스 사본의 선택 범위 밖 모듈에서 시험 XML이 나오면 판독을 중단한다.
+
+- `skip_reasons`는 사례별 XML 사유다. 같은 5건이 Linux에서는 `Disabled on operating system: Linux`, 원본에서는 `Disabled on operating system: Mac OS X`였다. 원본 사유가 다르면 판독을 중단하고 Linux 사유가 없거나 다르면 `reconciled`가 거짓이다.
+- `unreported`는 예상했지만 XML에 없는 ID와 프로젝트 분류다. `disabled_service_ids`는 기본 POM 비활성 때문에 기본 분모 밖인 37건이다. 어느 쪽도 XML의 `skipped` 수에 보태지 않는다.
+- 두 실행 모두 `ids_complete=true`, `reconciled=true`이나 `strict_passed=false`로 종료 1이다. Phase 14 XML은 실행 ID에 연결되지만 `legacy_comparison.previous`의 Phase 13 XML은 그렇지 않다. 이 비교로 이전 XML의 출처나 Windows 결과까지 입증할 수 없다.
 
 ## 기본·서비스 한 쌍 검사
 

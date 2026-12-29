@@ -2,7 +2,9 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.HexFormat;
 import org.egovframe.rte.bat.item.DefaultItemGuidanceKeyTest;
@@ -45,16 +47,64 @@ public final class Guidance {
         return writer;
     }
 
-    // 절대 경로를 남기지 않는다. 기본 문자셋·줄바꿈 변환 없이 Python에서 원본 바이트를 비교한다.
-    private static void readback(Path root, String id, Path target) throws Exception {
-        String relative = root.relativize(target).toString().replace(File.separatorChar, '/');
-        var hex = HexFormat.of();
-        System.out.println("READ " + id + " " + hex.formatHex(relative.getBytes(StandardCharsets.UTF_8))
-                + " " + hex.formatHex(Files.readAllBytes(target)));
+    private record Read(Path file, byte[] data) {
+        static Read from(Path file) throws Exception {
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new AssertionError("일반 파일 필요");
+            return new Read(file, Files.readAllBytes(file));
+        }
+
+        void requireAbsent() {
+            if (!Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) throw new AssertionError("이전 이름이 남음");
+        }
+
+        String relativeHex(Path root) {
+            String relative = root.relativize(file).toString().replace(File.separatorChar, '/');
+            return HexFormat.of().formatHex(relative.getBytes(StandardCharsets.UTF_8));
+        }
+
+        void report(Path root, String id, Read moved) throws Exception {
+            requireAbsent();
+            moved.requireAbsent();
+            if (!Arrays.equals(data, moved.data)) throw new AssertionError(id);
+            var hex = HexFormat.of();
+            var sha = MessageDigest.getInstance("SHA-256");
+            // 로컬 절대 경로는 남기지 않는다. UNC는 읽은 경로 자체에서 공유 루트를 구한다.
+            String drive = file.getRoot().toString();
+            String source = drive.startsWith("\\\\") ? drive : "local";
+            System.out.println("READ " + id + " " + source + " " + relativeHex(root) + " " + hex.formatHex(data)
+                    + " " + hex.formatHex(sha.digest(data)) + " " + moved.relativeHex(root)
+                    + " " + hex.formatHex(sha.digest(moved.data)) + " removed");
+        }
+    }
+
+    private static Read readLoopback(Path root, Path alias, Path target) throws Exception {
+        // 기존 읽기 전용 공유만 사용한다. UNC로 writer.open()이나 변경 작업을 하지 않는다.
+        String input = alias.resolve(root.relativize(target)).toString();
+        configure(input);
+        Path file = new FileSystemResource(input).getFile().toPath();
+        if (!file.getRoot().toString().equals(SHARE + "\\") || !file.startsWith(alias)
+                || !Files.isSameFile(alias, root) || !Files.isSameFile(file, target)) {
+            throw new AssertionError("UNC 대상 불일치");
+        }
+        return Read.from(file);
+    }
+
+    private static void readback(Path root, String id, Path target, boolean loopback) throws Exception {
+        Path alias = loopback ? Path.of(SHARE).resolve(root.getParent().getFileName()).resolve("files") : null;
+        Read original = Read.from(target);
+        Read shared = loopback ? readLoopback(root, alias, target) : null;
+        Path renamed = Files.move(target, target.resolveSibling(target.getFileName() + ".renamed"));
+        original.requireAbsent();
+        if (loopback) shared.requireAbsent();
+        Read moved = Read.from(renamed);
+        Read sharedMoved = loopback ? readLoopback(root, alias, renamed) : null;
+        Files.delete(renamed);
+        original.report(root, id, moved);
+        if (loopback) shared.report(alias, "unc-loopback", sharedMoved);
     }
 
     // 새 작업 폴더 안에서만 쓰고, 닫은 뒤 독립적으로 지정한 파일을 읽는다.
-    private static void write(Path root, String id, String input, Path expected) throws Exception {
+    private static void write(Path root, String id, String input, Path expected, boolean loopback) throws Exception {
         Path actual = root.resolve(new FileSystemResource(input).getFile().toPath()).normalize();
         Path target = root.resolve(expected);
         if (!actual.equals(target) || !actual.startsWith(root)) throw new AssertionError(id);
@@ -67,7 +117,7 @@ public final class Guidance {
         } finally {
             writer.close();
         }
-        readback(root, id, target.toRealPath());
+        readback(root, id, target.toRealPath(), loopback);
     }
 
     private static void parse(String id, String input) throws Exception {
@@ -87,28 +137,16 @@ public final class Guidance {
         }
     }
 
-    private static void readLoopback(Path root) throws Exception {
-        // 기존 읽기 전용 공유만 사용한다. UNC로 writer.open()이나 폴더 생성을 하지 않는다.
-        Path alias = Path.of(SHARE).resolve(root.getParent().getFileName()).resolve("files");
-        String input = alias.resolve(MIXED).toString();
-        configure(input);
-        Path file = new FileSystemResource(input).getFile().toPath();
-        if (!Files.isSameFile(alias, root) || !Files.isSameFile(file, root.resolve(MIXED))) {
-            throw new AssertionError("UNC 대상 불일치");
-        }
-        readback(alias, "unc-loopback", file);
-    }
-
     private static void matrix(Path root, boolean loopback) throws Exception {
         String backslash = ".\\inputs\\other.csv";
-        write(root, "backslash", backslash, WINDOWS ? Path.of("inputs", "other.csv") : Path.of(backslash));
-        write(root, "korean", "./입력/자료.csv", Path.of("입력", "자료.csv"));
-        write(root, "space", "./input files/data file.csv", Path.of("input files", "data file.csv"));
-        write(root, "mixed", "./한 글/data file.csv", MIXED);
+        write(root, "backslash", backslash, WINDOWS ? Path.of("inputs", "other.csv") : Path.of(backslash), false);
+        write(root, "korean", "./입력/자료.csv", Path.of("입력", "자료.csv"), false);
+        write(root, "space", "./input files/data file.csv", Path.of("input files", "data file.csv"), false);
+        write(root, "mixed", "./한 글/data file.csv", MIXED, loopback);
         Path decoded = Path.of("URI 경로", "a+b %20.csv");
         var uri = root.resolve(decoded).toUri();
         parse("absolute-uri", uri.toASCIIString());
-        write(root, "decoded-uri", Path.of(uri).toString(), decoded);
+        write(root, "decoded-uri", Path.of(uri).toString(), decoded, false);
 
         // 고정 경로는 설정·파싱만 한다. 상위 폴더나 다른 드라이브에서 읽거나 쓰지 않는다.
         parse("drive", "C:\\inputs\\x.csv");
@@ -117,7 +155,6 @@ public final class Guidance {
         parse("parent", "../x.csv");
         parse("drive-uri", "file:///C:/inputs/x.csv");
         parse("extra-colon", "C:\\inputs\\x:y.csv");
-        if (loopback) readLoopback(root);
     }
 
     public static void main(String[] args) throws Exception {
@@ -158,10 +195,10 @@ public final class Guidance {
             if (!root.equals(Path.of(System.getProperty("java.io.tmpdir")).toRealPath().resolve("files")))
                 throw new AssertionError("격리 폴더 불일치");
             if (URI.equals(args[1])) {
-                write(root, "uri", URI, Path.of("file:.", "inputs", "csvData.csv"));
+                write(root, "uri", URI, Path.of("file:.", "inputs", "csvData.csv"), false);
                 if (Files.exists(root.resolve(TARGET))) throw new AssertionError("URI target");
             } else {
-                write(root, "plain", args[1], TARGET);
+                write(root, "plain", args[1], TARGET, false);
                 matrix(root, WINDOWS && args.length == 3 && args[2].equals("loopback"));
             }
         }

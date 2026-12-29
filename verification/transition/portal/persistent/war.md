@@ -18,9 +18,21 @@ python3 -B -m verification.transition.portal.persistent.run --run "$RUN" --engin
 | `switch` | 이행 Boot 4.1.4 / 11.0.30 | 같은 `portal`에서 기존 신청과 첨부를 조회하고 승인한다. |
 | `restore` | 최초 기준 WAR / 10.1.55 | 백업을 별도 `restored` DB에 복원한다. 기동 전 기준 지문과 일치해야 한다. 승인 전 신청·첨부·이력을 확인하고 재승인과 신규 신청까지 수행한다. |
 
+## JDK 21·25의 쓰기 중지와 복귀
+
+[쓰기 중지 실행기](freeze.py)는 위의 JDK 17 전환과 **별도**다. JDK 21·25와 현재 소스로 만든 두 WAR가 필요하다. `before`를 종료한 뒤 백업하고, `backup` 조건에서는 바로 별도 DB로 복원한다. `switch` 조건에서는 먼저 원본 DB를 조회 전용 계정 `portal_reader`와 `PORTAL_PAUSED=true`로 이행판에 연결한다. 이행판을 종료한 뒤 복원한다. 두 조건 모두 `resume`은 복원 DB에서 기준판을 일반 계정 `portal`과 `PORTAL_PAUSED=false`로 다시 기동한다. 비밀번호는 프로세스 환경으로만 전달한다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m verification.transition.portal.persistent.freeze --run "$RUN" --exercise
+# 위 실행이 출력한 새 폴더를 FREEZE로 지정한다.
+mise exec python@3.12.16 -- python -B -m verification.transition.portal.persistent.freeze --run "$RUN" --verify "$FREEZE"
+```
+
+각 기동에서 선택한 JDK의 `release`와 실행 JVM의 주 버전·홈을 대조한다. 외부 Tomcat과 Servlet의 출처, WAR 안의 Boot 버전, 실제 쓰기 중지 설정과 데이터 소스의 계정·주소가 맞아야 `PORTAL_RUNTIME` 뒤에 `PORTAL_READY`를 기록한다. 기동 제한은 75초, 종료 제한은 15초다. 재대조에서는 단계별 로그의 해시와 두 기록의 순서·유일성·값을 확인한다. 준비 포트만 기록한 과거 실행은 쓰기 중지 근거로 쓸 수 없다. 두 JDK × 세 DB × 두 복귀 시점의 12개 조합이 모두 필요하다. 한 조합만 보려면 `--exercise`에 `--jdk 21 --engine postgres --cut switch`를 더한다. 부분 실행은 대조에 성공해도 종료 1이다.
+
 ## 근거 재대조
 
-첫 줄에 출력된 `build/phase14/persistent/run-…` 폴더를 `RESULT`로 지정한다. 아래 명령은 서버를 다시 띄우지 않고 같은 빌드의 WAR, DB별 `observation.json`, 단계별 `server.log`, 전체 `receipt.json`을 대조한다.
+JDK 17 실행기가 첫 줄에 출력한 `build/phase14/persistent/run-…` 폴더를 `RESULT`로 지정한다. 아래 명령은 서버를 다시 띄우지 않고 같은 빌드의 WAR, DB별 `observation.json`, 단계별 `server.log`, 전체 `receipt.json`을 대조한다.
 
 ```sh
 python3 -B -m verification.transition.portal.persistent.run --run "$RUN" --verify "$RESULT"

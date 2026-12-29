@@ -61,6 +61,22 @@ class AiTimingTest(unittest.TestCase):
                          deadline['archived'])
         self.assertIsNone(deadline['matching_intel_runs'])
 
+    def test_missing_archive_ids_and_interrupted_local_runs_are_not_changes(self):
+        timed = self.measure(2.9, line=55)
+        rows = [self.measure(3), timed, dict(status='incomplete')]
+        history = dict(original=dict(issues=None), control=dict(issues={}),
+                       diagnostic=dict(issues=timed['evidence']))
+        samples = intel.deadlines(history, LIMITS, dict(HOST, planned=4, runs=rows))[KEY]['samples']
+        self.assertEqual([3, 2.9, None, None], samples['local_method_seconds'])
+        self.assertEqual([1], samples['local_method_at_or_above_call_limit'])
+        self.assertEqual([2], samples['local_deadline_signals'])
+        self.assertEqual(2, samples['local_missing_times'])
+        for variant in ('original', 'control'):
+            self.assertEqual(dict(compared=0, missing_outcomes=4, changed=0, missing_timing_pairs=4),
+                             samples['versus_archived'][variant])
+        self.assertEqual(dict(compared=2, missing_outcomes=2, changed=1, missing_timing_pairs=4),
+                         samples['versus_archived']['diagnostic'])
+
     def test_match_requires_complete_repeats_and_same_timeout_location(self):
         timed = self.measure(3.2, line=55)
         rows = [self.measure(4), self.measure(4, line=57), timed]
@@ -94,6 +110,9 @@ class AiTimingTest(unittest.TestCase):
         self.assertEqual({KEY: -0.25}, timing.compare(before, after)['median_delta_seconds'])
         failed = batch('2026-12-29', [self.measure(1), self.measure(3.1, line=55)])
         self.assertEqual({}, timing.compare(before, failed)['median_delta_seconds'])
+        longer = batch('2026-12-29', [self.measure(1), self.measure(3.1, line=55), self.measure(2)])
+        self.assertEqual(dict(changed=1, changed_runs=[2], missing_pairs=1, unpaired_runs=[3]),
+                         timing.compare(before, longer)['outcome_comparison'][KEY])
         for changed in [before, dict(after, logical_cpu=4), dict(after, javac='17.0.22'),
                         batch('2026-12-29', [self.measure(1, vendor='Other'), self.measure(2, vendor='Other')])]:
             with self.assertRaises(ValueError):

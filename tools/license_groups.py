@@ -7,14 +7,15 @@ import io
 import re
 from collections import Counter
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
-from tools import cache, license_evidence, phase2
+from tools import cache, license_evidence, phase2, rights, rights_gate
 
 BASE = phase2.ROOT / 'build/phase12/41'
-OUTPUT = phase2.ROOT / 'build/phase14/53'
+PRIORITY = phase2.ROOT / 'build/phase14/52/priority-review.csv'
+OUTPUT = phase2.ROOT / 'build/phase15/53'
 # 번호는 이 판본의 행 순서에만 유효하다.
 GROUPS_SHA256 = 'c3e81e26ad1eae538bbadd736d9a8b702281e0b1287ad1a238d7134573052d3d'
 EVIDENCE_SHA256 = '8505ff0c62f46cec5b112e753c33f0d50449b1ae73083be235745327c6c9bf97'
@@ -26,11 +27,12 @@ AUTHOR = re.compile(rb'(?m)^[ \t]*\*[ \t]+@author[ \t]+\S')
 GENERATED = re.compile(rb'(?m)^[ \t]*@Generated\("([a-zA-Z_][\w.]*)"\)[ \t]*\r?$')
 GROUP_CONTEXT = ('review_routes', 'source_tasks', 'pom_evidence', 'declared_spdx', 'parent_spdx',
                  'license_pair', 'notice_pair', 'component_hints', 'third_party_terms', 'public_notice')
-MODULE_CONTEXT = (*phase2.GAV, 'tags', 'pom_sha256', 'binary_sha256', 'sources_sha256',
-                  'parent_chain', 'parent_license', 'parent_license_url')
+MODULE_CONTEXT = (*phase2.GAV, 'tags', *rights_gate.HASHES, 'parent_chain', 'parent_license', 'parent_license_url')
+REPLY_FIELDS = ('assessment_sha256', 'pair', 'parent_check', *rights_gate.CHECKS)
+COHORTS = ('priority', 'current-other', 'historical')
 GROUP_HEADER = (*IDENTITY, 'modules', *FINDINGS, *KINDS, 'author_tag_files', 'generated_annotation_files',
                 *GROUP_CONTEXT, 'ownership_question', 'notice_question')
-MODULE_HEADER = (*IDENTITY, *MODULE_CONTEXT, 'binary_actions', 'sources_actions', 'disposition')
+MODULE_HEADER = (*IDENTITY, *MODULE_CONTEXT, *REPLY_FIELDS, 'binary_actions', 'sources_actions', 'disposition')
 SOURCE_HEADER = (*IDENTITY, *phase2.GAV, 'sources_sha256', 'source_entry', 'file_sha256', 'finding',
                  'header_sha256', 'kind', 'grammar_hint', 'antlr_version_hint', 'generator_hint',
                  'author_tag', 'request', 'source_question')
@@ -107,18 +109,79 @@ def questions(group):
     return owner, '공급자·배포: ' + notice
 
 
+def cohort(group):
+    if not group['active_lines']:
+        return 'historical'
+    return 'priority' if group['priority'] == 'reconcile' else 'current-other'
+
+
+def reconcile(records, groups, priority, assessments, parent_errors=()):
+    """세 판단을 배포 형태·태그·파일 수가 아니라 좌표마다 한 번만 센다."""
+    selected = set()
+    for item in priority:
+        name = ':'.join(item[k] for k in phase2.GAV)
+        if name in selected or name not in records or item['disposition'] != 'hold':
+            raise ValueError(f'{name}: 우선 검토표 중복 또는 범위·상태 오류')
+        for key in license_evidence.PRIORITY_FIELDS:
+            if key not in license_evidence.PARENT_TRACE and records[name][key] != item[key]:
+                raise ValueError(f'{name}: 우선 검토표 {key} 불일치')
+        selected.add(name)
+
+    seen = set()
+    for item in assessments:
+        name = ':'.join(item[k] for k in phase2.GAV)
+        if name in seen or name not in records:
+            raise ValueError(f'{name}: 권리 관문 중복 또는 범위 오류')
+        seen.add(name)
+        row = records[name]
+        if (any(row[k] != item[k] for k in rights_gate.HASHES)
+                or rights.POM[row['pom_evidence']] != item['pom_evidence']):
+            raise ValueError(f'{name}: 권리 관문 해시·선언 불일치')
+        row.update((k, item[k]) for k in REPLY_FIELDS if k != 'parent_check')
+    if seen != records.keys():
+        raise ValueError('권리 관문 좌표 누락')
+
+    totals = {key: Counter() for key in COHORTS}
+    for number, group in enumerate(groups, 1):
+        key = cohort(group)
+        counts = totals[key]
+        counts['groups'] += 1
+        members = group['members'].split(';')
+        if len(members) != int(group['modules']) or group['tag_check'] != 'replayed':
+            raise ValueError(f'{number}: 태그·구성원 대조 실패')
+        for name in members:
+            if name not in seen:
+                raise ValueError(f'{name}: 묶음 중복 또는 범위 오류')
+            seen.remove(name)
+            if (name in selected) != (key == 'priority'):
+                raise ValueError(f'{name}: 현행 우선 집합과 검토 묶음 불일치')
+            row = records[name]
+            counts['modules'] += 1
+            counts['inherited'] += row['pom_evidence'] == 'parent'
+            inherited_gap = row['pom_evidence'] == 'parent' and (
+                row['parent_check'] != 'verified' or name in parent_errors)
+            unmatched = row['pair'] != 'match'
+            counts['parent_unverified'] += inherited_gap
+            counts['pair_unmatched'] += unmatched
+            unresolved = inherited_gap or unmatched
+            for check in rights_gate.CHECKS:
+                if row[check] != 'approved':
+                    counts[check] += 1
+                    unresolved = True
+            counts['unresolved'] += unresolved
+    if seen:
+        raise ValueError('검토 묶음에 없는 소스 JAR')
+    totals['outside-priority'] = totals['current-other'] + totals['historical']
+    totals['all'] = totals['priority'] + totals['outside-priority']
+    return totals
+
+
 def inspect_group(repository, number, group, records, modules, writer):
-    line = group['active_lines']
-    cohort = 'historical' if not line else ('priority' if group['priority'] == 'reconcile' else 'current-other')
-    identity = (f'{number:02}', cohort, line, group['priority'])
+    identity = (f'{number:02}', cohort(group), group['active_lines'], group['priority'])
     counts = Counter()
     members = group['members'].split(';')
-    if len(members) != int(group['modules']) or group['tag_check'] != 'replayed':
-        raise ValueError(f'{number}: 태그·구성원 대조 실패')
     for name in members:
-        row = records.pop(name, None)
-        if row is None:
-            raise ValueError(f'{name}: 중복 또는 원장에 없는 좌표')
+        row = records[name]
         gav = tuple(row[k] for k in phase2.GAV)
         source = (*identity, *gav, row['sources_sha256'])
 
@@ -150,7 +213,7 @@ def inspect_group(repository, number, group, records, modules, writer):
                 raise ValueError(f'{name}: 별도 주석의 적용 조건 재확인 필요')
             writer.writerow((*source, path, digest, finding, header, '', '', '', '', 'not-checked',
                              request, FILE_QUESTIONS[request]))
-        modules.writerow((*identity, *(row[k] for k in MODULE_CONTEXT),
+        modules.writerow((*identity, *(row[k] for k in MODULE_CONTEXT), *(row[k] for k in REPLY_FIELDS),
                           *(license_evidence.jar_actions(row, jar, findings, exceptions)
                             for jar in ('binary', 'sources')), 'hold'))
     return (*identity, len(members), *(counts[k] for k in (*FINDINGS, *KINDS)),
@@ -158,24 +221,44 @@ def inspect_group(repository, number, group, records, modules, writer):
             *(group[k] for k in GROUP_CONTEXT), *questions(group))
 
 
-def export(repository, parents):
+def export(repository, parents, priority=PRIORITY):
     records = {':'.join(row[k] for k in phase2.GAV): row
                for row in snapshot(BASE / 'license-evidence.csv', EVIDENCE_SHA256)}
     pins = cache.pins(phase2.ROOT, None, False)
     if len(records) != len(pins):
         raise ValueError('12차 소스 JAR 목록과 현재 원장 불일치')
+    parent_errors = {}
     for pin in pins:
         row = records.get(':'.join(pin.gav))
         if not row or pin.sha256 != row['sources_sha256']:
             raise ValueError('12차 소스 JAR 목록·SHA-256과 현재 원장 불일치')
         if row['pom_evidence'] == 'parent':
-            url = license_evidence.verify_parent_chain(row, repository, parents)
-            if url != row['parent_license_url']:
-                raise ValueError(f"{row['artifact']}: 부모 라이선스 주소 불일치")
+            try:
+                url = license_evidence.verify_parent_chain(row, repository, parents)
+                if url != row['parent_license_url']:
+                    raise ValueError(f"{row['artifact']}: 부모 라이선스 주소 불일치")
+            except (OSError, ValueError, ParseError) as exc:
+                parent_errors[':'.join(pin.gav)] = str(exc)
+    grouped = list(snapshot(BASE / 'review-groups.csv', GROUPS_SHA256))
+    selected = rights_gate.indexed(priority, license_evidence.PRIORITY_HEADER, phase2.GAV,
+                                   optional_group=license_evidence.PARENT_TRACE)
+    totals = reconcile(records, grouped, selected.values(), rights_gate.assessments(repository), parent_errors)
+    total = totals['all']
+    if total['parent_unverified'] or total['pair_unmatched']:
+        raise ValueError(f"미해결 {total['unresolved']}개 중 부모 미확인 {total['parent_unverified']}개, "
+                         f"소스 대응 미일치 {total['pair_unmatched']}개. " + '; '.join(parent_errors.values()))
     if OUTPUT.resolve() != OUTPUT or any(OUTPUT.is_relative_to(p.resolve()) for p in (repository, *parents)):
         raise ValueError('결과 디렉터리를 캐시·링크와 분리하세요.')
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=OUTPUT) as temp:
+        replies = Path(temp) / 'reply-counts.csv'
+        with replies.open('w', encoding='utf-8', newline='') as stream:
+            table = csv.writer(stream, lineterminator='\n')
+            fields = ('groups', 'modules', 'inherited', 'parent_unverified', 'pair_unmatched',
+                      *rights_gate.CHECKS, 'unresolved')
+            table.writerow(('cohort', *fields))
+            for key, counts in totals.items():
+                table.writerow((key, *(counts[k] for k in fields)))
         summary = Path(temp) / 'group-evidence.csv'
         members = Path(temp) / 'module-questions.csv'
         details = Path(temp) / 'source-questions.csv'
@@ -188,24 +271,26 @@ def export(repository, parents):
             modules.writerow(MODULE_HEADER)
             entries = csv.writer(files, lineterminator='\n')
             entries.writerow(SOURCE_HEADER)
-            for n, group in enumerate(snapshot(BASE / 'review-groups.csv', GROUPS_SHA256), 1):
+            for n, group in enumerate(grouped, 1):
                 table.writerow(inspect_group(repository, n, group, records, modules, entries))
-        if records:
-            raise ValueError('검토 묶음에 없는 소스 JAR')
-        for path in (details, members, summary):
-            path.replace(OUTPUT / path.name)
+        run = Path(mkdtemp(prefix='run-', dir=OUTPUT))
+        for path in (details, members, summary, replies):
+            path.replace(run / path.name)
+    return run, totals
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--repository', type=Path, required=True)
     parser.add_argument('--parent-repository', type=Path, action='append', required=True)
+    parser.add_argument('--priority-review', type=Path, default=PRIORITY)
     args = parser.parse_args()
     try:
-        export(args.repository, args.parent_repository)
+        run, totals = export(args.repository, args.parent_repository, args.priority_review)
     except (OSError, ValueError, csv.Error, BadZipFile, ParseError) as exc:
         parser.error(str(exc))
-    print(f'{OUTPUT}: 묶음·파일 대조 완료 (권리 판단 아님)')
+    print(f"{run}: 미해결 {totals['all']['unresolved']}개 "
+          f"(우선 {totals['priority']['unresolved']}개, 나머지 {totals['outside-priority']['unresolved']}개) HOLD")
 
 
 if __name__ == '__main__':

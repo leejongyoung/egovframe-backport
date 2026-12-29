@@ -6,9 +6,9 @@
 
 [추가 진단 #52477356831](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1)은 **133/134**였다. `EgovMarkdownTextExtractorTest.linkPatternsAreLinear` 55행에서 `AssertionFailedError` → `AssertTimeoutPreemptively$ExecutionTimeoutException`이 확인됐다. 이 실행의 단일 호출 제한은 3초다. 연동 두 프로젝트는 미실행이다. 최초 원본의 실패 ID는 여전히 알 수 없다. 다른 세 모듈의 시험 계측을 바꾼 실행이므로 머신 부하나 특정 구현을 원인으로 단정하지 않으며 제한 시간도 연장하지 않는다.
 
-## 14단계 21 · Intel 원본 반복은 미실행
+## 15단계 22 · 메서드 시간과 제한 초과 판정
 
-**신규 Intel 실행 0회, HOLD.** 현재 arm64 장비에서 [Intel 전용 명령](ai-timing/intel.py)의 사전 확인과 3회 실행 요청은 모두 시험 시작 전에 종료 2로 거부됐다. 로컬 결과를 Intel 대조군에 넣지 않았다.
+**신규 Intel 실행 0회, HOLD.** 현재 arm64 장비에서 [Intel 전용 명령](ai-timing/intel.py)의 사전 확인은 시험 시작 전에 종료 2로 거부됐다. 로컬 결과를 Intel 대조군에 넣지 않았다.
 
 | 다시 읽은 자료 | AI core | 링크 제한 3초 | 연동 모듈 |
 | --- | --- | --- | --- |
@@ -18,6 +18,10 @@
 | 13단계 arm64 원본 | 세 번 모두 134/134 | 신호 없음, 메서드 중앙값 0.496초 | 시험 범위 밖 |
 
 Intel은 세 시도 모두 전체 Maven 종료 1이다. 원본과 진단의 통과 수가 같아도 같은 실패라는 근거는 없다. 12·13단계 arm64의 같은 환경에서 각 3회분 XML을 대조한 결과, 링크 메서드의 중앙값 차이는 −0.022초였다. **Intel에는 비교할 메서드 시간이 없으며** 이 차이로 Intel의 성능이나 실패 원인을 추정할 수 없다.
+
+- `replay.baseline.outcome_comparison`은 같은 환경의 두 묶음을 메서드와 회차 번호로 맞춘다. 네 메서드 × 3회에서 결과 변경 `changed` 0건, 짝이 없는 `missing_pairs` 0건이다. 회차 수가 다르면 남는 회차는 변경이 아니라 누락이다.
+- `deadlines`의 각 메서드 아래 `samples`에서 `local_method_seconds`는 XML 전체 시간이다. 링크는 0.496·0.501·0.481초였다. `local_method_at_or_above_call_limit`은 전체 시간이 호출 제한 이상인 회차로, **제한 초과 판정이 아니다**. `local_deadline_signals`는 아래 JUnit 예외 기준을 적용한다. 링크의 실제 제한은 55행 `extract(file)` 한 번에 3초이며 두 목록 모두 비었다.
+- `versus_archived`는 Intel 한 실행에 기록된 메서드 결과를 로컬 각 회차와 비교한다. 링크 진단 1건과 arm64 3회의 결과는 3쌍 모두 달랐다. Intel 실패가 3건이라는 뜻은 아니다. 원본은 실패 ID가 없고 대조군에도 개별 통과 ID가 없어 각각 `compared` 0쌍, `missing_outcomes` 3쌍이다. 다른 세 메서드도 진단에 개별 기록이 없다. Intel 세 실행 모두 메서드 시간이 없어 결과 비교 가능 여부와 별개로 각각 `missing_timing_pairs` 3쌍이다.
 
 저장소 루트에서 아래 함수를 정의한다. `--replay`는 보관한 묶음의 이름과 회차 번호를 유지한 폴더를 받는다. `--baseline`은 같은 환경의 다른 묶음과 비교할 때만 쓴다. 첫 명령은 보관본 판독만, 둘째는 이 장비의 실행 조건 확인까지 한다.
 
@@ -40,7 +44,7 @@ ai_intel --runs 3
 ```
 
 - `--runs`도 [Intel 사전 확인](premain/intel.py)을 수행한다. arm64·Rosetta·호스팅 러너는 허용하지 않는다. JDK·Maven 버전 확인도 격리하며 시험 제공자와 JaCoCo를 확인한다. AI core에 Mockito 시작 계측이나 다른 시험 패치를 넣지 않는다.
-- 루트와 모듈의 POM·`src` 전체를 원본 해시와 대조한다. [기존 반복 방식](#13단계-17--같은-환경의-회차끼리-비교)대로 원본 134건을 **사전에 정한 2–5회** 직렬 실행한다. 제한 완화·생략·재시도는 없다. 시험 JVM, JDK 경로, 회차별 작업·홈·임시 경로와 XML을 대조한다. 새 `summary.json`은 `build/phase14/21` 아래 별도 폴더에 남긴다.
+- 루트와 모듈의 POM·`src` 전체를 원본 해시와 대조한다. [기존 반복 방식](#13단계-17--같은-환경의-회차끼리-비교)대로 원본 134건을 **사전에 정한 2–5회** 직렬 실행한다. 제한 완화·생략·재시도는 없다. 시험 JVM, JDK 경로, 회차별 작업·홈·임시 경로와 XML을 대조한다. 새 `summary.json`은 `build/phase15/22` 아래 별도 폴더에 남긴다.
 - `deadlines`의 `archived.original: null`은 사례 정보가 없다는 뜻이다. `matching_intel_runs`에는 사전 확인을 거친 Intel 묶음이 완전하고 진단에서 신호가 있던 사례에 한해 **같은 메서드·실패 유형·원인·행**이 관측된 회차 번호가 나온다. `[]`는 이번 반복에서 그 신호를 관측하지 못함, `null`은 비교 불가다. `replay_scope: reference-only`는 Intel 재현 판정에서 제외한다.
 - 종료 0은 요청한 판독·사전 확인 성공 또는 해당 묶음 전 회차 통과, 1은 묶음 내 미통과·Maven 실패, 2는 실기 부재·입력 불일치·불완전한 회차 등이다. 종료 0도 최초 실패 해결이나 배포 승인이 아니다.
 

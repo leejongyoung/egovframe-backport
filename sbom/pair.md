@@ -63,4 +63,30 @@ python3 -m tools.sbom_compare --strict \
 
 2026-12-29 위 두 실행의 `pair.json` 해시 앞 12자리는 `2bce72042fcf`·`4bea3c668a3e`로 달랐다. 두 실행 모두 4.3.2는 23개 중 배포 JAR 일치 17개·범위 밖 6개, Beta-2는 25개 중 일치 19개·범위 밖 6개였다. 두 계열 각각 추가·제거·버전 변경·같은 PURL의 SHA-256 충돌은 모두 0건이었다.
 
+### 시험 JAR과 실제 포장 파일 구분
+
+`--war 계열 파일`을 붙이면 [웹 예제 WAR](trace.md)의 `WEB-INF/lib` 바로 아래 JAR을 읽어 **같은 WAR를 각 실행의 시험 목록 및 해당 계열의 잠금 원장과 별도로 대조**한다. 이 옵션은 WAR가 그 시험 실행에서 만들어졌거나 배포 후보로 채택됐다는 뜻이 아니다. 계열은 직접 지정한다. 아래는 두 계열의 보관본을 읽는 예다.
+
+```sh
+mkdir -p build/phase15/59
+out=$(mktemp -d build/phase15/59/run-XXXXXXXX) || exit 1
+created=2026-12-29T06:36:56Z
+mise exec python@3.12.16 -- python -B -m tools.sbom_compare --strict \
+  --record local-yp_e9vyw local build/verification/run-yp_e9vyw build/phase10/31/local "$created" \
+  --record actions-52443739509-1 parity build/phase8/31/hosted-52443739509 build/phase10/31/hosted "$created" \
+  --war 4.3.2 build/phase6/15/run-k2anwq2d/v4.3.0/target/web-example-1.0.0.war \
+  --war 5.1.0-Beta-2 build/phase5/web/run-nny7_fmv/dev-5.1.0/target/egovframe-web-sample-5.1.0.war \
+  --output "$out/comparison.json"
+```
+
+- `locked_jars.lines`는 잠금 검사를 통과한 계열별 배포 JAR의 PURL·URL·크기·SHA-256이다. `records[].lines`의 `packages`는 시험 모듈별 PURL·버전·해시·`excluded` 범위와 원장 대조 결과(`matched` 또는 `out_of_scope`)를 담는다. `described_package`는 SPDX 문서에서 정확히 한 번 `DESCRIBES`로 연결한 패키지다. 누락·중복·다른 대상은 거부한다. 실제 의존 관계를 추정해 `DEPENDS_ON`으로 바꾸지 않는다.
+- `war_comparison`은 미지정 계열에서 `null`이다. 지정하면 WAR의 해시·크기와 `libraries`의 경로별 해시·크기를 기록한다. `managed`와 `verification_resolved`에는 각각 같은 바이트로 확인한 PURL만 남기고, 양쪽에서 찾지 못하면 둘 다 빈 배열로 둔다. 이름만 같은 경우는 `filename_conflicts`에서 확인한다. 원장이나 시험 목록에서만 관측한 좌표는 각각 `not_observed`에 남는다.
+
+| 계열 | 잠금 JAR | 시험 패키지 | WAR 경로 | 양쪽 일치 | 잠금만 | 시험만 | 양쪽 미관측 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4.3.2 | 84 | 23 | 61 | 10 | 2 | 0 | 49 |
+| 5.1.0-Beta-2 | 99 | 25 | 61 | 13 | 3 | 1 | 44 |
+
+위 두 실행에서 같은 결과를 얻었다. `--strict` 종료 0은 **시험 구성의 변화가 없었다**는 뜻이다. WAR의 원장 미일치·미관측 파일을 승인하거나, 서명된 배포 명세가 확보됐다는 의미가 아니다. **HOLD 유지**.
+
 오프라인 단위 시험: `python3 -m unittest discover -s tests -p 'test_sbom_compare.py'`.

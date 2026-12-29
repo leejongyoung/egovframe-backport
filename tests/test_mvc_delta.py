@@ -1,5 +1,7 @@
 import unittest
+from pathlib import Path
 from struct import pack
+from tempfile import TemporaryDirectory
 
 from tests.test_validation_delta import attribute, fixture
 from tools import mvc_delta as mvc, validation_delta as delta
@@ -26,8 +28,46 @@ class MvcDeltaTest(unittest.TestCase):
         self.assertEqual(0, result['members']['control']['public_protected_methods'])
         self.assertEqual(0, result['code']['operations']['f()I']['first_index'])
         self.assertEqual(['f()I'], result['debug']['LineNumberTable'])
+        self.assertEqual({'signature': ['f()I'], 'instructions': ['f()I']}, result['method_groups'])
         moved = mvc.difference(java8(), java8(constants=(8, 7), code=b'\x12\x0b\xac'))
         self.assertEqual({'pool_reindex': {'f()I': True}}, moved['code'])
+
+    def test_only_normalized_debug_changes_count_as_debug_only(self):
+        wide = b'\x13\x00\x0a\xac'
+        self.assertEqual({'debug_only': ['f()I']},
+                         mvc.difference(java8(), java8(code=wide, line=12))['method_groups'])
+        self.assertEqual({'signature': ['f()I']},
+                         mvc.difference(java8(), java8(flags=10, line=12))['method_groups'])
+        self.assertEqual({'instructions': ['f()I']},
+                         mvc.difference(java8(), java8(constants=(8, 9), line=12))['method_groups'])
+
+    def test_enum_trace_requires_synthetic_helper_and_matching_source_lines(self):
+        owner = b'p/EgovSubmitTokenException$Reason'
+        helper = ('methods', (1, b'$values'), (1, b'()[L' + owner + b';'))
+        init = ('methods', (1, b'<clinit>'), (1, b'()V'))
+        right = {'class': (None, 0x4000, (7, (1, owner))),
+                 'attribute:SourceFile': {('class',): [(1, b'EgovSubmitTokenException.java')]},
+                 'methods': [(8, *init[1:])], 'fields': [(0x4019, (1, b'A'), (1, b'L' + owner + b';'))],
+                 'operations': {init: ()}, 'attribute:LineNumberTable': {(*init, 'Code'): [((0, 3), (7, 2))]}}
+        left = {**right, 'methods': [*right['methods'], (0x100a, *helper[1:])],
+                'operations': {init: (), helper: ()},
+                'attribute:LineNumberTable': {**right['attribute:LineNumberTable'], (*helper, 'Code'): [((0, 2),)]}}
+        changes = {mvc.label(helper): 'removed',
+                   mvc.label(init): {'first_index': 7, 'expanded_body_except_areturn': mvc.label(helper)}}
+        with TemporaryDirectory() as work:
+            source = Path(work) / 'p/EgovSubmitTokenException.java'
+            source.parent.mkdir()
+            source.write_text('class EgovSubmitTokenException {\n public enum Reason {\n A();\n }\n}\n')
+            trace = mvc.source_trace(Path(work), left, right, changes)
+            self.assertEqual({'A': 3}, trace['methods'][mvc.label(init)]['constants'])
+            self.assertEqual(2, trace['methods'][mvc.label(helper)]['declaration'])
+            left['methods'][-1] = (0x000a, *helper[1:])
+            with self.assertRaises(ValueError):
+                mvc.source_trace(Path(work), left, right, changes)
+            left['methods'][-1] = (0x100a, *helper[1:])
+            right['attribute:LineNumberTable'][(*init, 'Code')] = [((0, 3), (8, 2))]
+            with self.assertRaises(ValueError):
+                mvc.source_trace(Path(work), left, right, changes)
 
     def test_switch_relocation_compares_keys_default_and_targets_after_ldc_w(self):
         def method(wide, op, key=-1, default=20, case=22):

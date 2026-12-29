@@ -39,6 +39,10 @@ class LicenseEvidenceTest(unittest.TestCase):
         self.assertIn('parent-only', row['review_reasons'])
         self.assertEqual(row['parent_check'], 'recorded')
         self.assertEqual(row['parent_license_url'], '')
+        self.assertEqual(row['parent_declaration_gav'], '')
+        self.assertEqual(row['parent_license_sha256'], '')
+        self.assertIn('declaration-not-replayed', row['parent_unresolved'])
+        self.assertIn('sources-license:absent', row['parent_unresolved'])
         self.assertIn('parent-chain', row['review_routes'])
         self.assertIn('supplier-notice', row['review_routes'])
         self.assertIn('binary-notice:check-jpa-2.7-M2', row['evidence_gaps'])
@@ -415,6 +419,39 @@ class ParentChainTest(unittest.TestCase):
         self.assertEqual(row['declared_spdx'], 'NOASSERTION')
         self.assertEqual(row['review_routes'], 'parent-scope')
         self.assertIn('manual-review', row['review_reasons'])
+
+    def test_original_declaration_bytes_are_bound_to_the_declaring_revision_not_the_middle(self):
+        evidence = self.evidence()
+        path = self.parents[1] / 'org/example/base/1/base-1.pom'
+        before = license_evidence.assess(evidence, self.repository, self.parents)
+        raw = path.read_bytes()
+        text = raw[raw.index(b'<license>'):raw.index(b'</license>') + len(b'</license>')]
+        self.assertEqual(before['parent_declaration_gav'], 'org.example:base:1')
+        self.assertEqual(before['parent_declaration_pom_sha256'], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(before['parent_license_offset'], raw.index(text))
+        self.assertEqual(before['parent_license_bytes'], len(text))
+        self.assertEqual(before['parent_license_sha256'], hashlib.sha256(text).hexdigest())
+        self.assertEqual(before['parent_unresolved'], 'source-revision;modified-scope')
+        changed = text.replace(b'</name>', b'</name>\r\n\t')
+        updated = raw.replace(text, b'<!--' + text + b'-->' + changed)
+        path.write_bytes(updated)
+        digest = hashlib.sha256(updated).hexdigest()
+        chain = (*attribution.PARENTS[evidence['pom_sha256']][:-1], f'org.example:base:1@{digest}')
+        with patch.dict(attribution.PARENTS, {evidence['pom_sha256']: chain}):
+            after = license_evidence.assess(dict(evidence, parent_chain=';'.join(chain)), self.repository, self.parents)
+        self.assertEqual(after['parent_license_sha256'], hashlib.sha256(changed).hexdigest())
+        self.assertEqual(after['parent_declaration_pom_sha256'], digest)
+        self.assertEqual(after['parent_license_offset'], updated.index(changed))
+        self.assertEqual(after['declared_spdx'], 'NOASSERTION')
+
+    def test_form_difference_and_missing_source_identity_remain_unresolved(self):
+        evidence = self.evidence()
+        evidence['sources_texts'] = evidence['sources_texts'].replace('e' * 64, 'f' * 64)
+        row = license_evidence.assess(evidence, self.repository, self.parents)
+        self.assertIn('license-bytes-differ', row['parent_unresolved'])
+        self.assertIn('source-revision', row['parent_unresolved'])
+        with self.assertRaisesRegex(ValueError, '부모 근거'):
+            license_evidence.assess(dict(evidence, pom_sha256='0' * 64), self.repository, self.parents)
 
     def test_missing_and_disagreeing_parent_caches_cannot_fall_back_to_recorded_chain(self):
         evidence = self.evidence()

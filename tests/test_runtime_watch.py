@@ -11,7 +11,9 @@ def api_data(*, branches=watch.BRANCHES, tags=watch.TAGS, releases=watch.TAGS, p
             '/tags?per_page=100': [{'name': key, 'commit': {'sha': value}} for key, value in tags.items()],
             '/releases?per_page=100': [{'tag_name': key, 'published_at': '2026-11-17T08:54:43Z',
                                         'prerelease': key in prereleases, 'draft': False} for key in releases],
-            '/releases/latest': {'tag_name': latest}}
+            '/releases/latest': {'tag_name': latest},
+            **{f'/git/commits/{tags[tag]}': {'sha': tags[tag], 'tree': {'sha': watch.TREE}}
+               for tag in watch.BUILD_TAGS if tag in tags}}
 
 
 class RuntimeWatchTest(unittest.TestCase):
@@ -39,6 +41,32 @@ class RuntimeWatchTest(unittest.TestCase):
         self.assertEqual(drift['added_tags'], ['vNext'])
         self.assertEqual(drift['added_releases'], [])
         self.assertFalse(any(result['changes'].values()))
+
+    def test_missing_tag_and_distinct_beta_trees(self):
+        tags = watch.TAGS.copy()
+        del tags['v4.3.2-Final']
+        data = api_data(tags=tags)
+        data[f"/git/commits/{tags['v5.1.0-Beta']}"]['tree']['sha'] = 'a' * 40
+        with patch.object(watch, 'get', data.__getitem__):
+            result = watch.observe()
+        sources = result['build_sources']
+        self.assertNotIn('v4.3.2-Final', sources)
+        self.assertEqual(result['drift']['missing_tags'], ['v4.3.2-Final'])
+        self.assertFalse(sources['v5.1.0-Beta']['same_head_tree'])
+        self.assertTrue(sources[watch.BETA]['same_head_tree'])
+        self.assertFalse(sources[watch.BETA]['same_head_commit'])
+
+    def test_wrong_commit_with_matching_tree_cannot_identify_tag(self):
+        data = api_data()
+        data[f'/git/commits/{watch.BETA_COMMIT}']['sha'] = watch.MAIN
+        with patch.object(watch, 'get', data.__getitem__), self.assertRaisesRegex(ValueError, '커밋 응답'):
+            watch.observe()
+
+    def test_archived_main_cannot_replace_beta2_even_with_same_tree(self):
+        with patch.object(watch, 'BUILD_TAGS', (watch.BETA,)), \
+                patch.object(watch.subprocess, 'check_output', return_value=f'{watch.MAIN} {watch.TREE}'.encode()), \
+                self.assertRaisesRegex(ValueError, '보관 커밋'):
+            watch.archived_sources('objects.git', {})
 
     def test_branch_changes_detected_without_main_or_tag_changes(self):
         branches = watch.BRANCHES | {'5.1.x': '1' * 40, '5.2.x': '2' * 40, 'dependabot/maven/update': '3' * 40}

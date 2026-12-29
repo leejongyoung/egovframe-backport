@@ -9,18 +9,26 @@ from zipfile import BadZipFile
 
 from tools import provenance
 from . import parity, run
-from .persistent import run as persistent
+from .persistent import freeze, run as persistent
 
 
-def summarize(root, pair, database):
+def summarize(root, pair, database, *, frozen=None):
+    if database is not None and frozen is not None:
+        raise ValueError('일반 복귀와 쓰기 중지 복귀를 한 영수증에 결합할 수 없습니다.')
+    data = {'run': root.name, 'parity': pair, 'persistent': database, 'database_restore': 'NOT_TESTED',
+            'release': 'HOLD'}
     # DB 실행기도 두 WAR를 독립적으로 재검사한다. 최초 대조 이후 입력이 바뀌면 결합하지 않는다.
-    status = 'NOT_TESTED'
-    if database is not None:
+    evidence = frozen if frozen is not None else database
+    if evidence is not None:
         hashes = {row['phase']: row['war_sha256'] for row in pair['runs']}
-        if database['run'] != root.name or database['war_sha256'] != hashes:
+        if evidence['run'] != root.name or evidence['war_sha256'] != hashes:
             raise ValueError('포털과 영속 DB 시험의 실행 또는 WAR 불일치')
-        status = 'RESTORED' if database['complete'] else 'INCOMPLETE'
-    return {'run': root.name, 'parity': pair, 'persistent': database, 'database_restore': status, 'release': 'HOLD'}
+        if frozen is not None:
+            data['freeze'] = frozen
+            data['database_restore'] = 'SAMPLE_RECOVERED' if frozen['complete'] else 'INCOMPLETE'
+        else:
+            data['database_restore'] = 'RESTORED' if database['complete'] else 'INCOMPLETE'
+    return data
 
 
 def main(argv=None):
@@ -31,14 +39,16 @@ def main(argv=None):
     parser.add_argument('--starters', type=Path, help='새 빌드에 필요한 스타터 실행 폴더')
     parser.add_argument('--online', action='store_true', help='새 빌드에서 Maven 공개 의존성 조회 허용')
     parser.add_argument('--persistent', action='store_true', help='새 빌드 후 세 DB에서 WAR 전환·복귀 실행')
-    parser.add_argument('--persistent-run', type=Path, help='오프라인 재대조에 포함할 DB 실행 폴더')
+    replay = parser.add_mutually_exclusive_group()
+    replay.add_argument('--persistent-run', type=Path, help='오프라인 재대조에 포함할 일반 DB 복귀 실행 폴더')
+    replay.add_argument('--freeze-run', type=Path, help='오프라인 재대조에 포함할 쓰기 중지·복귀 실행 폴더')
     report = parser.add_mutually_exclusive_group(required=True)
     report.add_argument('--output', type=Path, help='새 통합 JSON 파일')
     report.add_argument('--verify', type=Path, help='오프라인 재대조 결과와 비교할 기존 통합 JSON 파일')
     args = parser.parse_args(argv)
     if args.run and (args.starters or args.online or args.persistent):
-        parser.error('--run은 오프라인 전용입니다. DB 기록은 --persistent-run으로 지정하세요.')
-    if args.maven and (not args.starters or args.persistent_run or args.verify):
+        parser.error('--run은 오프라인 전용입니다. DB 기록은 --persistent-run 또는 --freeze-run으로 지정하세요.')
+    if args.maven and (not args.starters or args.persistent_run or args.freeze_run or args.verify):
         parser.error('새 빌드에는 --maven, --starters, --output을 함께 지정하세요. 기존 기록과 섞을 수 없습니다.')
 
     try:
@@ -52,11 +62,14 @@ def main(argv=None):
             root = args.run.resolve(strict=True)
         pair = parity.compare(root)
         database = None
+        frozen = None
         if args.persistent:
             database = persistent.run_all(root, persistent.ENGINES)
         elif args.persistent_run:
             database = persistent.verify(args.persistent_run, root)
-        data = summarize(root, pair, database)
+        elif args.freeze_run:
+            frozen = freeze.verify(args.freeze_run, root)
+        data = summarize(root, pair, database, frozen=frozen)
         if args.verify:
             provenance.verify(args.verify, data)
         else:
@@ -66,8 +79,9 @@ def main(argv=None):
     except (ValueError, OSError, KeyError, HTTPException, subprocess.SubprocessError, ET.ParseError, BadZipFile) as exc:
         parser.error(str(exc))
     versions = ' → '.join(row['boot'] for row in pair['runs'])
+    scope = 'DB 복원' if frozen is None else f"쓰기 중지 표본 복귀 {len(frozen['trials'])}/{len(freeze.MATRIX)}"
     print(f"{versions} · 공통 시험 {len(pair['methods'])}건 · WAR 의존성 변경 {len(pair['dependency_changes'])}건 · "
-          f"DB 복원 {data['database_restore']} · HOLD")
+          f"{scope} {data['database_restore']} · HOLD")
     return int(data['database_restore'] == 'INCOMPLETE')
 
 

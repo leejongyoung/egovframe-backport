@@ -10,7 +10,7 @@ class BuildMatrixTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.base = Path(tmp.name)
+        self.base = Path(tmp.name).resolve()
 
     def jar(self, name, classes, manifest=b'Manifest-Version: 1.0\r\n'):
         path = self.base / name
@@ -19,6 +19,36 @@ class BuildMatrixTest(unittest.TestCase):
             for entry, data in classes.items():
                 archive.writestr(entry + '.class', data)
         return jar_compare.inventory(path)
+
+    def test_comment_changes_distinguish_bytes_not_dependencies(self):
+        first = b'<project><version>5.1.0</version><!-- old --></project>'
+        second = first.replace(b'old', b'new')
+        self.assertEqual(build_matrix.pom_matches(first, second, second), 'Beta-2')
+        self.assertEqual(build_matrix.pom_matches(first, second, second, declarations=True), 'both')
+
+    def test_same_gav_does_not_hide_changed_dependency_inputs(self):
+        first = (b'<project xmlns="http://maven.apache.org/POM/4.0.0"><version>5.1.0</version>'
+                 b'<properties><spring.version>6.2.19</spring.version></properties></project>')
+        second = first.replace(b'6.2.19', b'6.2.19-egov.2')
+        self.assertEqual(build_matrix.pom_matches(first, second, first, declarations=True), 'Beta')
+        unknown = first.replace(b'6.2.19', b'6.2.20')
+        self.assertEqual(build_matrix.pom_matches(first, second, unknown, declarations=True), 'neither')
+        changes = build_matrix.declaration_changes(first, second)
+        self.assertEqual(changes['properties']['spring.version'], ['6.2.19', '6.2.19-egov.2'])
+
+    def test_local_install_not_counted_as_center_parent_and_wrong_gav_rejected(self):
+        gav = ('g', 'parent', '5.1.0')
+        pom = self.base / 'g/parent/5.1.0/parent-5.1.0.pom'
+        pom.parent.mkdir(parents=True)
+        pom.write_bytes(b'<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>g</groupId>'
+                        b'<artifactId>other</artifactId><version>5.1.0</version><packaging>pom</packaging></project>')
+        marker = pom.with_name('_remote.repositories')
+        marker.write_text(f'{pom.name}>=\n', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, '게시 POM 누락'):
+            build_matrix.published_poms(gav, 'pom', self.base, [self.base], {})
+        marker.write_text(f'{pom.name}>egovframe=\n', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, '게시 좌표'):
+            build_matrix.published_poms(gav, 'pom', self.base, [self.base], {})
 
     def test_empty_module_and_missing_validation_are_not_class_matches(self):
         empty = self.jar('empty', {})

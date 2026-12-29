@@ -3,6 +3,7 @@
 import argparse
 import csv
 import hashlib
+import os
 from collections import Counter
 from http.client import HTTPException
 from itertools import combinations
@@ -13,6 +14,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 from . import cache, pairs, phase2, provenance, reproducibility, sources
+from . import classpath_parity, matrix, sbom, sbom_diff, verification_summary
 from .checksums import jar_path
 from .jar_compare import check_entry
 from .sync import NoRedirect
@@ -111,8 +113,109 @@ def compare(left, right):
             'equal_module': int(equal == len(left) == len(right))}
 
 
-def report(repository, central, opener=None):
-    _, pins, tables = provenance.checked_tables(phase2.ROOT)
+def check_paths(folder, run, versions):
+    paths = (folder / classpath_parity.CLASSPATH).read_text(encoding='utf-8').splitlines()
+    paths = [entry for line in paths for entry in line.split(os.pathsep)]
+    xml = ET.parse(folder / f'TEST-{matrix.PACKAGE}IntegrationTest.xml').getroot()
+    if xml.get('name') != matrix.PACKAGE + 'IntegrationTest':
+        raise ValueError(f'{run.directory}: IntegrationTest XML 불일치')
+    if any((Path(entry).parts[-6:-5] == ('files-2.1',)) != (run.tool == 'Gradle') for entry in paths):
+        raise ValueError(f'{run.directory}: {run.tool} 캐시 경로 불일치')
+    if run.tool == 'Gradle':
+        return
+    for key in (*versions, 'java.class.path', 'surefire.test.class.path'):
+        props = xml.findall(f"properties/property[@name='{key}']")
+        if len(props) != 1 or not (value := props[0].get('value')):
+            raise ValueError(f'{run.directory}: {key} 누락 또는 중복')
+        if key in versions:
+            if value != versions[key]:
+                raise ValueError(f'{run.directory}: {key} 버전 불일치')
+        else:
+            entries = [entry for entry in value.split(os.pathsep) if entry]
+            classes = [Path(entry) for entry in entries[:2]]
+            if (len(classes) != 2 or classes[0].parts[-2:] != ('target', 'test-classes')
+                    or classes[1] != classes[0].with_name('classes')
+                    or (classes[0].parent.parent != verification_summary.PROJECT
+                        and classes[0].parent.parent.parent.resolve() != folder.parent.resolve())
+                    or sorted(entries[2:]) != sorted(paths)):
+                raise ValueError(f'{run.directory}: {key} 시험 경로 불일치')
+
+
+def selected_files(source, runs, suites):
+    expected = {run.directory: {classpath_parity.CLASSPATH, *(f'TEST-{matrix.PACKAGE}{s}.xml' for s in suites)}
+                for run in runs}
+    expected['sbom'] = {name for line in phase2.CURRENT
+                        for name in (f'receipt-{line}.json', f'verification-resolved-{line}.cdx.json')}
+    ancillary = {'settings.xml', 'summary.md', 'matrix.md'}
+    ancillary.update(f'{kind}-{run.profile}' for run in runs for kind in ('tomcat', 'database', 'sample'))
+    if source.is_symlink() or any(p.is_symlink() or p.name not in expected and p.name not in ancillary
+                                 for p in source.iterdir()):
+        raise ValueError('시험 실행 루트에 다른 입력 또는 링크')
+    hashes = {}
+    for directory, names in expected.items():
+        folder = source / directory
+        if folder.is_symlink() or {p.name for p in folder.iterdir()} != names:
+            raise ValueError(f'{directory}: 시험 입력 누락·추가 또는 링크')
+        for name in names:
+            path = folder / name
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f'{directory}/{name}: 원본 파일 필요')
+            hashes[f'{directory}/{name}'] = sbom.sha256(path)
+    return hashes
+
+
+def coverage(source, rebuild, lock, pins, tables):
+    from . import candidate
+
+    suites = verification_summary.inventory(verification_summary.PROJECT)
+    runs = classpath_parity.plan()
+    evidence = selected_files(source, runs, suites)
+    _, matched, inventories = classpath_parity.report(source, runs)
+    if not matched:
+        raise ValueError('Maven·Gradle 시험 경로 불일치')
+    runtime = candidate.rebuilds(rebuild, lock, phase2.ROOT)
+    lines = {}
+    for line, tag in phase2.CURRENT.items():
+        bom = source / 'sbom' / f'verification-resolved-{line}.cdx.json'
+        receipt = provenance.receipt(phase2.ROOT, line, bom)
+        provenance.verify(source / 'sbom' / f'receipt-{line}.json', receipt)
+        expected = {(group, name): (version, tables['.jar'][group, name, version]['sha256'])
+                    for (group, name, version), tags in pins.items() if tag in tags
+                    and (group, name) in ((GROUP, 'spring-integration-core'), ('org.springframework', 'spring-messaging'))}
+        versions = {'egov.integration': expected[GROUP, 'spring-integration-core'][0],
+                    'egov.framework': expected['org.springframework', 'spring-messaging'][0]}
+        observed = {}
+        for run in runs:
+            if run.line != line:
+                continue
+            inventory = inventories[run.directory]
+            selected = {key: item for key, item in inventory.items()
+                        if key[0] == GROUP or key[:2] in expected or key[0].startswith('org.egovframe.')}
+            if selected != expected:
+                raise ValueError(f'{run.directory}: 센터 Integration·Messaging 외 시험 모듈 또는 해시 불일치')
+            if run.scope == 'baseline' and not classpath_parity.baseline_matches(inventory, line, sbom_diff.load(bom)):
+                raise ValueError(f'{run.directory}: 시험 경로와 SBOM 불일치')
+            run.collect(source)
+            if not verification_summary.test_row(run, suites)[1]:
+                raise ValueError(f'{run.directory}: 공통 시험 목록·결과·JVM 불일치')
+            check_paths(source / run.directory, run, versions)
+            observed[run.directory] = {'java': next(iter(run.versions)), 'jars': len(inventory),
+                                       'integration_tests': len(suites['IntegrationTest'])}
+        totals, blocked = runtime[tag]
+        lines[line] = {'tag': tag, 'test_classpath': observed,
+                       'center_jars': {':'.join((*key, version)): digest for key, (version, digest) in expected.items()},
+                       'integration_managed': sum(group == GROUP and name != BOM and tag in tags
+                                                  for (group, name, _), tags in pins.items()),
+                       'runtime_rebuild': {'summary': totals, 'blocked': blocked}}
+    return {'run': source.resolve().name, 'input_sha256': evidence, 'rebuild_sha256': sbom.sha256(rebuild),
+            'snapshot_sha256': lock['snapshot_sha256'], 'lines': lines, 'release': 'HOLD'}
+
+
+def report(repository, central, opener=None, *, source=None, rebuild=None):
+    lock, pins, tables = provenance.checked_tables(phase2.ROOT)
+    if (source is None) != (rebuild is None):
+        raise ValueError('--input과 --rebuild를 함께 지정하세요.')
+    data = {} if source is None else {'coverage': coverage(source, rebuild, lock, pins, tables)}
     releases, comparisons = {}, []
     managed = {}
     for (group, name, version), tags in pins.items():
@@ -166,7 +269,7 @@ def report(repository, central, opener=None):
                 module = result['modules'][name]
                 if module['sources']['equal_module'] and not module['classes']['equal_module']:
                     result['same_sources_different_classes'].append(name)
-    return {'group': GROUP, 'releases': releases, 'comparisons': comparisons}
+    return {'group': GROUP, 'releases': releases, 'comparisons': comparisons, **data}
 
 
 def main(argv=None):
@@ -174,12 +277,20 @@ def main(argv=None):
     parser.add_argument('--repository', type=Path, required=True, help='센터 Maven 캐시')
     parser.add_argument('--central', type=Path, required=True, help='Maven Central 비교 캐시')
     parser.add_argument('--fetch-central', action='store_true', help='새 build/ 하위 폴더에 공개판 받기')
-    parser.add_argument('--output', type=Path, required=True, help='build/ 아래 대조 결과 JSON')
+    parser.add_argument('--input', type=Path, help='보관한 공통 시험 한 실행')
+    parser.add_argument('--rebuild', type=Path, help='두 실행환경의 원본 재빌드 대조 JSON')
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument('--output', type=Path, help='build/ 아래 대조 결과 JSON')
+    target.add_argument('--verify', type=Path, help='기존 대조 결과 JSON 재검증')
     args = parser.parse_args(argv)
     try:
         central, repository = args.central.resolve(), args.repository.resolve()
-        if any(args.output.resolve().is_relative_to(root) for root in (central, repository)):
-            raise ValueError('입력 캐시 밖에 출력하세요.')
+        if args.output and (any(args.output.resolve().is_relative_to(root) for root in (central, repository))
+                            or args.input and args.output.resolve().is_relative_to(args.input.resolve())
+                            or args.rebuild and args.output.resolve() == args.rebuild.resolve()):
+            raise ValueError('입력과 다른 경로에 출력하세요.')
+        if args.fetch_central and (args.input or args.rebuild or args.verify):
+            raise ValueError('시험 대조·재검증은 오프라인에서만 가능합니다.')
         if args.fetch_central:
             if (central.exists() or not central.is_relative_to(phase2.ROOT / 'build')
                     or central.is_relative_to(repository)):
@@ -190,9 +301,16 @@ def main(argv=None):
                 data = report(repository, stage, build_opener(NoRedirect))
                 stage.rename(central)
         else:
-            data = report(repository, central)
-        provenance.save(args.output, data)
-    except (ValueError, OSError, HTTPException, ET.ParseError, KeyError, csv.Error, *pairs.ZIP_ERRORS) as exc:
+            data = report(repository, central, source=args.input, rebuild=args.rebuild)
+        if args.verify:
+            provenance.verify(args.verify, data)
+        else:
+            provenance.save(args.output, data)
+        if 'coverage' in data:
+            for line, row in data['coverage']['lines'].items():
+                print(f"{line}: 공통 시험 {len(row['test_classpath'])}개 조합 · "
+                      f"실행환경 재빌드 차단 {len(row['runtime_rebuild']['blocked'])}개 · 배포 HOLD")
+    except (ValueError, OSError, HTTPException, ET.ParseError, KeyError, TypeError, csv.Error, *pairs.ZIP_ERRORS) as exc:
         parser.exit(1, f'Integration 대조 실패: {exc}\n')
     for item in data['comparisons']:
         print(f"{item['reference']} → {item['center']}: {len(item['modules'])}개 중 "

@@ -1,5 +1,6 @@
 import csv
 import hashlib
+import json
 import unittest
 from datetime import date
 from pathlib import Path
@@ -26,15 +27,47 @@ class RightsGateTest(unittest.TestCase):
         self.records = {}
         scope = self.assess()
         for check in gate.CHECKS:
-            body = f'example.org:module:1.0.0-egov.1 {check} test evidence'.encode()
-            digest = hashlib.sha256(body).hexdigest()
-            (self.root / digest).write_bytes(body)
             record = {k: scope[k] for k in gate.SCOPE}
             record.update(check=check, scope='pom+binary+sources', requester='author', reviewer='reviewer',
-                          decision='approved', reviewed_on='2026-12-28', expires_on='2026-12-29',
-                          evidence_sha256=digest)
+                          decision='approved', reviewed_on='2026-12-28', expires_on='2026-12-29')
+            self.attach(record, self.document(record))
             self.records[(*self.gav, check)] = record
         self.release = self.records[(*self.gav, 'redistribution')]
+
+    def document(self, record):
+        fields = {k: v for k, v in record.items() if k != 'evidence_sha256'}
+        findings = {k: {'sha256': record[f'{k}_sha256'], 'basis': f'test {k} {record["check"]}'}
+                    for k in ('pom', 'binary', 'sources')}
+        return dict(fields, kind='rights-review', findings=findings)
+
+    def attach(self, record, document):
+        body = json.dumps(document).encode()
+        digest = hashlib.sha256(body).hexdigest()
+        (self.root / digest).write_bytes(body)
+        record['evidence_sha256'] = digest
+
+    def test_supplier_reply_or_different_approval_is_not_a_review(self):
+        for key, value in [('kind', 'supplier-reply'), ('decision', 'revoked'), ('version', '1.0.0-egov.2'),
+                           ('scope', 'binary'), ('check', 'licensing'), ('reviewer', 'someone-else'),
+                           ('assessment_sha256', 'f' * 64)]:
+            with self.subTest(key=key):
+                document = self.document(self.release)
+                document[key] = value
+                self.attach(self.release, document)
+                self.assertEqual(self.assess()['blockers'], 'redistribution:evidence-scope-mismatch')
+
+    def test_file_findings_are_not_interchangeable(self):
+        for form in ('pom', 'binary', 'sources'):
+            for bad in (None, {'sha256': 'f' * 64, 'basis': 'other file'},
+                        {'sha256': self.release[f'{form}_sha256'], 'basis': '  '}):
+                with self.subTest(form=form, bad=bad):
+                    document = self.document(self.release)
+                    if bad is None:
+                        del document['findings'][form]
+                    else:
+                        document['findings'][form] = bad
+                    self.attach(self.release, document)
+                    self.assertEqual(self.assess()['blockers'], 'redistribution:evidence-scope-mismatch')
 
     def assess(self):
         return gate.assess(self.pair, self.evidence, self.records.copy(), self.root, self.today)
@@ -86,6 +119,7 @@ class RightsGateTest(unittest.TestCase):
         self.pair.update(status='mismatch', source_sha256='f' * 64)
         for record in self.records.values():
             record['assessment_sha256'] = self.assess()['assessment_sha256']
+            self.attach(record, self.document(record))
         self.assertEqual(self.assess()['blockers'], 'pair:mismatch;unverified-hash')
 
     def test_duplicate_decisions_do_not_resolve_by_file_order(self):

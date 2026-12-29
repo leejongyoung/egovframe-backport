@@ -2,6 +2,31 @@
 
 **보류(HOLD).** 두 로컬 빌드의 전체 SHA-256 일치와 [센터 기본 JAR](build-inputs.json) 재현은 별도 판정이다. `5.1.0`은 Beta-2의 Maven 버전이다. 시험·릴리스 승인이나 센터의 실제 제작 절차를 확인하는 실험이 아니다.
 
+## 포장 시각 · 시간대 차이만으로 센터 기록을 설명할 수 있는가
+
+**아니다.** [macOS 전체 빌드](reproducibility.md)와 아래 Linux 독립 컴파일의 보관본을 센터와 ZIP 경로별로 맞췄다. 각 OS에서 A·B 원본 해시가 같은지 확인하고 한 벌씩만 셌다. 세 벌 모두 중앙·로컬 헤더 시각 불일치와 추가 필드는 0건이다. JAR을 다시 만들거나 시각을 덮어쓰지 않았다.
+
+| 기본 JAR 31개씩 | DOS 수정 시각 표시값 | JAR 하나 안의 최댓값 − 최솟값 |
+| --- | --- | ---: |
+| macOS · UTC 고정 | 1,270개 모두 `2026-01-01 00:00:00` | 0초 |
+| Linux · UTC 고정 | 1,270개 모두 `2026-11-17 08:49:48` | 0초 |
+| 센터 · 시간대 미상 | 각 JAR에서 내장 `pom.xml`만 다른 시각. 나머지 1,239개는 `2026-11-16 17:41:26`~`17:41:50` | 273,968~4,237,022초 |
+
+- **고정값 차이:** Linux − macOS는 전 경로에서 +27,679,788초다. 서로 다른 빌드 설정값의 차이지 OS 시간대 차이가 아니다. 센터 − Linux와 센터 − macOS는 각각 39종이다. 한 벌 전체에 같은 초 수를 더해 맞출 수 있는 항목은 최대 155/1,270개다. JAR마다 다른 값을 허용해도 POM 31개는 남는다.
+- **시간대와 생성 시점:** [시각 미고정 재포장](jar-times.md)의 `fdl-logging` 실물 두 개에서 서울 − UTC는 입력 POM·클래스·관련 디렉터리 13개가 +32,400초다. 반면 포장 중 생성된 매니페스트·`pom.properties`·디렉터리 6개는 `05:09:46` → `14:09:48`로 +32,402초다. 두 실행의 생성 시점도 달라진다. 작업 트리의 POM·클래스·`pom.properties` 수정 시각을 각 시간대로 표시해 2초 단위로 내린 값은 헤더와 일치했다. 이 한 모듈 대조를 센터 시간대 추정에 쓰지 않는다.
+- **게시 시각 미확인:** DOS 필드는 생성·업로드 시각이 아니다. 센터의 시간대와 게시 시각은 모두 `null`로 둔다. 센터 포장 명령과 게시 시점별 커밋은 공급자 기록이 필요하다. **HOLD**를 유지한다.
+
+```sh
+mkdir -p build/phase15/12
+out=$(mktemp -d build/phase15/12/run-XXXXXXXX)
+mise exec python@3.12.16 -- python -B -m tools.jar_times \
+  --mac51 build/phase9/11/full51 --linux51 build/phase13/34/jar-oxpocctr \
+  --zones51 build/phase9/07 --repository build/phase7/center --output "$out/times.json"
+mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_jar_times.py'
+```
+
+`modules`의 `entries`는 시각 조합별 경로, `offset_seconds`는 `A_to_B`마다 B − A의 초 차이별 항목 수다. 최상위 `spread_seconds`는 시각 폭별 JAR 수다. `utc_to_seoul`은 기존 `default-utc`·`default-seoul` 작업 트리까지 필요하다. 종료 0은 대조 완료이며 센터 재현 판정이 아니다.
+
 ## Phase 13 · 34 — Git 원본에서 두 번 컴파일·포장
 
 2026-12-29 KST · **독립 컴파일 A ↔ B는 기본 JAR 전체 해시 31/31 일치, 센터 ↔ A와 센터 ↔ B는 각각 0/31 일치**였다. 서로 다른 Linux arm64 컨테이너에서 Maven 3.9.16·Temurin 17.0.20.1로 빌드했다. 두 번 모두 Java 파일 543개를 컴파일했고 클래스 661개·리소스 55개를 담았다. 한 벌 1,241,694바이트 중 A와 B가 다른 위치는 0개였다.

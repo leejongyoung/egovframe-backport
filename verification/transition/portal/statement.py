@@ -15,10 +15,12 @@ from . import run as portal, sbom
 from .persistent import run as persistent
 
 
+FREEZE_ROOT = phase2.ROOT / 'build/phase15/51'
 ROOT = phase2.ROOT / 'build/phase14/50'
 LEGACY_ROOT = phase2.ROOT / 'build/phase13/39'
 LEGACY_TYPE = 'urn:egovframe-backport:portal-observation:v1'
 PREDICATE_TYPE = 'urn:egovframe-backport:portal-observation:v2'
+FREEZE_TYPE = 'urn:egovframe-backport:portal-observation:v3'
 FILENAME = 'statement.json'
 
 
@@ -69,7 +71,18 @@ def checked_persistence(work, directory, runs):
     return {'receipt': provenance.fingerprint(raw), 'records': evidence['records'], 'war_sha256': hashes}
 
 
-def statements(work, source, directory, persistence=None):
+def freeze_proof(work, runs, evidence, raw):
+    hashes = {row['phase']: row['war_sha256'] for row in runs}
+    if (not evidence['complete'] or evidence['run'] != work.name or evidence['war_sha256'] != hashes
+            or evidence['release'] != 'HOLD' or raw != provenance.encode(evidence)):
+        raise ValueError('같은 실행의 두 WAR로 완료한 쓰기 중지·복귀 기록과 영수증이 필요합니다.')
+    return {'receipt': provenance.fingerprint(raw), 'run': work.name, 'war_sha256': hashes,
+            'trials': evidence['trials']}
+
+
+def statements(work, source, directory, persistence=None, *, freeze_run=None):
+    if persistence is not None and freeze_run is not None:
+        raise ValueError('기존 복원 시험과 쓰기 중지·복귀 시험은 별도 관측서로 대조하세요.')
     work = work.resolve(strict=True)
     if work.parent != portal.BASE or not work.name.startswith('run-'):
         raise ValueError('포털 통합 실행 디렉터리를 지정하세요.')
@@ -80,8 +93,15 @@ def statements(work, source, directory, persistence=None):
     if results != provenance.encode(evidence) or not all(row['passed'] for row in evidence['runs']):
         raise ValueError('두 판의 성공한 포털 실행 기록과 재계산 결과가 일치해야 합니다.')
     inventory = checked_inventory(work, directory, evidence['runs'], packages)
-    if persistence is not None:
-        handoff = checked_persistence(work, persistence, evidence['runs'])
+    kind, proof = LEGACY_TYPE, {}
+    if freeze_run is not None:
+        from .persistent import freeze
+
+        raw = attestation.regular(freeze_run / 'receipt.json', '쓰기 중지·복귀 영수증').read_bytes()
+        verified = freeze.verify(freeze_run, work)
+        kind, proof = FREEZE_TYPE, {'freeze': freeze_proof(work, evidence['runs'], verified, raw)}
+    elif persistence is not None:
+        kind, proof = PREDICATE_TYPE, {'persistence': checked_persistence(work, persistence, evidence['runs'])}
     trial_results = attestation.regular(source / 'results.json', '스타터 실행 기록').read_bytes()
     files = {}
     for row in evidence['runs']:
@@ -99,7 +119,7 @@ def statements(work, source, directory, persistence=None):
             }
         statement = {
             '_type': attestation.STATEMENT,
-            'predicateType': PREDICATE_TYPE if persistence is not None else LEGACY_TYPE,
+            'predicateType': kind,
             'subject': [{'name': war.relative_to(work).as_posix(), 'digest': {'sha256': row['war_sha256']}}],
             'predicate': {
                 'status': 'UNSIGNED', 'release': 'HOLD', 'phase': phase, 'boot': row['boot'],
@@ -110,10 +130,9 @@ def statements(work, source, directory, persistence=None):
                 'starter_results': provenance.fingerprint(trial_results),
                 'results': provenance.fingerprint(results), 'counts': row['counts'],
                 'classpath_sha256': sha256(module / 'target/classpath.txt'), 'sbom': inventory[phase],
+                **proof,
             },
         }
-        if persistence is not None:
-            statement['predicate']['persistence'] = handoff
         files[phase] = provenance.encode(statement)
     return files
 
@@ -122,7 +141,9 @@ def input_options(parser, *, required):
     parser.add_argument('--run', type=Path, required=required, help='포털 통합 실행 디렉터리')
     parser.add_argument('--starters', type=Path, required=required, help='같은 실행에 사용한 네 스타터의 실행 디렉터리')
     parser.add_argument('--sbom', type=Path, required=required, help='두 판의 포털 SBOM 디렉터리')
-    parser.add_argument('--persistence', type=Path, help='세 영속 DB의 전환·복원 실행 디렉터리 (v2)')
+    recovery = parser.add_mutually_exclusive_group()
+    recovery.add_argument('--persistence', type=Path, help='세 영속 DB의 전환·복원 실행 디렉터리 (v2)')
+    recovery.add_argument('--freeze-run', type=Path, help='쓰기 중지·복귀 전체 실행 디렉터리 (v3)')
 
 
 def main(argv=None):
@@ -135,10 +156,10 @@ def main(argv=None):
     try:
         if args.output:
             target = args.output.resolve()
-            root = ROOT if args.persistence else LEGACY_ROOT
+            root = FREEZE_ROOT if args.freeze_run else ROOT if args.persistence else LEGACY_ROOT
             if root not in target.parents or args.output.absolute() != target or target.exists():
                 raise ValueError(f'{root.relative_to(phase2.ROOT)} 아래 새 출력 디렉터리가 필요합니다.')
-        files = statements(args.run, args.starters, args.sbom, args.persistence)
+        files = statements(args.run, args.starters, args.sbom, args.persistence, freeze_run=args.freeze_run)
         if args.output:
             target.parent.mkdir(parents=True, exist_ok=True)
             with TemporaryDirectory(dir=target.parent) as staging:

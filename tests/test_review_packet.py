@@ -1,3 +1,4 @@
+import csv
 import hashlib
 import io
 import json
@@ -7,7 +8,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from zipfile import ZipFile
 
-from tools import briefs, catalog, notice_drift, provenance, publication, review_packet, submission
+from tools import briefs, catalog, notice_drift, provenance, publication, review_packet, reviews, submission
 
 
 class Page(HTMLParser):
@@ -24,6 +25,58 @@ class Page(HTMLParser):
 
     def handle_data(self, data):
         self.text.append(data)
+
+
+class ApprovalScopeTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        for name in ('advisories', 'history', 'artifacts', 'upstream', 'compatibility'):
+            (self.root / name).symlink_to(catalog.ROOT / name, target_is_directory=True)
+        (self.root / 'reviews').mkdir()
+        for name in reviews.PRODUCTS.values():
+            path = f'reviews/{name}.csv'
+            (self.root / path).symlink_to(catalog.ROOT / path)
+        with (self.root / reviews.HISTORY).open('w', newline='') as stream:
+            csv.writer(stream).writerow(reviews.EVENT_FIELDS)
+        _, current, _ = catalog.load(self.root)
+        self.notes = reviews.load_reviews(current, self.root)
+        self.line, self.other = catalog.LINES
+        self.unit = next(key for key in self.notes if key[1] == self.line and (key[0], self.other) in self.notes)
+        row = next(row for row in current if row['cve'] == self.unit[0])
+        self.project = row['project']
+        suffix = catalog.LINES[self.line]
+        self.gav = f"{row[f'modules_{suffix}'].split(', ')[0]}:{row[f'version_{suffix}']}"
+        self.decision('원문 확인')
+        decisions = reviews.load_decisions(self.notes, self.root)
+        self.digest = reviews.revisions(current, self.notes, decisions, self.root)[self.unit]
+
+    def decision(self, reason):
+        with (self.root / 'reviews/decisions.csv').open('w', encoding='utf-8', newline='') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(reviews.DECISION_FIELDS)
+            writer.writerow((*self.unit, 'reviewed', reason, self.notes[self.unit]['advisory']))
+
+    def test_reference_and_owner_do_not_approve_either_family_or_release(self):
+        reviews.record(self.root, self.unit, 'reviewed', self.digest, 'owner', '1', '문서 대조')
+        owner = review_packet.approval_scope(self.root)['families'][self.line][self.project]
+        self.assertEqual((owner['recorded_references'], owner['independent_reviews']), (1, 0))
+        reviews.record(self.root, self.unit, 'approved', self.digest, 'reader', '1', '독립 대조')
+        result = review_packet.approval_scope(self.root)
+        group = result['families'][self.line][self.project]
+        self.assertEqual(group['independent_reviews'], 1)
+        self.assertEqual(group['packages'][self.gav]['independent_reviews'], 1)
+        self.assertEqual(result['families'][self.other][self.project]['independent_reviews'], 0)
+        self.assertEqual((result['signed_release_decision'], result['release']), ('not-verified', 'HOLD'))
+
+    def test_changed_decision_invalidates_coordinate_coverage(self):
+        reviews.record(self.root, self.unit, 'reviewed', self.digest, 'owner', '1', '문서 대조')
+        reviews.record(self.root, self.unit, 'approved', self.digest, 'reader', '1', '독립 대조')
+        self.decision('다른 판단 근거')
+        group = review_packet.approval_scope(self.root)['families'][self.line][self.project]
+        self.assertEqual(group['history_problems'], 1)
+        self.assertEqual(group['packages'][self.gav]['independent_reviews'], 0)
 
 
 class ReviewPacketTests(unittest.TestCase):

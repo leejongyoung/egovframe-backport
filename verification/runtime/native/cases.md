@@ -21,20 +21,37 @@
 
 [수집 규칙](cases.py)은 미통과 사례 전부와 4.3.2의 Windows 조건부 4개만 기록한다. 키는 계열 안의 `(module, classname, name)`이다. 매개변수·호출 순번이 제거되므로 원문 Surefire 사례 ID와 동등하지 않다. 같은 키가 한 작업에서 반복되면 결과별 횟수를 보존하며 가상의 순번을 붙이지 않는다. 원시 XML이나 전체 ID 목록이 없으므로 소스 목록·다른 OS·서비스 사본의 통과 사례를 끌어와 빈칸을 채울 수 없다.
 
+## Linux 기준에서 어느 메서드가 보이지 않는가
+
+Linux arm64의 [4.3.2 서비스 대조군](../services/README.md)은 XML 180개에서 **1,953/1,957** 통과, [Beta-2 기본 사본](../beta-coverage.md)은 XML 374개에서 **3,099/3,104** 통과다. 각 판독기로 로그·XML·저장 집계와 전체 사례 ID 지문을 대조한 다음 호스팅과 같은 방식으로 메서드명을 줄이면 각각 **614개·1,763개**다. 서비스 구성과 빌드 조건이 다른 **참조 목록**이지 호스팅에서 반드시 실행한 목록이 아니다. Beta-2의 별도 서비스 시험은 넣지 않았다.
+
+아래 수는 Linux 기준 **메서드 중 호스팅에 이름이 남지 않은 수**다. 위 표의 XML **사례** 미보관 수와 단위가 다르다. 각 원본 작업은 기준 메서드 전부가 미기록이다. 기록된 이름 중 기준 밖은 0개다.
+
+| 계열 | 대조 Linux | 대조 macOS | 대조 Windows | 진단 macOS | 진단 Windows |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4.3.2 | 598 | 598 | 590 | 대상 아님 | 590 |
+| Beta-2 | 1,758 | 1,751 | 1,753 | 1,757 | 1,754 |
+
+호스팅의 통과 중 이름이 남은 것은 **8건**(Windows 4.3.2 조건부 4개를 대조·진단에서 각 한 번), 프로젝트 집계만 있는 통과는 **36,623건**이다. 미기록에는 통과뿐 아니라 개별 결과 미보관, 컴파일 실패, 리액터 생략도 섞인다. 예를 들어 Linux 기준에서 성공한 메서드라도 Windows 집계만으로는 성공·실패·미실행을 가를 수 없다.
+
 ## 보관본으로 재대조
 
 저장소 루트에서 [대조 도구](../../../tools/native_cases.py)에 [원장](runs.csv)에 해당하는 실행 폴더 세 개를 준다. 폴더마다 `artifacts.json`, 원본 ZIP과 같은 이름의 추출 폴더가 필요하다. 최소 집계 영수증만으로는 대조할 수 없다.
 
 ```bash
-mkdir -p build/phase14/23
-out=$(mktemp -d build/phase14/23/run-XXXXXXXX) &&
+mkdir -p build/phase15/24
+out=$(mktemp -d build/phase15/24/run-XXXXXXXX) &&
 mise exec python@3.12.16 -- python -B -m tools.native_cases \
   --original build/phase10/hosted-M3p5dBem/52468091367 \
   --control build/phase11/hosted-NO5kPZz7/52474598740 \
   --diagnostic build/phase11/hosted-NO5kPZz7/52477356831 \
+  --linux43 build/phase14/15/services-op13w64r \
+  --linux51 build/phase14/24/services-wwH04Tij \
   --output "$out/cases.json" --strict
 ```
 
 - 이번 `--strict` 실행은 보고서를 쓴 뒤 **종료 1**이다. 각 작업의 서로 다른 메서드 수가 XML 사례 수에 못 미치기 때문이다. `--strict` 없이 종료 0은 대조 완료일 뿐이다. 원장·ZIP·추출본·프로젝트 집계 불일치, 필수 사례 파일 누락, 기존 출력 경로는 종료 2다. 원본에 애초에 없는 사례 파일과, 대조군에서 분실한 파일을 구분한다.
 - `jobs[산출물명]`의 `reported`와 `unavailable`은 결과별 기록·미보관 수다. `without_xml`은 프로젝트 생략·컴파일 실패 등으로 XML이 없는 사유다. 해당 프로젝트의 사례 수를 추정해 분모에 보태지 않는다.
+- `--linux43`·`--linux51`은 둘 다 생략하면 호스팅끼리만 대조한다. 두 경로를 각각 `build/phase10/services-GTnJkDkc`·`build/phase11/16/services-GcY6UAhj`로 바꿔도 전체 ID 지문과 메서드별 결과가 같았다. `lines[계열].linux`는 기준 사본의 출처·집계, `methods`의 `linux`는 해당 메서드의 기준 결과별 횟수다. `null`은 기준 밖이다.
+- `lines[계열].suites[모듈:최상위클래스].jobs[산출물명]`과 `jobs[산출물명].reference`의 `matched`·`unreported`·`outside_reference`는 기준과 겹침·기준에만 있음·호스팅에만 있음의 메서드 수다. `same_outcomes`는 겹친 것 중 결과별 횟수도 같은 수다. `reported_cases`·`reported_passed`는 기록된 사례·통과 건수다. `module_xml`은 그 프로젝트에 XML이 하나라도 있다는 뜻이지 그 클래스가 실행됐다는 뜻이 아니다. 호스팅의 이름 없는 통과는 `jobs[산출물명].projects[모듈].unavailable.passed`까지만 집계하고 클래스별로 배분하지 않는다.
 - `lines[계열].methods`에서 각 키의 `jobs[산출물명]`은 기록된 결과별 횟수이며 `null`은 해당 작업에서 식별할 근거가 없다는 뜻이다. `common`은 같은 구분의 OS에 공통으로 기록된 메서드 수와 결과별 횟수까지 같은 수다. 대조할 OS가 하나뿐이거나 사례 파일이 없으면 `null`로 둔다.

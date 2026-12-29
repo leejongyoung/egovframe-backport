@@ -13,11 +13,12 @@ import tempfile
 import xml.etree.ElementTree as ET
 from zipfile import BadZipFile
 
-from tools import native_compare, receipt_archive, repeat_build, runtime43_tests
+from tools import method_inventory, native_compare, receipt_archive, repeat_build, runtime43_tests
 from tools.phase2 import ROOT
 from tools.recovery43 import COMMIT
 from verification.runtime.native import run as native
 from verification.runtime.native.run import read_log
+from verification.runtime.services.repeat import changes
 
 
 DATA = 'org.egovframe.rte.psl.dataaccess'
@@ -35,6 +36,7 @@ INPUTS = {
 SUITE = DATA + '.mybatis.ParameterMapTest'
 METHODS = {'testParameterMapInsert': 96, 'testParameterMapInsertWithNullValue': 120}
 JAVA = Path('Persistence') / DATA / 'src/test/java' / (SUITE.replace('.', '/') + '.java')
+JAVA_SHA256 = '8096e0915430ff31320aed2d2accfb07939d72f7e6d6948ff61c12bb9f401106'
 # 34c80d0f: 소스와 Surefire 클래스 경로의 입력 양쪽을 확인한다.
 RESOURCES = {
     'sqlmap/mappers/testcase-parametermap.xml': 'c0a2ebb0c27983ee90e46f3e94da5a3aa34875416838827014037e1bd7fad846',
@@ -109,6 +111,10 @@ def observation(case, method, status, replay):
     insert = insert_marker(lines, method, status)
     readback = f'EGOV_READBACK {method}'
     result = dict(status=status, insert=insert, readback=None)
+    if status == 'skipped':
+        skip = case.find('skipped')
+        result['skip_reason'] = ('assumption' if skip.get('message') == 'got: <false>, expected: is <true>'
+                                 else 'unverified')
     # 과거 단건 XML에서는 삽입 반환 여부를 소급하지 않는다.
     if replay or any('EGOV_INSERT' in line for line in lines):
         start, returned = f'EGOV_INSERT {method} start', f'EGOV_INSERT {method} returned'
@@ -120,7 +126,7 @@ def observation(case, method, status, replay):
               or (status == 'skipped' and lines)):
             raise ValueError('삽입·조회 표식 순서 또는 결과 불일치')
         result['insert_status'] = 'returned' if returned in lines else status if lines else None
-    elif not insert and lines not in ([], [readback]):
+    elif (insert and len(lines) != 1) or (not insert and lines not in ([], [readback])):
         raise ValueError('조회 단언 표식·사례 불일치')
     if any('EGOV_READBACK' in line for line in lines):
         if status != 'passed' or lines[-1] != readback:
@@ -131,7 +137,10 @@ def observation(case, method, status, replay):
 
 def sql_report(xml, exit_code, *, replay=False):
     suite = ET.fromstring(xml)
-    props = {p.get('name'): p.get('value', '') for p in suite.iterfind('properties/property')}
+    properties = suite.findall('properties/property')
+    props = {p.get('name'): p.get('value', '') for p in properties}
+    if len(props) != len(properties):
+        raise ValueError('JVM 속성 중복')
     if (suite.tag != 'testsuite' or suite.get('name') != SUITE or suite.get('flakes', '0') != '0'
             or not props.get('java.version', '').startswith('1.8.') or props.get('test') != SUITE):
         raise ValueError('JDK 8 선별 시험 근거 필요')
@@ -191,12 +200,15 @@ exit "$status"
 
 
 def replay_source(work, label, duplicate):
+    source = (work / JAVA).read_bytes()
+    if hashlib.sha256(source).hexdigest() != JAVA_SHA256:
+        raise ValueError('ParameterMapTest 태그 소스 불일치')
     if label == 'diagnostic':
         patch = Path(__file__).with_name('windows-sql.patch').read_bytes().replace(b'\r\n', b'\n')
         subprocess.run(['git', '-c', 'core.autocrlf=false', 'apply', '--whitespace=error', '-'], input=patch,
                        cwd=work, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(work.parent)},
                        check=True, stderr=subprocess.DEVNULL)
-    source = (work / JAVA).read_bytes()
+        source = (work / JAVA).read_bytes()
     # 두 사본 모두 원래 단언을 유지하고 HSQL의 빈 문자열·센티널과 미지정 네 열까지 대조한다.
     check = b'        checkResult(vo, resultVO);'
     nullable = b'        //assertNull(resultVO.getComm());'
@@ -221,28 +233,38 @@ def replay_source(work, label, duplicate):
 def comparison(runs, system, duplicate):
     if any(run['os'] != system for run in runs.values()) or runs['baseline']['jdk'] != runs['diagnostic']['jdk']:
         raise ValueError('격리 OS·JDK 불일치')
+    if any('source_sha256' in run for run in runs.values()) and (
+            runs['baseline']['source_sha256'] == runs['diagnostic']['source_sha256']):
+        raise ValueError('기본 사본과 진단 사본 소스가 동일함')
     if any(case['insert'] for case in runs['baseline']['cases'].values()):
         raise ValueError('계측 전 진단 표식 발견')
     if duplicate and any(not case['insert'] or case['insert']['vendor'] is None
                          for case in runs['diagnostic']['cases'].values()):
         raise ValueError('음성 대조 진단 누락')
     evidence = 'local-linux-arm64' if system == 'Linux' else 'native-windows-x64'
-    matches = {f'{SUITE}#{method}': all(runs['baseline']['cases'][method][key] ==
-                                       runs['diagnostic']['cases'][method][key]
-                                       for key in ('status', 'insert_status', 'readback'))
-               for method in METHODS}
-    return dict(evidence=evidence, commit=COMMIT, duplicate=duplicate, runs=runs, matching_outcomes=matches)
+    # 진단 사본만 JDBC 번호를 내므로 사본 간에는 공통으로 관측한 단계만 비교한다.
+    outcomes = {label: {f'{SUITE}#{method}': {k: v for k, v in case.items() if k != 'insert'}
+                        for method, case in run['cases'].items()} for label, run in runs.items()}
+    difference = changes(outcomes['baseline'], outcomes['diagnostic'])
+    matches = {key: key not in difference for key in sorted(outcomes['baseline'] | outcomes['diagnostic'])}
+    return dict(evidence=evidence, commit=COMMIT, duplicate=duplicate, runs=runs, matching_outcomes=matches,
+                divergence=difference, decision='HOLD')
 
 
 def repeated(first, second):
     if (any(first[key] != second[key] for key in ('evidence', 'commit', 'duplicate'))
             or first['runs']['baseline']['jdk'] != second['runs']['baseline']['jdk']):
         raise ValueError('반복 비교 실행 조건 불일치')
-    stable = {label: {f'{SUITE}#{method}': run['cases'][method] == second['runs'][label]['cases'][method]
-                      for method in METHODS}
-              for label, run in first['runs'].items()}
+    stable, divergence = {}, {}
+    for label, run in first['runs'].items():
+        other = second['runs'][label]
+        if run.get('source_sha256') != other.get('source_sha256'):
+            raise ValueError('반복 시험 소스 불일치')
+        delta = changes(run['cases'], other['cases'])
+        divergence[label] = {f'{SUITE}#{method}': values for method, values in delta.items()}
+        stable[label] = {f'{SUITE}#{method}': method not in delta for method in METHODS}
     return dict(evidence=first['evidence'], commit=COMMIT, duplicate=first['duplicate'],
-                rounds=[first, second], stable=stable, decision='HOLD')
+                rounds=[first, second], stable=stable, divergence=divergence, decision='HOLD')
 
 
 def compare(duplicate):
@@ -250,7 +272,7 @@ def compare(duplicate):
     image = (build / 'phase9/12/line43-arm64.iid').read_text().strip()
     if not os.getuid() or not os.getgid() or not re.fullmatch('sha256:[a-f0-9]{64}', image):
         raise ValueError('일반 사용자와 로컬 이미지 필요')
-    parent = build / 'phase14/16'
+    parent = build / 'phase15/17'
     parent.mkdir(parents=True, exist_ok=True)
     runs = {}
     with tempfile.TemporaryDirectory(dir=parent) as directory:
@@ -271,9 +293,11 @@ def compare(duplicate):
         command.extend(['--entrypoint', '/usr/bin/env', image, '-i', '/bin/bash', '-c', RUN,
                         'bash', JAVA, DATA, SUITE, inputs])
         for label in ('baseline', 'diagnostic'):
-            (work / 'test.java').write_bytes(replay_source(work, label, duplicate))
+            java = replay_source(work, label, duplicate)
+            (work / 'test.java').write_bytes(java)
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             runs[label] = sql_report(result.stdout, result.returncode, replay=True)
+            runs[label]['source_sha256'] = hashlib.sha256(java).hexdigest()
     return comparison(runs, 'Linux', duplicate)
 
 
@@ -296,7 +320,8 @@ def windows_compare():
                 source, repo, log = work / 's', work / 'r', work / 'maven.log'
                 repeat_build.extract(archive, source, files)
                 test = source / JAVA
-                test.write_bytes(replay_source(source, label, False))
+                java = replay_source(source, label, False)
+                test.write_bytes(java)
                 shutil.copytree(cache, repo)
                 command = [str(base / 'maven/bin/mvn.cmd'), '-V', '-B', '-ntp', '-o', '-fae',
                            '-Dstyle.color=never', '-s', native.SETTINGS, '-gs', native.SETTINGS,
@@ -321,6 +346,7 @@ def windows_compare():
                         or not re.search(r'^Apache Maven 3\.9\.16 ', read_log(log), re.M)):
                     raise ValueError('선별 실행 근거 불일치')
                 runs[label] = sql_report(report.read_bytes(), code, replay=True)
+                runs[label]['source_sha256'] = hashlib.sha256(java).hexdigest()
     return comparison(runs, 'Windows', False)
 
 
@@ -347,11 +373,18 @@ def fixture(path, *, count_lines=False):
 
 
 def diagnose(source, kind, text, exit_code):
+    source = source.resolve(strict=True)
     paths, modules = runtime43_tests.inventory(source, kind, after=True)
     build, rows = runtime43_tests.reactor(text, modules, exit_code, require_clean=True)
-    projects = {}
+    projects, platforms = {}, set()
     for name in PROJECTS:
-        row = runtime43_tests.project(paths[name], modules[name], rows[name], strict=True)
+        row, expected, missing, _, cases = method_inventory.project_cases(
+            name, paths[name], modules[name], rows[name], platforms)
+        if not cases.keys() <= expected:
+            raise ValueError('소스에 없는 메서드 ID')
+        row['cases'] = dict(sorted(cases.items()))
+        row['unreported'] = sorted(missing)
+        row['skip_reasons'] = {}
         # 원문 예외·경로·출력 내용은 내보내지 않는다. 예외 형식과 행은 cases.json에서 확인한다.
         suites = modules[name]['suites']
         issues = []
@@ -359,6 +392,11 @@ def diagnose(source, kind, text, exit_code):
             owner, _, method = issue['case'].partition('#')
             case = issue['case'] if method in suites.get(owner, ()) else None
             issues.append({'case': case, 'status': issue['outcome']})
+            if issue['outcome'] == 'skipped':
+                reason = ('assumption' if issue['type'] in ('org.junit.AssumptionViolatedException',
+                                                            'org.junit.internal.AssumptionViolatedException')
+                          else 'unverified')
+                row['skip_reasons'][f"{name}:{issue['case']}"] = reason
         projects[name] = {**row, 'issues': issues}
 
     order = [m[1] for m in re.finditer(r'^\[INFO] Running (\S+)$', text, re.M) if m[1] in HANDLERS]
@@ -366,8 +404,40 @@ def diagnose(source, kind, text, exit_code):
     copies = paths[DATA] / 'target/test-classes/META-INF/testdata'
     inputs = {name: fixture(copies / name) for name in INPUTS}
     final = fixture(output, count_lines=True)
-    return {'kind': kind, 'build': build, 'projects': projects, 'handler_order': order,
+    if len(platforms) != 1:
+        raise ValueError('XML의 OS·아키텍처·JDK 누락 또는 혼합')
+    system, arch, jdk = platforms.pop()
+    if (not re.fullmatch(r'Linux|Mac OS X|Windows (?:Server )?\d+(?: R2)?', system)
+            or arch not in ('aarch64', 'amd64', 'x86_64') or not re.fullmatch(r'1\.8\.0_\d+', jdk)):
+        raise ValueError('기본 시험 JVM 설정 불일치')
+    # 선별 계측이 없는 전체 실행에서 XML 통과를 8열 조회 표식으로 간주하지 않는다.
+    sql = {key: dict(status=status, insert_status=None, readback=None)
+           for key, status in projects[DATA]['cases'].items() if key.startswith(f'{DATA}:{SUITE}#')}
+    return {'kind': kind, 'commit': COMMIT, 'build': build, 'exit_code': exit_code, 'platform': [system, arch, jdk],
+            'projects': projects, 'handler_order': order, 'sql': sql,
             'test_classes': inputs, 'source_after': final}
+
+
+def paired(original, control):
+    if original['kind'] != 'original' or control['kind'] not in ('native', 'services'):
+        raise ValueError('원본과 별도 대조군 필요')
+    if original['platform'] != control['platform']:
+        raise ValueError('전체 실행 OS·아키텍처·JDK 불일치')
+    differences = {}
+    for name in PROJECTS:
+        left, right = original['projects'][name], control['projects'][name]
+        differences[name] = {field: changes(left[field], right[field]) for field in ('cases', 'skip_reasons')}
+        if left['reactor'] != right['reactor']:
+            differences[name]['reactor'] = [left['reactor'], right['reactor']]
+    return dict(runs=dict(original=original, control=control), divergence=differences, decision='HOLD')
+
+
+def diagnosis_status(result):
+    return int(result['build'] != 'SUCCESS' or
+               any(row['classification'] != 'passed' for row in result['projects'].values()) or
+               sorted(result['handler_order']) != sorted(HANDLERS) or
+               not all(item.get('tag_bytes') for item in result['test_classes'].values()) or
+               result['source_after'].get('bytes', 0) <= 1_000_000 or result['source_after']['tag_bytes'])
 
 
 def main(argv=None):
@@ -384,9 +454,16 @@ def main(argv=None):
     parser.add_argument('--repeat', action='store_true', help='독립 사본으로 두 번째 비교 후 사례별 변동 판독')
     parser.add_argument('--duplicate', action='store_true', help='양쪽에서 같은 삽입을 반복하는 별도 음성 대조')
     parser.add_argument('--kind', choices=('original', 'native'))
+    parser.add_argument('--control-source', type=Path, help='원본과 대조할 별도 전체 시험 루트')
+    parser.add_argument('--control-kind', choices=('native', 'services'))
+    parser.add_argument('--control-log', type=Path)
+    parser.add_argument('--control-exit-code', type=int, choices=(0, 1))
     parser.add_argument('--log', type=Path)
     parser.add_argument('--exit-code', type=int, choices=(0, 1))
     args = parser.parse_args(argv)
+    control = (args.control_source, args.control_kind, args.control_log, args.control_exit_code)
+    if any(value is not None for value in control) and (None in control or args.kind != 'original'):
+        parser.error('원본과 대조군 입력을 모두 지정하세요.')
     if (args.duplicate and not args.compare or args.repeat and not (args.compare or args.windows_compare)
             or bool(args.source) != bool(args.kind)
             or bool(args.source) != bool(args.log) or bool(args.source or args.sql_xml) != (args.exit_code is not None)):
@@ -411,11 +488,15 @@ def main(argv=None):
                 status = max(status, *map(report_status, second['runs'].values()))
         else:
             result = diagnose(args.source, args.kind, read_log(args.log), args.exit_code)
-            status = int(result['build'] != 'SUCCESS' or
-                         any(row['classification'] != 'passed' for row in result['projects'].values()) or
-                         sorted(result['handler_order']) != sorted(HANDLERS) or
-                         not all(item.get('tag_bytes') for item in result['test_classes'].values()) or
-                         result['source_after'].get('bytes', 0) <= 1_000_000 or result['source_after']['tag_bytes'])
+            status = diagnosis_status(result)
+            if args.control_source:
+                if args.source.samefile(args.control_source) or args.log.samefile(args.control_log):
+                    raise ValueError('서로 다른 실행의 소스와 로그 필요')
+                other = diagnose(args.control_source, args.control_kind, read_log(args.control_log),
+                                 args.control_exit_code)
+                result = paired(result, other)
+                status = max(status, diagnosis_status(other),
+                             int(any(any(delta.values()) for delta in result['divergence'].values())))
     except (OSError, ValueError, KeyError, TypeError, BadZipFile, subprocess.CalledProcessError,
             native.RunnerError, ET.ParseError) as error:
         print(f'실행 입력·로그·XML 대조 불가: {type(error).__name__}', file=sys.stderr)

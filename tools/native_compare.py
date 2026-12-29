@@ -27,11 +27,30 @@ SOURCES = {
                    archive_sha256='e69d37df6323695b80e81b46003abf12534ed0fa0a6ad623b883796eaffb8701'),
 }
 # 루트 POM 기준 프로젝트명이다. Beta-2의 배포 artifactId와 다르다.
-COMMON = {'org.egovframe.rte.' + name for name in (
-    'bat.core', 'fdl.access', 'fdl.cmmn', 'fdl.crypto', 'fdl.excel', 'fdl.filehandling', 'fdl.idgnr',
-    'fdl.logging', 'fdl.property', 'fdl.reactive', 'fdl.security', 'fdl.string', 'fdl.xml', 'itl.integration',
-    'itl.webservice', 'psl.data.jpa', 'psl.dataaccess', 'psl.reactive.r2dbc', 'ptl.mvc', 'ptl.reactive',
-)} | run.BETA_SKIPS
+# 4.3.2의 result.json은 POM 선언 순서이므로 JSON 키 순서로 선후를 추정하지 않는다.
+_COMMON_TAIL = (
+    'fdl.crypto', 'fdl.string', 'fdl.filehandling', 'fdl.excel', 'fdl.reactive', 'fdl.security', 'fdl.xml',
+    'itl.integration', 'itl.webservice', 'psl.data.jpa', 'psl.data.mongodb', 'psl.reactive.cassandra',
+    'psl.reactive.mongodb', 'psl.reactive.r2dbc', 'psl.reactive.redis', 'ptl.mvc', 'ptl.reactive',
+)
+REACTOR_ORDER = {
+    'line43': (
+        reactor43.ROOT, 'org.egovframe.rte.fdl.logging', 'org.egovframe.rte.fdl.cmmn',
+        'org.egovframe.rte.psl.dataaccess', 'org.egovframe.rte.fdl.idgnr', reactor43.VALIDATION,
+        *('org.egovframe.rte.' + name for name in ('bat.core', 'fdl.property', 'fdl.access', *_COMMON_TAIL)),
+        'org.egovframe.access.spring.boot.starter', 'org.egovframe.crypto.spring.boot.starter',
+        'org.egovframe.security.spring.boot.starter', 'org.egovframe.boot.starter.parent',
+        'org.egovframe.web.config.parent',
+    ),
+    'line51': (
+        reactor43.ROOT, *('org.egovframe.rte.' + name for name in (
+            'ai.core', 'ai.langchain4j', 'ai.springai', 'fdl.logging', 'fdl.cmmn', 'fdl.idgnr',
+            'psl.dataaccess', 'bat.core', 'fdl.access', 'fdl.property', *_COMMON_TAIL)),
+        'org.egovframe.boot.starter.access', 'org.egovframe.boot.starter.crypto',
+        'org.egovframe.boot.starter.logging', 'org.egovframe.boot.starter.security',
+        'egovframe-boot-starter-parent', 'egovframe-web-config-parent',
+    ),
+}
 WITHOUT_XML = {
     'line43': {
         **dict.fromkeys((reactor43.ROOT, 'org.egovframe.boot.starter.parent', 'org.egovframe.web.config.parent'), 'pom'),
@@ -45,11 +64,7 @@ WITHOUT_XML = {
         **dict.fromkeys(run.BETA_SKIPS, 'tests-skipped'),
     },
 }
-PROJECTS = {
-    'line43': COMMON | WITHOUT_XML['line43'].keys(),
-    'line51': COMMON | WITHOUT_XML['line51'].keys() | {'org.egovframe.boot.starter.logging',
-              'org.egovframe.rte.ai.core', 'org.egovframe.rte.ai.langchain4j', 'org.egovframe.rte.ai.springai'},
-}
+PROJECTS = {line: set(order) for line, order in REACTOR_ORDER.items()}
 STATES = ('SUCCESS', 'FAILURE', 'SKIPPED')
 
 
@@ -118,8 +133,8 @@ def check_project(line, name, row):
 
 
 def summarize(result, line):
-    if result.get('status') == 'runner-failure':
-        raise ValueError(f"runner-failure ({result.get('stage')}): Maven 결과로 비교할 수 없습니다.")
+    if result.get('status') in ('runner-failure', 'cancelled'):
+        raise ValueError(f"{result['status']} ({result.get('stage')}): Maven 결과로 비교할 수 없습니다.")
     if (result.keys() != {'line', 'stage', 'status', 'package_exit', 'provider_exit', 'exit_code', 'build',
                          'totals', 'projects', 'diagnostics'} or result['line'] != line or result['stage'] != 'report'):
         raise ValueError('시험 결과 필드·계열·단계 불일치')
@@ -238,6 +253,47 @@ def coverage(projects):
     return gaps
 
 
+def first_divergence(line, before, after):
+    """기준 리액터 순서의 첫 차이. 사례 ID나 실제 실패 시각을 뜻하지 않는다."""
+    for index, name in enumerate(REACTOR_ORDER[line], 1):
+        left, right = before['projects'][name], after['projects'][name]
+        if left != right:
+            return dict(position=index, project=name,
+                        fields={key: [left[key], right[key]] for key in ('reactor', 'classification', *run.COUNTS)
+                                if left[key] != right[key]})
+    return None
+
+
+def hosted_conclusions(root, variant, record):
+    """복원본에는 없을 수 있는 Actions 기록을 Maven 결과와 분리한다."""
+    diagnostic = variant == 'diagnostic'
+    path = root / ('execution.json' if diagnostic else 'actions.json')
+    if not path.exists() and not path.is_symlink():
+        return {}
+    data = read_object(path)
+    number = record['run']
+    if diagnostic:
+        if data['url'] != f'https://github.com/{REPOSITORY}/actions/runs/{number}' or data['headSha'] != record['commit']:
+            raise ValueError('execution.json: 진단 실행·커밋 불일치')
+        rows = data['jobs']
+    else:
+        payload = data['jobs'][number]
+        rows = payload['jobs']
+        if (len(rows) != payload['total_count'] or
+                any(row['run_id'] != int(number) or row['run_attempt'] != int(record['attempt'])
+                    or row['head_sha'] != record['commit'] for row in rows)):
+            raise ValueError('actions.json: 실행·시도·커밋 불일치')
+    names = {f"{variant.title()} / {job['os']} / {job['line']}": key for key, job in record['jobs'].items()}
+    if len(rows) != len(names) or {row['name'] for row in rows} != names.keys():
+        raise ValueError(f'{path.name}: 작업 목록 불일치')
+    conclusions = {}
+    for row in rows:
+        if row['status'] != 'completed' or row['conclusion'] not in ('success', 'failure', 'cancelled', 'skipped'):
+            raise ValueError(f'{path.name}: 작업 종료 상태 불일치')
+        conclusions[names[row['name']]] = row['conclusion']
+    return conclusions
+
+
 def verify_archives(roots, pins, digests):
     from . import receipt_archive
 
@@ -248,6 +304,7 @@ def verify_archives(roots, pins, digests):
         if record['variant'] != variant or record['commit'] != pin['sha']:
             raise ValueError(f'{variant}: 원장 실행 구분·커밋 불일치')
         check_inventory(root, record, ids)
+        conclusions = hosted_conclusions(root, variant, record)
         for name, job in record['jobs'].items():
             system, line = job['os'], job['line']
             summary, evidence = receipt_archive.read_job(root / f'{name}.zip', record, job, pins[line],
@@ -264,10 +321,16 @@ def verify_archives(roots, pins, digests):
             if evidence is not None:
                 check_cases(evidence, summary['projects'], system, line, expected)
             projects = summary['projects']
+            order = REACTOR_ORDER[line]
+            failures = [key for key in order if projects[key]['reactor'] == 'FAILURE']
+            unexecuted = [key for key in order if projects[key]['reactor'] == 'SKIPPED']
             job.update(origin='retained', status=summary['status'], reactor=summary['reactor'],
-                       coverage=coverage(projects),
-                       failed_projects=sorted(key for key, row in projects.items() if row['reactor'] == 'FAILURE'),
-                       skipped_projects=sorted(key for key, row in projects.items() if row['reactor'] == 'SKIPPED'))
+                       hosted_conclusion=conclusions.get(name), coverage=coverage(projects),
+                       first_failure=failures[0] if failures else None,
+                       failure_reasons={key: projects[key]['classification'] for key in failures},
+                       unexecuted=unexecuted,
+                       xml_skips={key: row['skipped'] for key, row in projects.items() if row['skipped']},
+                       failed_projects=sorted(failures), skipped_projects=sorted(unexecuted))
             results[variant, system, line] = (name, summary)
         archives[variant] = {key: record[key] for key in ('run', 'attempt', 'commit', 'jobs')}
     return archives, results
@@ -291,10 +354,13 @@ def compare(original: Path, control: Path, *, diagnostic: Path | None = None) ->
             pair = dict(os=system, line=line)
             if diagnostic is not None:
                 # 진단 행렬 밖의 세 칸은 0건 실행이나 대조군 재사용이 아니다.
-                matrix.append(dict(os=system, line=line, jobs={
-                    variant: verified[variant, system, line][0] if (variant, system, line) in verified else None
-                    for variant in archives
-                }))
+                jobs = {variant: verified[variant, system, line][0] if (variant, system, line) in verified else None
+                        for variant in archives}
+                cell = dict(os=system, line=line, jobs=jobs)
+                if jobs['diagnostic'] is not None:
+                    cell['diagnostic_vs_control'] = first_divergence(
+                        line, verified['control', system, line][1], verified['diagnostic', system, line][1])
+                matrix.append(cell)
             for variant, root in roots.items():
                 try:
                     pair[variant] = (verified[variant, system, line][1] if diagnostic is not None else
@@ -302,6 +368,7 @@ def compare(original: Path, control: Path, *, diagnostic: Path | None = None) ->
                 except (KeyError, TypeError, ValueError) as exc:
                     raise ValueError(f'{variant}-{system}-{line}: {exc}') from exc
             before, after = pair['original'], pair['control']
+            pair['first_divergence'] = first_divergence(line, before, after)
             pair['delta'] = {group: {key: after[group][key] - n for key, n in before[group].items()}
                              for group in ('reactor', 'totals')}
             pair['changes'] = {name: dict(original=row['reactor'], control=after['projects'][name]['reactor'])
@@ -346,6 +413,25 @@ def archive_summary(report):
             print(f"| {title} | {label} | {status} | {states['SUCCESS']}/{states['FAILURE']}/{states['SKIPPED']} "
                   f"| {reported}/{projects} | {totals['passed']:,}/{totals['tests']:,} "
                   f"| {totals['failures']}/{totals['errors']}/{totals['skipped']} | {skipped or '—'} |")
+    print('\n| OS · 계열 | 구분 | Actions | 첫 실패 | 리액터 미실행 | XML 건너뜀(실패 프로젝트 포함) | 직전 구분과 첫 차이 |')
+    print('| --- | --- | --- | --- | --- | --- | --- |')
+    for row, pair in zip(report['matrix'], report['pairs'], strict=True):
+        title = f"{SYSTEMS[row['os']]} · {report['sources'][row['line']]['tag']}"
+        for variant, label in VARIANTS.items():
+            name = row['jobs'][variant]
+            if name is None:
+                continue
+            job = archives[variant]['jobs'][name]
+            gap = ', '.join(job['unexecuted']) or '없음'
+            skips = ', '.join(f'{key} {n}' for key, n in sorted(job['xml_skips'].items())) or '없음'
+            diff = pair['first_divergence'] if variant == 'control' else row.get('diagnostic_vs_control')
+            change = '—' if variant == 'original' else '동일'
+            if variant != 'original' and diff:
+                fields = ', '.join(f'{key} {a}→{b}' for key, (a, b) in diff['fields'].items())
+                change = f"#{diff['position']} {diff['project']} ({fields})"
+            print(f"| {title} | {label} | {job['hosted_conclusion'] or '기록 없음'} | "
+                  f"{job['first_failure'] or '없음'} | {gap} | {skips} | {change} |")
+    print('\n첫 실패·차이는 계열별 기준 리액터 순서다. 실행 시각이나 최초 실패 사례를 뜻하지 않는다.')
     print('\n사례 분모는 각 작업의 XML 기록만 센다. 프로젝트 생략·시험 비활성화·컴파일 실패 등으로 '
           'XML이 없으면 다른 실행에서 채우지 않는다. Maven 성공도 모든 사례 통과를 뜻하지 않는다.')
     print('\n원본에는 사례별 기록이 없어 실행 간 동일 사례 통과 여부는 알 수 없다. '

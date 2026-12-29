@@ -221,8 +221,68 @@ def check(repository, pin, opener):
         return 'fetched'
 
 
+def retained_path(path):
+    absolute = path.absolute()
+    if '..' in absolute.parts or absolute != absolute.resolve(strict=True):
+        raise ValueError(f'보관 경로에 링크 또는 상위 경로를 사용할 수 없습니다: {path.name}')
+    return absolute
+
+
+def recheck(source, inventory, cache_dir=None):
+    """로컬 시험의 절대 경로를 대조한 캐시에 한정한 뒤 실제 JAR과 영수증을 다시 읽는다."""
+    from . import classpath_parity, run_matrix, sbom_receipt
+
+    source = retained_path(source)
+    inventory = retained_path(inventory)
+    if not inventory.is_file():
+        raise ValueError('캐시 목록은 일반 파일이어야 합니다.')
+    selected = run_matrix.Cache.select(retained_path(cache_dir) if cache_dir is not None else None)
+    repository = retained_path(selected.repository)
+    modules = retained_path(selected.gradle / 'caches/modules-2')
+    if any(inventory.is_relative_to(root) for root in (repository, selected.gradle)):
+        raise ValueError('캐시 밖에 보관한 목록이 필요합니다.')
+    counts = selected.verify(inventory)
+    runs = classpath_parity.plan()
+    selected.require_dependencies(vars(run) for run in runs)
+    # parity 검사는 임의의 저장소도 허용한다. 여기서는 대조한 도구별 루트만 허용한다.
+    for run in runs:
+        path = retained_path(source / run.directory / classpath_parity.CLASSPATH)
+        if not path.is_file():
+            raise ValueError(f'{run.directory}: 일반 클래스 경로 파일이 필요합니다.')
+        gradle = run.scope == 'exploratory'
+        root = modules / 'files-2.1' if gradle else repository
+        for line in path.read_text(encoding='utf-8').splitlines():
+            for entry in line.split(os.pathsep):
+                jar = Path(entry)
+                if not jar.is_relative_to(root) or '..' in jar.parts:
+                    raise ValueError(f'{run.directory}: {run.tool} 캐시 밖의 시험 입력')
+                parts = jar.relative_to(root).parts
+                if (gradle and len(parts) != 5) or (not gradle and 'files-2.1' in parts):
+                    raise ValueError(f'{run.directory}: {run.tool} 캐시 구조 불일치')
+    evidence = sbom_receipt.manifest(source)
+    return counts, len(runs) - len(evidence['lines']), evidence['sbom_snapshot']
+
+
+def recheck_cli(argv):
+    parser = argparse.ArgumentParser(prog='python -m tools.cache recheck', allow_abbrev=False,
+                                     description='오프라인 캐시·공통 시험 JAR·SBOM 영수증을 읽기 전용으로 대조합니다.')
+    parser.add_argument('--input', required=True, type=Path, help='로컬 공통 시험 실행 루트')
+    parser.add_argument('--verify-cache', required=True, type=Path, help='준비 시 보관한 캐시 목록 CSV')
+    parser.add_argument('--cache-dir', type=Path, help='시험에 사용한 전용 캐시 루트')
+    args = parser.parse_args(argv)
+    try:
+        counts, pairs, snapshot = recheck(args.input, args.verify_cache, args.cache_dir)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, csv.Error, BadZipFile) as exc:
+        parser.exit(1, f'오프라인 입력 대조 실패: {exc}\n')
+    print(f'Maven {counts["maven"]}개 · Gradle {counts["gradle"]}개 · 공통 시험 JAR {pairs}쌍 일치 · SBOM {snapshot}')
+    return 0
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    if sys.argv[1:2] == ['recheck']:
+        return recheck_cli(sys.argv[2:])
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
+                                     epilog='공통 시험 오프라인 입력 대조: python -m tools.cache recheck --help')
     parser.add_argument('--repository', type=Path, required=True, help='로컬 Maven 캐시 루트')
     parser.add_argument('gav', nargs='?', help='group:artifact:version (생략 시 전체 좌표)')
     parser.add_argument('--all', action='store_true', help='소스 JAR 외에 POM·바이너리 JAR 포함')

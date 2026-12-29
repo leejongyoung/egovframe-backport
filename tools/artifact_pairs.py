@@ -2,8 +2,11 @@
 
 import argparse
 import csv
+import hashlib
 import json
 import re
+import stat
+import tarfile
 import zlib
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -11,16 +14,145 @@ from zipfile import BadZipFile
 
 from verification.runtime.container.run import FINGERPRINTS
 from verification.runtime.repro51 import run as repro51
-from . import cache, jar_compare, jar_metadata, phase2, repeat_build, repro_profile
+from . import cache, jar_compare, jar_metadata, manifest_build, native_compare, phase2, repeat_build, repro_profile
 
 
 ARMS = ('a', 'b')
 SIDES = {'a': 'left', 'b': 'right'}
 
 
-def linux_full(line, work, settings, originals):
+LINUX_JDK = {'line43': ('1.8.0_504', 'Temurin', '/opt/java/openjdk/jre'),
+             'line51': ('17.0.20.1', 'Eclipse Adoptium', '/opt/java/openjdk')}
+
+
+def separate_file(path):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError(f'{path.name}: 독립 사본이 아닌 파일 또는 링크')
+    return info
+
+
+def source_inventory(line, work, record):
+    source = record['source']
+    # settings()에서 대조한 실제 tar 해시를 반복 영수증 밖의 태그별 기준에도 묶는다.
+    if ('validation' in record or any(source[k] != v for k, v in native_compare.SOURCES[line].items())):
+        raise ValueError(f'{line}: 지원하는 Git 원본 아카이브가 아님')
+    path = work / 'source.tar'
+    separate_file(path)
+    files = {}
+    with tarfile.open(path, 'r:') as archive:
+        for entry in archive:
+            if entry.isdir():
+                continue
+            if not entry.isfile() or entry.name in files or 'target' in Path(entry.name).parts:
+                raise ValueError(f'{line}: 지원하지 않는 원본 항목: {entry.name}')
+            with archive.extractfile(entry) as stream:
+                files[entry.name] = (bool(entry.mode & 0o100), hashlib.file_digest(stream, 'sha256').hexdigest())
+        if archive.pax_headers.get('comment') != source['commit'] or len(files) != source['files']:
+            raise ValueError(f'{line}: Git 아카이브 커밋·파일 수 불일치')
+    return files
+
+
+def extraction(source, files, projects, *, poms_only=False):
+    if source.resolve() != source or not source.is_dir():
+        raise ValueError('원본 추출 경로 오류')
+    targets = {source / row.path / 'target' for row in projects}
+    if poms_only:
+        poms = {}
+        for row in projects:
+            name = (Path(row.path) / 'pom.xml').as_posix()
+            if files is not None and row.pom_sha256 != files[name][1]:
+                raise ValueError(f'Git 원본 POM 불일치: {name}')
+            poms[name] = row.pom_sha256
+        files = poms
+    count = 0
+    for directory, dirs, names in source.walk():
+        if 'target' in dirs and directory / 'target' in targets:
+            dirs.remove('target')
+        for name in names:
+            path = directory / name
+            info = separate_file(path)
+            relative = path.relative_to(source).as_posix()
+            if relative not in files:
+                raise ValueError(f'원본에 없는 추가 파일: {relative}')
+            # Linux POM의 해시는 projects()가 이미 실제 파일에서 계산했다.
+            if not poms_only and (bool(info.st_mode & 0o100), repeat_build.sha256(path)) != files[relative]:
+                raise ValueError(f'원본 추출 내용·권한 불일치: {relative}')
+            count += 1
+    if count != len(files):
+        raise ValueError(f'원본 추출 파일 누락: {count}/{len(files)}')
+    return count
+
+
+def repository_copy(repository, seed):
+    if repository.resolve() != repository or not repository.is_dir():
+        raise ValueError('독립 Maven 캐시 경로 오류')
+    digest = hashlib.sha256()
+    count = 0
+    # repeat_build.copy_seed와 같은 경로 순서·형식으로 보관된 두 사본을 각각 다시 읽는다.
+    for path in sorted(repository.rglob('*')):
+        if not path.is_symlink() and path.is_dir():
+            continue
+        separate_file(path)
+        relative = path.relative_to(repository).as_posix()
+        digest.update(relative.encode() + b'\0' + bytes.fromhex(repeat_build.sha256(path)))
+        count += 1
+    if not count or count != seed['files'] or digest.hexdigest() != seed['sha256']:
+        raise ValueError('보관 Maven 캐시와 초기 지문 불일치')
+
+
+def executions(line, log, projects, root):
+    clean = re.findall(r'^\[INFO\] --- clean:[\d.]+:clean \(default-clean\) @ (\S+) ---$', log, re.M)
+    if sorted(clean) != sorted(row.gav.split(':')[1] for row in projects):
+        raise ValueError(f'{line}: clean 실행 모듈 불일치')
+    rows = repeat_build.selected(projects, None)
+    targets = {row.gav.split(':')[1]: root / row.path / row.target['path'] for row in rows if row.target}
+    compilers = manifest_build.executions(log.splitlines(), repro_profile.JAR_PLUGIN, targets)
+    expected = {r.gav.split(':')[1]: '3.15.0' if r.gav == repro_profile.VALIDATION else repro_profile.COMPILER[line]
+                for r in rows}
+    if compilers != expected:
+        raise ValueError(f'{line}: compiler 실행 대상·버전 불일치')
+    return {'log_sha256': hashlib.sha256(log.encode()).hexdigest(), 'clean_projects': len(clean),
+            'target_paths': len(targets), 'compiler_plugins': sorted(set(compilers.values())),
+            'jar_plugin': repro_profile.JAR_PLUGIN}
+
+
+def mac_inputs(line, work, record, builds):
+    files = source_inventory(line, work, record)
+    for arm, build in zip(ARMS, builds, strict=True):
+        directory = work / arm
+        source = directory / 'source'
+        projects = repeat_build.projects(source, record['source']['root_pom_sha256'])
+        build['source_files'] = extraction(source, files, projects)
+        repository = directory / 'repository'
+        repository_copy(repository, record['seed'])
+        if repeat_build.check_seed(repository, projects, source) != record['seed']['pinned_jars']:
+            raise ValueError(f'{line} {arm}: 원장 대조 캐시 수 불일치')
+        path = directory / 'package.log'
+        separate_file(path)
+        build.update(executions(line, path.read_bytes().decode(), projects, source))
+    return files
+
+
+def linux_toolchain(line, log):
+    java, vendor, runtime = LINUX_JDK[line]
+    markers = {'Apache Maven ': re.escape(repro_profile.MAVEN) + r' \([0-9a-f]{40}\)',
+               'Maven home: ': '/usr/share/maven',
+               'Java version: ': re.escape(f'{java}, vendor: {vendor}, runtime: {runtime}'),
+               'Default locale: ': 'en, platform encoding: UTF-8',
+               'OS name: ': r'"linux", version: "[^"]+", arch: "aarch64", family: "unix"'}
+    for prefix, pattern in markers.items():
+        values = re.findall('^' + re.escape(prefix) + '(.*)$', log, re.M)
+        if len(values) != 1 or not re.fullmatch(pattern, values[0]):
+            raise ValueError(f'{line}: Linux 도구 로그 불일치: {prefix}')
+    return {'java': java, 'vendor': vendor, 'maven': repro_profile.MAVEN, 'os': 'Linux arm64',
+            'locale': 'en', 'encoding': 'UTF-8'}
+
+
+def linux_full(line, work, settings, originals, *, archive_files=None):
     receipt = jar_metadata.record(work / 'pair.json')
-    if (receipt['target'] != line or receipt['tag'] != settings['tag'] or receipt['platform'] != 'linux/arm64'
+    if ('validation' in receipt or receipt['target'] != line or receipt['tag'] != settings['tag']
+            or receipt['platform'] != 'linux/arm64'
             or receipt['outputTimestamp'] != settings['outputTimestamp']
             or receipt['inputs']['settings.sha256'] != settings['settings_sha256']
             or not re.fullmatch('sha256:[0-9a-f]{64}', receipt['image'])):
@@ -31,30 +163,34 @@ def linux_full(line, work, settings, originals):
     for arm, side in SIDES.items():
         directory = work / arm
         for key in FINGERPRINTS:
+            separate_file(directory / key)
             digest = (directory / key).read_text('ascii').strip()
             if not re.fullmatch('[0-9a-f]{64}', digest) or digest != receipt['inputs'][key]:
                 raise ValueError(f'{line} {arm}: {key} 입력 지문 불일치')
+        separate_file(directory / 'maven.exit')
+        separate_file(directory / 'build.log')
         status = int((directory / 'maven.exit').read_text('ascii'))
-        log = (directory / 'build.log').read_text(encoding='utf-8')
-        java, = re.findall(r'^Java version: ([^,]+),', log, re.M)
+        log = (directory / 'build.log').read_bytes().decode()
+        build = linux_toolchain(line, log)
         result = 'SUCCESS' if status == 0 else 'FAILURE'
         if (status not in (0, 1) or status != receipt['exit'][arm]
                 or not re.match(rf'target={line} uid=\d+ platform=linux/aarch64 goals={goals}$', log, re.M)
-                or not re.search(r'^Apache Maven 3\.9\.16 ', log, re.M)
+                or log.count('\ntarget=')
                 or re.findall(r'^\[INFO\] BUILD (\S+)$', log, re.M) != [result]):
             raise ValueError(f'{line} {arm}: Linux 로그·종료 코드 불일치')
         source = directory / 'source'
-        rows = repeat_build.selected(repeat_build.projects(source, settings['root_pom_sha256']), None)
-        for plugin, goal, names in (('compiler', 'compile', rows), ('jar', 'jar', [r for r in rows if r.target])):
-            pattern = rf'^\[INFO\] --- {plugin}:\S+:{goal} \(default-{goal}\) @ (\S+) ---$'
-            if sorted(re.findall(pattern, log, re.M)) != sorted(r.gav.split(':')[1] for r in names):
-                raise ValueError(f'{line} {arm}: {plugin} 실행 대상 불일치')
+        projects = repeat_build.projects(source, settings['root_pom_sha256'])
+        build['poms'] = extraction(source, archive_files, projects, poms_only=True)
+        build.update(executions(line, log, projects, Path('/tmp/source')))
+        rows = repeat_build.selected(projects, None)
         for row, saved, original in zip(rows, receipt['comparison']['jars'], originals, strict=True):
             if (row.gav != saved['gav'] or row.gav != original['gav'] or row.pom_sha256 != saved['pom_sha256']
                     or row.pom_sha256 != original['pom_sha256'] or (row.target is None) != (saved[side] is None)):
                 raise ValueError(f'{line} {arm}: 모듈·POM 또는 기본 JAR 유무 불일치')
             paths[row.gav][arm] = source / row.path / row.target['path'] if row.target else None
-        builds[arm] = {'exit': status, 'java': java}
+        builds[arm] = {'exit': status, **build}
+    if builds['a']['log_sha256'] == builds['b']['log_sha256']:
+        raise ValueError(f'{line}: 독립 Linux 로그 미확인')
     return paths, receipt['comparison']['jars'], {'goals': goals, 'builds': builds, 'inputs': receipt['inputs'],
                                                  'image': receipt['image']}
 
@@ -170,9 +306,13 @@ def report(line, mac_work, linux_work, repository, pins, *, compile_work=None, r
     mac_paths = {}
     mac = repro_profile.profile(line, mac_work, repository, pins, paths=mac_paths)
     record = jar_metadata.record(mac_work / 'result.json')
-    linux_paths, rows, linux = linux_full(line, linux_work, mac['settings'], record['jars'])
+    files = mac_inputs(line, mac_work, record, mac['builds'])
+    linux_paths, rows, linux = linux_full(line, linux_work, mac['settings'], record['jars'], archive_files=files)
+    linux['retained_inputs'] = {'source': 'poms-and-fingerprint', 'repository': 'fingerprint-only'}
     trials = {'mac': mac_paths, 'linux': linux_paths}
-    conditions = {'mac': {'goals': 'clean package', 'builds': mac['builds'], 'source': record['source']},
+    conditions = {'mac': {'goals': 'clean package', 'builds': mac['builds'], 'source': record['source'],
+                          'seed': record['seed'], 'retained_inputs': {'source': 'archive-and-copies',
+                                                                      'repository': 'copies'}},
                   'linux': linux}
     edges = [('mac', 'linux')]
     if line == 'line51':
@@ -201,7 +341,10 @@ def report(line, mac_work, linux_work, repository, pins, *, compile_work=None, r
         for trial, paths in trials.items():
             for arm, side in SIDES.items():
                 expected = original[side] if trial == 'mac' else saved[side] if trial == 'linux' else None
-                jars[f'{trial}_{arm}'] = observe(paths[gav][arm], expected, seen, known)
+                jar = observe(paths[gav][arm], expected, seen, known)
+                if gav == repro_profile.VALIDATION and jar and jar.summary['classes']:
+                    raise ValueError(f'{trial} {arm}: 원본 validation에 클래스 보충')
+                jars[f'{trial}_{arm}'] = jar
         if line == 'line51':
             check_controls(gav, jars, mac_work / 'a/source', inputs[gav], compile_work, compilation, repack)
         modules[gav] = module_result(jars, pairs)
@@ -233,7 +376,8 @@ def main(argv=None):
         with output.open('x', encoding='utf-8') as stream:
             json.dump(result, stream, sort_keys=True, indent=2)
             stream.write('\n')
-    except (OSError, ValueError, KeyError, TypeError, csv.Error, BadZipFile, ET.ParseError, zlib.error) as exc:
+    except (OSError, ValueError, KeyError, TypeError, csv.Error, BadZipFile, ET.ParseError, zlib.error,
+            tarfile.TarError, RuntimeError, EOFError) as exc:
         parser.exit(2, f'독립 산출물 대조 실패: {exc}\n')
     for name, row in result.items():
         print(name, row['summary']['full_identical'], '/', row['summary']['expected'])

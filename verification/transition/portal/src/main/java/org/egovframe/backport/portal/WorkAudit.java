@@ -26,7 +26,8 @@ public class WorkAudit {
     }
 
     // 업무 변경과 같은 트랜잭션에 추가한다. 기록 실패도 호출자에게 전파한다.
-    static void record(JdbcTemplate jdbc, long id, String actor, String action) {
+    static void record(JdbcTemplate jdbc, WriteWindow window, long id, String actor, String action) {
+        window.requireOpen();
         jdbc.update("insert into work_audit (request_id, actor, action) values (?, ?, ?)", id, actor, action);
     }
 

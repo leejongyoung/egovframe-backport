@@ -94,8 +94,53 @@ class WindowsDataTest(unittest.TestCase):
         name = f'{data.SUITE}#{NULLS}'
         self.assertTrue(first['matching_outcomes'][name])
         self.assertFalse(second['matching_outcomes'][name])
+        self.assertEqual(['error', 'returned'],
+                         [case['insert_status'] for case in second['divergence'][name]])
+        self.assertEqual([diagnostic['cases'][NULLS], later['cases'][NULLS]],
+                         data.repeated(first, second)['divergence']['diagnostic'][name])
         self.assertEqual({f'{data.SUITE}#{PLAIN}': True, name: False},
                          data.repeated(first, second)['stable']['diagnostic'])
+
+    def test_full_pair_keeps_passed_ids_and_separates_missing_skips_and_reactor(self):
+        def run(kind):
+            return dict(kind=kind, platform=['Linux', 'aarch64', '1.8.0_504'],
+                        projects={name: dict(reactor='SUCCESS', cases={}, skip_reasons={}) for name in data.PROJECTS})
+
+        original, control = run('original'), run('services')
+        plain, nulls = [f'{data.DATA}:{data.SUITE}#{name}' for name in (PLAIN, NULLS)]
+        original['projects'][data.DATA]['cases'] = {plain: 'passed', nulls: 'skipped'}
+        original['projects'][data.DATA]['skip_reasons'][nulls] = 'unverified'
+        control['projects'][data.DATA]['cases'] = {nulls: 'passed'}
+        jpa = data.PROJECTS[1]
+        original['projects'][jpa]['reactor'] = 'SKIPPED'
+        result = data.paired(original, control)
+        self.assertEqual({plain: ['passed', None], nulls: ['skipped', 'passed']},
+                         result['divergence'][data.DATA]['cases'])
+        self.assertEqual({nulls: ['unverified', None]}, result['divergence'][data.DATA]['skip_reasons'])
+        self.assertEqual(['SKIPPED', 'SUCCESS'], result['divergence'][jpa]['reactor'])
+        self.assertEqual({}, result['divergence'][jpa]['cases'])
+        control['platform'][0] = 'Windows Server 2025'
+        with self.assertRaises(ValueError):
+            data.paired(original, control)
+
+    def test_skipped_sql_keeps_reason_without_disclosing_message_or_claiming_return(self):
+        xml = suite(success(PLAIN), (NULLS, 'skipped', ''))
+        baseline = data.sql_report(xml, 0, replay=True)
+        diagnostic = data.sql_report(xml.replace(b'private message', b'got: &lt;false&gt;, expected: is &lt;true&gt;'),
+                                     0, replay=True)
+        result = data.comparison(dict(baseline=baseline, diagnostic=diagnostic), 'Windows', False)
+        left, right = result['divergence'][f'{data.SUITE}#{NULLS}']
+        self.assertEqual(('unverified', 'assumption'), (left['skip_reason'], right['skip_reason']))
+        self.assertIsNone(left['insert_status'])
+        self.assertIsNone(right['readback'])
+        self.assertNotIn('private', json.dumps(result))
+
+    def test_same_instrumented_source_cannot_stand_for_both_arms(self):
+        xml = suite(success(PLAIN), success(NULLS))
+        runs = {label: dict(data.sql_report(xml, 0, replay=True), source_sha256='1' * 64)
+                for label in ('baseline', 'diagnostic')}
+        with self.assertRaises(ValueError):
+            data.comparison(runs, 'Windows', False)
 
     def test_replay_cannot_attach_insert_exception_to_setup_or_returned_call(self):
         error = f'EGOV_SQL {NULLS} 23505 -104'

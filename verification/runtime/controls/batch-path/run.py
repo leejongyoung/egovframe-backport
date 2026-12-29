@@ -1,6 +1,7 @@
 """Windows 기록과 별개로 Linux 격리 환경 또는 Windows x64에서 Batch 파일 대상을 대조한다."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -21,7 +22,8 @@ BASE = BUILD / 'phase8/05'
 SOURCE = BASE / 'source51' / BATCH
 CLASS = 'org.egovframe.rte.bat.item.DefaultItemGuidanceKeyTest'
 METHOD = 'writerDelimitedFileGuidance'
-OUT = BUILD / 'phase14/18'
+OUT = BUILD / 'phase15/19'
+SHARE = '\\\\127.0.0.1\\egov-batch\\'
 IMAGE = BUILD / 'phase9/12/line51-arm64.iid'
 URI = 'file:./inputs/csvData.csv'
 PLAIN = URI.removeprefix('file:')
@@ -114,6 +116,11 @@ def require_windows():
     if (sys.platform != 'win32' or os.name != 'nt' or platform.machine().lower() not in ('amd64', 'x86_64')
             or not os.environ.get('JAVA_HOME') or OUT.drive.startswith('\\\\')):
         raise ValueError('로컬 Windows x64·JAVA_HOME(JDK 17) 필요')
+    from ctypes import windll
+    for path in (OUT, Path(os.environ['JAVA_HOME'])):
+        if (not path.is_absolute() or path.drive.startswith('\\\\')
+                or windll.kernel32.GetDriveTypeW(path.anchor) != 3):  # DRIVE_FIXED
+            raise ValueError('작업 경로와 JDK는 로컬 고정 드라이브 필요')
 
 
 def windows(work, jars, loopback):
@@ -144,6 +151,8 @@ def windows(work, jars, loopback):
 
 
 def check_run(run, methods, example, native, loopback):
+    if loopback and not native:
+        raise ValueError('UNC 실행 환경 불일치')
     negative = native and example == URI
     if (run['example'] != example or run['passed'] != [m for m in methods if not negative or m != METHOD]
             or run['failed'] != ([METHOD + ':105'] if negative else [])):
@@ -164,21 +173,29 @@ def check_run(run, methods, example, native, loopback):
         targets = {'plain': 'inputs/csvData.csv',
                    'backslash': 'inputs/other.csv' if native else r'.\inputs\other.csv',
                    'korean': '입력/자료.csv', 'space': 'input files/data file.csv',
-                   'mixed': '한 글/data file.csv', 'decoded-uri': 'URI 경로/a+b %20.csv'}
+                   'mixed': '한 글/data file.csv'}
         if loopback:
             targets['unc-loopback'] = targets['mixed']
+        targets['decoded-uri'] = 'URI 경로/a+b %20.csv'
     if run['path_matrix'] != paths:
         raise AssertionError('경로 종류·예외 위치 불일치')
     data = b'sample,17\r\n' if native else b'sample,17\n'
-    if run['readback'] != [dict(case=k, target=v, hex=data.hex()) for k, v in targets.items()]:
-        raise AssertionError('닫은 뒤 파일 대상·내용 불일치')
+    digest = hashlib.sha256(data).hexdigest()
+    expected = [dict(case=case, source=SHARE if case == 'unc-loopback' else 'local',
+                     target=target, hex=data.hex(), sha256=digest,
+                     renamed=target + '.renamed', renamed_sha256=digest, cleanup='removed')
+                for case, target in targets.items()]
+    if run['readback'] != expected:
+        raise AssertionError('닫은 뒤 파일 대상·읽기 경로·내용·이름 변경·정리 불일치')
 
 
 def outcomes(output, methods, example, native, loopback=False):
     readback = []
     for line in re.findall(r'^READ (.*)$', output, re.M):
-        case, target, data = line.split(' ', 2)
-        readback.append(dict(case=case, target=bytes.fromhex(target).decode(), hex=data))
+        case, source, target, data, digest, renamed, moved_digest, cleanup = line.split(' ')
+        readback.append(dict(case=case, source=source, target=bytes.fromhex(target).decode(),
+                             hex=data, sha256=digest, renamed=bytes.fromhex(renamed).decode(),
+                             renamed_sha256=moved_digest, cleanup=cleanup))
     run = dict(example=example, passed=sorted(re.findall(r'^PASS (\w+)$', output, re.M)),
                failed=re.findall(r'^FAIL (.*)$', output, re.M), readback=readback,
                path_matrix=re.findall(r'^PATH (.*)$', output, re.M))
@@ -236,8 +253,8 @@ def main(argv=None):
     modes.add_argument('--history-only', action='store_true')
     modes.add_argument('--native-windows', action='store_true')
     modes.add_argument('--compare', type=Path, metavar='JSON', help='저장한 결과를 실행 없이 다시 대조')
-    parser.add_argument('--loopback-unc', action='store_true', help='Windows의 기존 로컬 전용 공유에서 같은 파일 읽기')
-    parser.add_argument('--require-unc', action='store_true', help='저장한 결과에 Windows UNC 읽기 요구')
+    parser.add_argument('--loopback-unc', action='store_true', help='Windows의 기존 로컬 전용 공유에서 이름 변경 전후 읽기')
+    parser.add_argument('--require-unc', action='store_true', help='저장한 결과에 Windows UNC 읽기·정리 확인 요구')
     args = parser.parse_args(argv)
     if args.loopback_unc and not args.native_windows:
         parser.error('--loopback-unc에는 --native-windows 필요')

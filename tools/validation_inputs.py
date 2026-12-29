@@ -5,6 +5,7 @@ import hashlib
 import json
 from collections import Counter
 from io import BytesIO
+from itertools import permutations
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
@@ -123,6 +124,38 @@ def compare_resources(reference, other):
     return result
 
 
+def resource_overlays(binary, layers):
+    """기본 JAR은 대조 전용이다. 같은 출력은 일치 건수가 아니라 경로·원본 바이트로 묶는다."""
+    paths = sorted(set(binary).union(*layers.values()))
+    inputs = {'binary': binary, **layers}
+    variants = {}
+    for path in paths:
+        raw, lf = {}, {}
+        for label, files in inputs.items():
+            data = files.get(path)
+            raw.setdefault(data, []).append(label)
+            normalized = data.replace(b'\r\n', b'\n') if data is not None else None
+            lf.setdefault(normalized, []).append(label)
+        variants[path] = {'bytes': list(raw.values()), 'lf': list(lf.values()),
+                          'missing': raw.get(None, [])}
+
+    outcomes = {}
+    for length in range(1, len(layers) + 1):
+        for order in permutations(layers, length):
+            merged = {}
+            for label in order:
+                merged.update(layers[label])
+            key = tuple(merged.get(path) for path in paths)
+            if key not in outcomes:
+                changes = compare_resources(binary, merged)
+                outcomes[key] = {'identical': sum(v == 'identical' for v in changes.values()),
+                                 'differences': {p: v for p, v in changes.items() if v != 'identical'},
+                                 'orders': []}
+            outcomes[key]['orders'].append(order)
+    return {'variants': variants, 'outcomes': list(outcomes.values()),
+            'original_center_command_verified': False, 'decision': 'HOLD'}
+
+
 def tag_bodies(data):
     # JSP 1.1은 bodycontent, 1.2는 body-content를 쓴다. 외부 DTD를 가져오지 않는다.
     return {tag.findtext('name'): tag.findtext('body-content', tag.findtext('bodycontent'))
@@ -193,7 +226,7 @@ def counterparts(binary, sources):
             'java_without_class': sorted(java - classes), 'class_without_java': sorted(extra - nested)}
 
 
-def report(source, repository, built_jar=None, entries=False):
+def report(source, repository, built_jar=None, entries=False, historical=None):
     references = pins(ROOT)
     git_poms = {}
     for path, key in GIT_POMS.items():
@@ -222,6 +255,16 @@ def report(source, repository, built_jar=None, entries=False):
         result[kind] = {**(pin or fingerprint(data)), 'pinned': pin is not None, 'manifest': attrs,
                         **archive_inventory(files, git, pom, entries)}
     result['binary_vs_sources'] = counterparts(contents['binary'], contents['sources'])
+    layers = {'sources': resources(contents['sources']), 'git': git}
+    if historical is not None:
+        from verification.runtime.validation import recipe
+        from . import validation_sources as release
+
+        tag, _ = release.release_files(checked(historical / 'tag.zip', recipe.TAG))
+        pavlab, _ = unpack(checked(historical / BINARY.name, recipe.PAVLAB))
+        layers.update(tag=resources(tag), pavlab=resources(pavlab))
+        result['historical'] = {'commit': release.COMMIT, 'zip': recipe.TAG, 'pavlab': recipe.PAVLAB}
+    result['resource_overlays'] = resource_overlays(resources(contents['binary']), layers)
     return result
 
 
@@ -230,6 +273,7 @@ def main(argv=None):
     parser.add_argument('--source', type=Path, required=True, help='v4.3.2-Final 원본 루트')
     parser.add_argument('--repository', type=Path, required=True, help='센터 Maven 저장소의 로컬 사본')
     parser.add_argument('--built-jar', type=Path, help='별도 비교할 로컬 validation 빌드 JAR (고정 대상 아님)')
+    parser.add_argument('--historical', type=Path, help='덮어쓰기 대조에 추가할 태그 ZIP과 PavLab JAR 폴더')
     parser.add_argument('--expect-resources-only', action='store_true',
                         help='로컬 JAR에 Git POM·리소스 외 Java·클래스 등 다른 내용이 있거나 누락되면 실패')
     parser.add_argument('--entries', action='store_true', help='개별 파일 경로·크기·SHA-256도 출력')
@@ -237,7 +281,7 @@ def main(argv=None):
     if args.expect_resources_only and not args.built_jar:
         parser.error('--expect-resources-only에는 --built-jar가 필요합니다.')
     try:
-        result = report(args.source, args.repository, args.built_jar, args.entries)
+        result = report(args.source, args.repository, args.built_jar, args.entries, args.historical)
     except (OSError, ValueError, KeyError, BadZipFile, ET.ParseError) as exc:
         parser.exit(1, f'validation 입력 대조 실패: {exc}\n')
     print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))

@@ -41,7 +41,7 @@ mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_d
 mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_data --compare --duplicate
 ```
 
-[기존 격리 비교와 같은 준비물](factors.md)을 사용한다. 현재는 `build/phase14/16` 아래 임시 폴더에 태그 아카이브와 시험 파일을 준비한다. 두 실행 모두 입력은 읽기 전용이며 로컬 이미지·`--pull=never --network=none`·Maven `-o -fae clean test`·JDK 8을 사용한다. `psl.dataaccess`와 선행 모듈을 빌드하되 MyBatis 클래스 하나만 지정한다. 매퍼·DDL·초기 데이터·JDBC 설정의 SHA-256을 소스와 `target/test-classes` 양쪽에서 대조한다. Maven 로그는 컨테이너 임시 공간에만 두고 XML은 비공개 파이프로 읽는다. 음성 대조의 키 중복은 Windows 원인 추정에 쓰지 않는다.
+[기존 격리 비교와 같은 준비물](factors.md)을 사용한다. 현재는 `build/phase15/17` 아래 임시 폴더에 태그 아카이브와 시험 파일을 준비한다. 두 실행 모두 입력은 읽기 전용이며 로컬 이미지·`--pull=never --network=none`·Maven `-o -fae clean test`·JDK 8을 사용한다. `psl.dataaccess`와 선행 모듈을 빌드하되 MyBatis 클래스 하나만 지정한다. 매퍼·DDL·초기 데이터·JDBC 설정의 SHA-256을 소스와 `target/test-classes` 양쪽에서 대조한다. Maven 로그는 컨테이너 임시 공간에만 두고 XML은 비공개 파이프로 읽는다. 음성 대조의 키 중복은 Windows 원인 추정에 쓰지 않는다.
 
 Windows는 [전용 격리 작업](../native/windows.md)의 `line43` x64에서 원본과 Maven 검증 및 `BASE/work/repo` 준비가 끝난 뒤 같은 작업 안에서만 `python -B -m verification.runtime.controls.windows_data --windows-compare`를 사용한다. 기존 `BASE/objects.git`에서 두 사본을 다시 추출하고 각자 별도 캐시·홈·임시 공간에서 WFP 격리와 바인드 차단 확인 후 오프라인으로 실행한다. 두 JVM의 OS·아키텍처·JDK 패치·UTF-8·`en_US`·`Asia/Seoul`을 대조한다. 원시 로그·XML은 반출하지 않는다. `--sql-xml <XML> --exit-code <Maven 종료 코드>`는 단건 판독용이며 독립적인 Windows 실행 증명이 아니다.
 
@@ -69,6 +69,24 @@ Windows에서는 위의 격리 작업 안에서만 `python -B -m verification.ru
 
 - `insert_status: "returned"`는 매퍼 호출이 반환됐다는 뜻이다. 삽입 시작 뒤 반환 전 오류와 반환 뒤 조회 오류를 구분한다. 시작 표식이 없으면 `null`이다. **삽입 반환과 8개 열의 일치는 별개**다. 통과에는 호출 시작 → 반환 → `checkResult` 성공 순서가 필요하다.
 - `matching_outcomes`는 한 차례 안에서 ID별 시험 상태·삽입 결과·8열 조회 결과가 두 사본 간에 같은지 표시한다. `stable`은 같은 사본의 두 차례를 비교하며 진단 사본의 SQLState·공급자 번호도 포함한다. 같은 오류가 반복돼도 종료 1이다. 네 번 모두 두 사례의 삽입과 8열 대조를 통과해야 종료 0이며, 격리·입력·근거가 맞지 않으면 종료 2다. 전체 Windows 회귀나 제출 승인은 아니다.
+
+## 15차 · 성공한 ID까지 원본과 대조하기
+
+전체 실행의 **Data Access·JPA·Batch**에 대해 각 `projects`의 `cases`는 Surefire XML에 실제로 있는 `모듈:클래스#메서드`와 결과다. `unreported`는 소스에 있지만 XML에 없는 ID, `skip_reasons`는 실제로 건너뛴 ID의 사유다. JUnit 조건 미충족 근거가 있으면 `assumption`, 없으면 `unverified`로 남긴다. 프로젝트 자체가 `SKIPPED`이면 사례를 만들어 넣지 않는다. `divergence`는 바뀐 ID별 `[원본, 대조군]`을 보여 주며 한쪽 XML에만 있으면 반대쪽은 `null`이다. 리액터 상태 변화도 별도 표기한다.
+
+```bash
+# 보관한 Linux arm64 전체 실행 두 건 판독. 원본 Maven 종료 1을 유지한다.
+orig=build/phase9/05/original
+ctl=build/phase13/13/services-90v6_vsd
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_data \
+  --kind original --source "$orig/source43" --log "$orig/maven.log" --exit-code "$(<"$orig/maven.status")" \
+  --control-kind services --control-source "$ctl/input/source43" \
+  --control-log "$ctl/run/maven.log" --control-exit-code "$(<"$ctl/run/maven.status")"
+```
+
+위 두 실행은 Linux aarch64·JDK `1.8.0_504`에서 각각 **130 + 10 + 22 = 162건**을 통과했고 세 모듈의 ID·결과 차이는 없었다. 전체 Maven 종료는 원본 1, 서비스 대조군 0이다. `services`는 Validation 보충과 서비스가 있는 사본이며 Windows의 세 시험 수정 사본(`--control-kind native`)과 다르다. 서로 다른 소스 루트와 로그가 필요하고 OS·아키텍처·JDK가 다르면 비교를 거부한다. 두 MyBatis 메서드의 XML은 통과지만 삽입 반환·8열 대조 표식이 없어 `sql`의 두 값은 `null`이다. **과거 Windows ZIP의 128건에 성공 ID를 붙이지 않는다.**
+
+실제 전송과 조회를 구분하려면 위의 Linux arm64 `--compare --repeat`를 쓴다. 이는 수정하지 않은 전체 실행과 달리 공통 계측 사본과 추가 진단 사본의 비교다. 태그의 시험 파일을 확인한 뒤 각 `source_sha256`이 두 사본 사이에서 다르고 같은 사본의 두 차례에는 같은지 확인한다. `divergence`는 한 차례 안에서는 `[기본, 진단]`, 반복 결과에서는 사본별 `[첫째, 둘째]` 순서다. 오류가 같은 ID에서 반복돼도 삽입 반환·조회 일치 여부가 달라지면 차이를 표시한다. 신규 Windows 근거 없이는 **HOLD**다.
 
 ## 실행하지 않고 대조하기
 

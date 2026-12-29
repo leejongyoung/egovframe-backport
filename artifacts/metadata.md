@@ -71,3 +71,31 @@ mise exec python@3.12.16 -- python -B -m tools.jar_metadata \
 ```sh
 mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_jar_metadata.py'
 ```
+
+## Phase 15 · 15 — 포장 플러그인의 버전과 그 의존성 구별
+
+**센터 기본 JAR 59/59의 `Created-By`는 Maven JAR Plugin 3.4.1입니다.** 4.3.2 계열 28개와 Beta-2 31개를 좌표당 한 번만 셌습니다. 이 값은 플러그인 이름·버전 **표기**입니다. 아래는 센터에서 수집한 의존성 목록이 아니라 [보관한 플러그인](build-environment.md)의 `META-INF/maven/plugin.xml`에 선언된 네 도구입니다.
+
+| 플러그인 `Implementation-Version` | 플러그인 JAR 자체의 `Created-By` | Maven Archiver | Plexus Archiver | Commons Compress | Plexus Utils |
+| --- | --- | --- | --- | --- | --- |
+| 3.4.1 | Maven JAR Plugin 3.4.0 | 3.6.2 | 4.9.2 | 1.26.1 | 4.0.1 |
+| 3.5.0 | Maven JAR Plugin 3.4.2 | 3.6.5 | 4.10.4 | 1.28.0 | 4.0.2 |
+
+플러그인 **자체를 포장한 도구**는 플러그인의 구현 버전과 다릅니다. [판독기](../tools/packager_evidence.py)는 캐시에서 최신 버전을 고르지 않고 설명자의 정확한 그룹·이름·버전으로 기본 JAR을 찾습니다. 플러그인 2개와 의존성 8개의 내장 `pom.properties` 좌표·`Implementation-Version`·보관 SHA-256이 모두 일치했습니다. 해시는 보관본의 교체를 구별하는 기준이지 공급자 인증이 아닙니다.
+
+- macOS 원본 두 계열의 A·B 로그에는 `default-jar` 3.5.0이 기록됐고, 실행별 저장소 네 곳에서 각각 5개 파일이 기준 해시와 같았습니다(`builds`의 `repository_matches`). Linux Beta-2 A·B는 `default-cli` 3.4.1 실행 로그와 별도 참조 캐시만 대조했습니다.
+- Linux Beta-2는 센터와 매니페스트 31/31, 같은 내용의 압축 데이터 809/809가 같아도 전체 JAR 일치는 0/31입니다. 플러그인이 다른 macOS Beta-2도 같은 내용의 압축 데이터는 778/778이 같습니다. 따라서 ZIP만으로 압축기나 `plexus-utils` 버전을 특정할 수 없습니다.
+- `center.manifest_reference_matches`는 표기와 참조 좌표의 대응 수입니다. `reference_plugins`의 선언·파일 해시를 센터의 `loaded_plugin`·`loaded_dependencies`에 복사하지 않습니다(`null`은 미확인). 실제 로드 여부는 로컬도 캐시만으로 입증되지 않습니다. 센터에는 배포 해시와 연결된 실행 로그, 유효 POM, 플러그인과 해석된 라이브러리의 출처·해시가 필요합니다. 두 계열과 `egov.3`은 **HOLD**입니다.
+
+저장소 루트에서 다운로드·빌드 없이 대조합니다. 종료 0은 판독 완료, 입력 누락·해시 불일치·출력 경로 오류는 2입니다.
+
+```sh
+mkdir -p build/phase15/15
+out=$(mktemp -d build/phase15/15/run-XXXXXXXX)
+mise exec python@3.12.16 -- python -B -m tools.packager_evidence \
+  --line43 build/phase14/14/run-aO1KCGvR/original --line51 build/phase9/11/full51 \
+  --linux51 build/phase13/34/jar-oxpocctr --repository build/phase7/center \
+  --plugins build/phase7/maven51 --linux-plugins build/phase7/cache-jdk17-51 \
+  --output "$out/report.json"
+mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_packager_evidence.py'
+```

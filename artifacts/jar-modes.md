@@ -1,5 +1,36 @@
 # 센터와 재빌드 JAR의 ZIP 권한·경로·순서
 
+## 원본 전체 빌드에서 권한만 또는 순서만 맞추면 일치하는가
+
+[macOS·Linux arm64 보관본](jar-comparison.md)의 같은 회차끼리 비교했다. **이전 Linux 입력(`pinned`)과 macOS 사이에서는 권한만 통일해도 생성된 58쌍 모두 일치했다. 순서만 통일하면 0쌍이다.** 센터와는 어느 경우에도 일치하지 않았다. 다음 표는 전체 ZIP 바이트의 SHA-256 일치 수다. a ↔ a와 b ↔ b의 결과가 같아 한 회차만 표시한다.
+
+| 비교 | 비교 가능 / 대상 | 원본 | 순서만 | 권한만 | 순서와 권한 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4.3.2 macOS ↔ Linux `pinned` | 27/28 | 0 | 0 | 27 | 27 |
+| Beta-2 macOS ↔ Linux `pinned` | 31/31 | 0 | 0 | 31 | 31 |
+| 4.3.2 macOS ↔ Linux `normalized` | 27/28 | 27 | 27 | 27 | 27 |
+| Beta-2 macOS ↔ Linux `normalized` | 31/31 | 31 | 31 | 31 | 31 |
+| 4.3.2 센터 ↔ 각 OS·입력 | 27/28 | 0 | 0 | 0 | 0 |
+| Beta-2 센터 ↔ 각 OS·입력 | 31/31 | 0 | 0 | 0 | 0 |
+
+- `pinned`와 macOS의 공통 경로에서 권한은 각각 88개·78개 달랐고 중앙·로컬 상대 순서가 다른 JAR은 없었다. `normalized`는 **빌드 전** 복사 권한을 통일한 별도 Linux 입력이다. 두 Linux 실행은 이미지와 소스 지문도 달라 빌드 원인까지 권한 하나로 확정할 수 없다.
+- `order_only`는 양쪽의 로컬 레코드와 중앙 디렉터리를 각각 `META-INF/`, `META-INF/MANIFEST.MF`, 나머지 경로 오름차순으로 정렬하고 이동한 로컬 헤더 위치를 반영한다. `mode_only`는 원래 순서에서 Unix 권한 12비트만 일반 파일 `0644`, 디렉터리 `0755`로 맞춘다. `order_and_mode`는 두 조건을 함께 적용한다. 셋 모두 **시각은 바꾸지 않고** 경로 추가·삭제나 재압축 없이 해시만 계산한다. 서명 관련 항목이나 Unix가 아닌 생성 OS가 있으면 계산을 중단한다.
+- 4.3.2는 validation을 포함하고 MVC는 미생성(`null`)이다. 센터 파일이나 다른 조합으로 채우지 않는다. `modules`의 좌표별 `sha256`은 원본(`raw`)과 세 계산값이며 `comparisons`의 `equal`은 각 조건의 일치 여부다. `identical`은 원본만 판정한다. 사후 일치는 센터 재현이나 배포 근거가 아니다. **HOLD**를 유지한다.
+
+```sh
+mkdir -p build/phase15/13
+out=$(mktemp -d build/phase15/13/run-XXXXXXXX)
+for mode in pinned normalized; do
+  mise exec python@3.12.16 -- python -B -m tools.jar_modes \
+    --mac43 build/phase14/14/run-aO1KCGvR/original --linux43 "build/phase9/12/line43-$mode" \
+    --mac51 build/phase9/11/full51 --linux51 "build/phase9/12/line51-$mode" \
+    --repository build/phase7/center --output "$out/$mode.json" || exit 2
+  jq '.[] | {tag,summary}' "$out/$mode.json"
+done
+```
+
+## JDK 17 · Maven 3.9.12 대조군
+
 2026-12-29 · [Temurin 17 · Maven 3.9.12 대조군](jar-comparison.md)의 기본 JAR 58쌍 중 **55쌍은 파일 내용이 모두 같고 포장만 다르다.** 나머지 3쌍은 재빌드에 파일이 더 있다. 전체 SHA-256 일치는 0쌍이다. 4.3.2는 센터 validation으로 MVC를 만든 조합이다. 로컬 validation은 없고 클래스 없는 JPA·MongoDB 두 쌍은 포장 비교에 포함했다.
 
 | 태그 | 쌍 | 포장만 다름 | 파일 차이 있음 | 전체 경로 집합 일치 | 전체 순서 일치(중앙 / 로컬) | 공통 항목 | 외부 속성 차이 |

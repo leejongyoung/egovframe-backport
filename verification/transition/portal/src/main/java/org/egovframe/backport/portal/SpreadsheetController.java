@@ -41,11 +41,14 @@ public class SpreadsheetController {
     private final EgovAccessService access;
     private final WorkStore store;
     private final TransactionTemplate transaction;
+    private final WriteWindow window;
 
-    public SpreadsheetController(EgovAccessService access, WorkStore store, PlatformTransactionManager manager) {
+    public SpreadsheetController(EgovAccessService access, WorkStore store, PlatformTransactionManager manager,
+                                 WriteWindow window) {
         this.access = access;
         this.store = store;
         this.transaction = new TransactionTemplate(manager);
+        this.window = window;
     }
 
     @GetMapping
@@ -80,6 +83,7 @@ public class SpreadsheetController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     Map<String, Integer> upload(Authentication actor, @RequestParam("file") List<MultipartFile> files) throws Exception {
+        window.requireOpen();
         if (!PortalController.currentRole(actor, access.getAuthorityUser()).equals("EDITOR")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }

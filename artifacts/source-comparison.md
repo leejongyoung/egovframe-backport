@@ -1,6 +1,6 @@
 # 실행환경 · Git과 센터 소스 JAR의 파일별 대조
 
-2026-12-29 KST · [태그·커밋 원장](releases.csv) · [센터 파일 크기·SHA-256](build-inputs.json) · [대조 도구](../tools/source_compare.py)
+2026-12-30 KST · [태그·커밋 원장](releases.csv) · [센터 파일 크기·SHA-256](build-inputs.json) · [대조 도구](../tools/source_compare.py)
 
 **MVC 4.3.2의 39개, 5.1.0의 37개 파일은 각각 해당 Git 모듈과 소스 JAR에서 경로와 SHA-256이 모두 같다.** 반면 4.3.2 MVC가 쓰는 validation 0.9는 Java 314개가 소스 JAR에만 있고, Git에도 있는 리소스 10개 중 8개는 바이트가 다르다. MVC 소스가 일치하더라도 이 의존 모듈을 Git만으로 재빌드할 수 있다는 결론은 나오지 않는다.
 
@@ -10,7 +10,28 @@
 | [v5.1.0-Beta-2 · MVC](https://github.com/eGovFramework/egovframe-runtime/tree/617153f5854ed707b93a3783f2b95743035460b1/Presentation/org.egovframe.rte.ptl.mvc/src/main) | [5.1.0](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0-sources.jar) | 37 | 0 | 0 | 0 |
 | [v4.3.2-Final · spring-modules-validation](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/spring-modules-validation/src/main) | [0.9](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9-sources.jar) | 2 | 8 | 0 | 314 |
 
-5.1.0의 센터 버전과 Git 태그명은 다르다. 여기서는 `v5.1.0-Beta-2`의 고정 커밋과 비교했다. 소스 일치가 정식 출시 여부나 실제 빌드에 쓴 커밋을 확정하지는 않는다.
+## 5.1.0 소스 JAR로 두 Beta를 구별할 수 있는가
+
+**보관한 한 묶음 31개 중 24개는 Beta-2에만 일치하고, 7개는 두 태그 모두와 일치한다.** 각 게시 시점의 소스 JAR을 따로 확보한 것이 아니다. 첫 Beta 당시 파일과 Maven 게시·교체 시점, 실제 빌드 커밋, 정식 출시 여부는 미확인이다. [기본 JAR](jar-comparison.md) 판정이나 배포 보류를 바꾸지 않는다.
+
+| 같은 5.1.0 소스 JAR 31개와 대조한 태그 | 모듈 전체 일치 | 일치 파일 | 변경 | Git에만 | JAR에만 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [v5.1.0-Beta](https://github.com/eGovFramework/egovframe-runtime/tree/cd9938f5471a0f17afc8fbb234b15703f1d8f918) | 7 | 610 | 118 | 0 | 0 |
+| [v5.1.0-Beta-2](https://github.com/eGovFramework/egovframe-runtime/tree/617153f5854ed707b93a3783f2b95743035460b1) | 31 | 728 | 0 | 0 | 0 |
+
+- 두 태그에서 같은 610개 경로로는 구별할 수 없다. 전부 같은 모듈은 `boot.starter.logging`, `rte.ai.springai`, `rte.psl.data.jpa`, `rte.psl.data.mongodb`, `rte.psl.reactive.mongodb`, `rte.psl.reactive.r2dbc`, `rte.psl.reactive.redis`다(디렉터리의 `org.egovframe.` 생략).
+- 첫 Beta와 다른 118개는 Java 116개와 `org/egovframe/rte/fdl/` 아래 `access/config/package.html`·`security/config/package.html`이다. 두 태그 모두 비교 범위에서 누락된 소스 파일은 없다. MVC 37개 중 28개는 공통이고 9개가 다르다. 예를 들어 `upload/EgovMultipartFiles.java`의 SHA-256 앞 12자리는 첫 Beta `ff8cbd58f8cb`, Beta-2와 보관본 `9570fdbbb150`이다. `filter/HTMLTagFilter.java` 자체는 공통이지만 같은 폴더의 `HTMLTagFilterRequestWrapper.java`는 다르다.
+- 아래 명령은 로컬 태그의 커밋과 루트 POM을 원장에 맞추고 Git 객체에서 직접 읽는다. 두 태그의 JAR 모듈 좌표와 원장의 소스 좌표가 다르거나 보관 JAR이 없거나 크기·해시가 다르면 실패한다. POM 전용 모듈과 생성 메타데이터는 일치 근거로 쓰지 않는다. JSON의 `matches`는 **모든 비교 파일**이 일치한 태그 목록이다. 두 번째 명령은 차이가 있는 경로와 양쪽 해시를 모두 출력한다.
+
+```sh
+mkdir -p build/phase15/06
+out=$(mktemp -d build/phase15/06/run-XXXXXXXX)/betas.json
+mise exec python@3.12.16 -- python -B -m tools.source_compare \
+  --beta-objects build/phase5/runtime/objects.git --sources build/phase7/center --output "$out"
+jq -r '.modules[] | .tags[] | .module as $m | .files | to_entries[] |
+  select(.value.status != "equal") |
+  [$m,.key,.value.status,.value.git_sha256,.value.sources_sha256] | @tsv' "$out"
+```
 
 ## 전체 모듈에서의 차이
 
@@ -77,7 +98,7 @@ python3 -m tools.source_compare --module build/phase7/source43/Presentation/spri
   --output "$out/validation-0.9.json"
 ```
 
-- `source_compare`는 네트워크나 Git 이력을 조회하지 않는다. 입력 JAR 자체의 `sources_sha256`을 기록하지만 원장 검사는 위 `cache` 단계에서 한다. 출력은 입력 모듈과 JAR 밖에 둔다.
+- `--module`은 네트워크나 Git 이력을 조회하지 않는다. 입력 JAR 자체의 `sources_sha256`을 기록하지만 원장 검사는 위 `cache` 단계에서 한다. 출력은 입력 모듈과 JAR 밖에 둔다.
 - `src/main/java/`와 `src/main/resources/` 아래 일반 파일의 상대 경로를 JAR 루트에 맞춘다. `src/test`, `target`, 모듈 루트 POM은 대상이 아니다. JAR을 디스크에 풀지 않고 압축을 푼 각 파일의 바이트를 해시한다. 줄바꿈·공백·인코딩을 변환하지 않는다.
 - 디렉터리 항목은 세지 않는다. Git에 같은 경로가 없는 `META-INF/MANIFEST.MF`와 `META-INF/maven/<그룹>/<아티팩트>/pom.xml`·`pom.properties`만 `metadata`로 분리한다. 두 MVC는 각각 3개, validation은 매니페스트 1개다. TLD와 Spring 설정 파일은 비교에 남는다.
 - `files`의 키는 JAR 기준 상대 경로다. 값은 `status`, 모듈 기준 `git_path`, `git_sha256`, `sources_sha256`이며 없는 쪽은 `null`이다. `counts`가 네 상태의 합계를 보여 준다. 종료값 0은 **대조 완료**다. 차이가 있어도 JSON을 쓴다. JAR 경로 중복, 두 Git 루트의 같은 경로, 비교할 Git 파일 부재 등 입력 오류는 종료값 1이다.

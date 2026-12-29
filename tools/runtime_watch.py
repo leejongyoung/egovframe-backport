@@ -1,14 +1,17 @@
 """공식 실행환경의 브랜치·태그·릴리스를 고정 관측값과 대조한다."""
 
 import argparse
+import hashlib
 import json
 import re
+import subprocess
 import sys
 from datetime import datetime
 from http.client import HTTPException
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
+from . import phase2
 from .release_history import fetch
 
 API = 'https://api.github.com/repos/eGovFramework/egovframe-runtime'
@@ -119,6 +122,51 @@ def final_5_1(tags, releases, prereleases):
             'paired': names((tags.keys() & releases.keys()) - prereleases)}
 
 
+BUILD_TAGS = ('v4.3.2-Final', 'v5.1.0-Beta', BETA)
+
+
+def build_sources(tags, commit, tree):
+    sources = {}
+    for tag in BUILD_TAGS:
+        if tag not in tags:
+            continue  # 누락은 drift.missing_tags에 남긴다.
+        revision = tags[tag]
+        data = get(f'/git/commits/{revision}')
+        if data['sha'] != revision:
+            raise ValueError(f'{tag}: 태그와 커밋 응답 불일치')
+        root = sha(data['tree']['sha'])
+        if revision == commit and root != tree:
+            raise ValueError(f'{tag}: 같은 커밋의 트리 불일치')
+        sources[tag] = {'commit': revision, 'tree': root,
+                        'same_head_commit': revision == commit, 'same_head_tree': root == tree}
+    return sources
+
+
+def archived_sources(archive, sources):
+    def git(*args):
+        return subprocess.check_output(['git', '--no-replace-objects', '-C', archive, *args])
+
+    pins = {}
+    for row in phase2.rows(phase2.ROOT / 'artifacts/releases.csv', ('tag', 'commit', 'sha256')):
+        tag = row['tag']
+        if tag in pins:
+            raise ValueError(f'{tag}: 중복된 원장 태그')
+        pins[tag] = row
+    result = {}
+    for tag in BUILD_TAGS:
+        revision, tree = git('show', '-s', '--format=%H %T', f'refs/tags/{tag}^{{commit}}').decode().split()
+        if revision != TAGS[tag] or revision != pins[tag]['commit']:
+            raise ValueError(f'{tag}: 보관 커밋과 고정값 불일치')
+        digest = hashlib.sha256(git('show', f'{revision}:pom.xml')).hexdigest()
+        if digest != pins[tag]['sha256']:
+            raise ValueError(f'{tag}: 보관 POM과 원장 불일치')
+        current = sources.get(tag)
+        if current and current['commit'] == revision and current['tree'] != tree:
+            raise ValueError(f'{tag}: 같은 커밋의 공개·보관 트리 불일치')
+        result[tag] = {'commit': revision, 'tree': sha(tree), 'pom_sha256': digest}
+    return result
+
+
 def observe():
     branch = get('')['default_branch']
     ref = get('/branches/' + quote(branch, safe=''))
@@ -153,6 +201,7 @@ def observe():
                          'branches': BRANCHES, 'tags': TAGS, 'latest_release': BETA},
             'head': {'branch': branch, 'commit': commit, 'tree': tree}, 'drift': drift,
             'changes': delta, 'branches': branches, 'tags': tags, 'releases': releases,
+            'build_sources': build_sources(tags, commit, tree),
             'prereleases': sorted(prereleases), 'latest_release': latest,
             'final_5_1': final_5_1(tags, releases, prereleases)}
 
@@ -161,10 +210,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--online', required=True, action='store_true', help='GitHub 공개 API 조회 허용')
     parser.add_argument('--strict', action='store_true', help='관측 기준과 차이가 있으면 1로 종료')
+    parser.add_argument('--archive', type=Path, help='보관한 실행환경 Git 저장소의 커밋·트리·루트 POM 대조')
     args = parser.parse_args(argv)
     try:
         result = observe()
-    except (OSError, HTTPException, ValueError, KeyError, TypeError, RecursionError) as exc:
+        if args.archive is not None:
+            result['archived_sources'] = archived_sources(args.archive, result['build_sources'])
+    except (OSError, HTTPException, subprocess.CalledProcessError, ValueError, KeyError, TypeError, RecursionError) as exc:
         parser.error(str(exc))
     json.dump(result, sys.stdout, ensure_ascii=False, indent=2, sort_keys=True)
     print()

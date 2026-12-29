@@ -19,6 +19,23 @@
 - **XML에 전부 건너뜀(`all-skipped`)**으로 기록된 프로젝트는 이번 15건에 없다. 이는 XML 자체가 없는 경우와 다르다. Linux Beta-2 대조군의 성공 34개 중 10개는 POM 3개, 시험 비활성화 4개, 시험 없음 3개로 XML이 없다. XML 유무는 코드 커버리지나 모든 시험 ID의 일치를 뜻하지 않는다.
 - **진단의 분모는 해당 작업에 한정한다.** macOS Beta-2 진단은 프로젝트 성공/실패/생략이 31/1/2다. [AI core 실패](../controls/macos-ai.md)로 생략된 연동 두 프로젝트를 대조군의 117건으로 채우지 않는다. Windows 4.3.2는 20/8/3으로 Excel·배치·JPA가 생략됐고, Windows Beta-2는 33/1/0으로 [배치 오류](../controls/windows-batch.md) 1건이 남았다.
 
+## 처음 달라진 프로젝트와 리액터 미실행
+
+보관 15건의 Actions 작업은 **성공 1·실패 14·취소 0**이다. 진단 미편성 3칸은 이 분모에 없다. 작업별로 중복을 포함해 프로젝트 실패는 **66회**, 리액터 미실행(`SKIPPED`)은 **21회**다. 이와 별개로 XML에 기록된 사례 건너뜀은 **80건**이며 모두 `fdl.filehandling`에서 나왔다. 실패한 프로젝트의 건너뜀도 포함한다. XML이 없는 나머지는 POM 45회, 시험 소스 없음 28회, 시험 없음 24회, 시험 비활성화 32회, MVC 컴파일 실패 7회다. 컴파일 실패는 실패 66회에 포함된다.
+
+아래는 **원본 → 대조군 → 별도 진단** 순서다. `없음`은 해당 작업에서 미실행 프로젝트가 없다는 뜻이다. `—`는 작업 자체가 없다. 프로젝트명에서 `org.egovframe.rte.`를 생략했다.
+
+| OS · 계열 | 원본 미실행 | 대조군 미실행 | 진단 미실행 | 원본→대조군 첫 차이 | 대조군→진단 첫 차이 |
+| --- | --- | --- | --- | --- | --- |
+| Linux · 4.3.2 | fdl.excel | 없음 | — | 12번 fdl.filehandling | — |
+| Linux · Beta-2 | fdl.excel, ptl.mvc | 없음 | — | 14번 fdl.filehandling | — |
+| macOS · 4.3.2 | fdl.excel | 없음 | — | 12번 fdl.filehandling | — |
+| macOS · Beta-2 | ai.langchain4j, ai.springai, fdl.excel, ptl.mvc | 없음 | ai.langchain4j, ai.springai | 2번 ai.core | 2번 ai.core |
+| Windows · 4.3.2 | bat.core, fdl.excel, psl.data.jpa | bat.core, fdl.excel, psl.data.jpa | bat.core, fdl.excel, psl.data.jpa | 12번 fdl.filehandling | 프로젝트 집계 동일 |
+| Windows · Beta-2 | fdl.excel, ptl.mvc | 없음 | 없음 | 14번 fdl.filehandling | 9번 bat.core |
+
+첫 차이는 루트를 1번으로 세어 **리액터 상태·분류·XML 수·사례 집계** 중 하나라도 달라지는 첫 프로젝트다. 4.3.2는 보관 JSON이 POM 선언 순서라 같은 원본의 Maven `Reactor Summary`(`build/phase9/05/original/maven.log`)를, Beta-2는 원본 보고서가 보존한 리액터 순서를 기준으로 고정했다. 실제 호스팅 실패 시각이나 최초 실패 메서드를 복원한 것이 아니다. 예컨대 Windows 4.3.2의 첫 실패는 세 작업 모두 4번 `psl.dataaccess`다. 원본과 대조군은 12번에서 처음 달라지지만 둘 다 실패다(사례 실패 1→0, 오류 2→1, 통과 53→55). 진단과 대조군의 집계가 같아도 개별 사례가 같다는 뜻은 아니다.
+
 ## 원본과 대조군의 차이
 
 **두 계열 모두 보류(HOLD).** [원본 실행 52468091367](https://github.com/leejongyoung/egovframe-backport/actions/runs/52468091367/attempts/1)은 Maven 성공 0/6, [대조군 실행 52474598740](https://github.com/leejongyoung/egovframe-backport/actions/runs/52474598740/attempts/1)은 **Linux Beta-2만 성공**했다. 모두 `stage=report`까지 도달했다. 나머지 11건은 `maven-failure`이고 실행기 오류가 아니다. 별도 진단 실행은 포함하지 않았다.
@@ -75,4 +92,6 @@ mise exec python@3.12.16 -- python -B -m tools.native_compare \
 - JSON의 각 보관 작업에서 `coverage.without_xml`은 XML이 없는 프로젝트별 사유(프로젝트 생략·컴파일 실패 포함), `coverage.partial`과 `coverage.all-skipped`는 해당 프로젝트의 통과·전체·건너뜀 수다. `totals.xml`은 프로젝트 수가 아니라 XML 파일 수다.
 - 원장의 실행·시도·커밋과 산출물 목록의 ID·이름·크기·다이제스트를 확인하고, [ZIP 판독기](../../../tools/receipt_archive.py)로 원본 해시와 항목, `revision.json`, Maven 종료 코드·사례·XML 합계를 대조한다. 대조군과 진단은 `work/cases.json`도 확인한다. 진단은 OS별 추가 수정안과 미통과 사례의 진단 분류를 구분한다.
 - `matrix`의 OS·계열별 `jobs`에서 `original`, `control`, `diagnostic` 산출물 이름으로 `archives[실행 구분].jobs[이름]`을 찾는다. 작업마다 출처 `origin=retained`(보관본), Maven `status`, 실패·생략 프로젝트 목록 `failed_projects`·`skipped_projects`, 집계와 원장 정보가 있다. 진단 대상 밖만 `null`이다. 예정된 작업이 빠지면 보고서를 만들지 않는다. `pairs`에는 원본·대조군 여섯 쌍만 들어간다.
+- `pairs[].first_divergence`는 원본→대조군, `matrix[].diagnostic_vs_control`은 대조군→진단이다. `position`·`project`와 달라진 `fields`별 `[전, 후]`가 남는다. 차이가 없으면 `null`, 진단 미편성이면 해당 비교 키가 없다. 작업별 `first_failure`·`failure_reasons`는 첫 실패와 전체 실패 분류, `unexecuted`는 기준 순서의 미실행 목록, `xml_skips`는 실패 여부와 무관한 프로젝트별 XML 건너뜀 수다.
+- 원본·대조군 `actions.json`이나 진단 `execution.json`이 있으면 별도 작업 결론을 `hosted_conclusion`에 표시한다. ZIP 원장에 포함되지 않은 보조 기록이며, 진단 기록에는 시도 번호가 없다. 기록 파일이 없으면 `null`(미확인)이지 취소나 성공이 아니다. 작업 취소(`cancelled`)·작업 생략(`skipped`)은 보관된 Maven 결과와 별개다. 취소로 Maven 보고서가 없으면 비교를 중단한다.
 - 출력은 입력 폴더 밖의 **새 JSON**이어야 한다. 누락·불일치나 기존 출력 경로는 종료 2다. 종료 0은 보관본 사이의 일치를 뜻하며, 서명된 출처 증명이나 원본 XML 재검증이 아니다. **HOLD 유지.**

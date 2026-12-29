@@ -122,19 +122,36 @@ python3 -m unittest discover -s tests -p 'test_rights.py'
 - 04의 `generator_hint` **4건**은 `QAbstractAuditable.java`·`QAbstractPersistable.java`의 `com.querydsl.codegen.DefaultSupertypeSerializer`, `AbstractAuditable_.java`·`AbstractPersistable_.java`의 `org.hibernate.processor.HibernateProcessor`입니다. 파일명이 아니라 **표기**가 근거입니다. 입력 모델과 도구 판본·생성 명령, 생성 부분과 수동 수정 부분의 조건·고지를 나눠 요청합니다.
 - 04의 별도 18건은 맨 앞의 `grammar_hint`·`antlr_version_hint`로 찾습니다. [ANTLR 4.13.2의 원문](https://github.com/antlr/antlr4/blob/4.13.2/LICENSE.txt)은 해당 코드 재배포 시 소스의 저작권·조건·면책 유지, 바이너리 동봉 자료의 재현, 사전 서면 허가 없는 추천·홍보 제한을 명시합니다. **표지만으로 생성 결과에 이 조건을 적용하지 않습니다.** 문법 저작자·입력 해시와 실제 포함한 도구 코드가 있는지부터 확인합니다.
 
+## 우선 대상 밖의 미해결 회신 · Phase 15-53
+
+**우선 39개를 빼면 31묶음 283개가 남습니다.** [우선 검토표](permissions.md)의 GAV·태그·POM과 두 JAR의 SHA-256을 12차 조사표에 연결하고, 현행 `reconcile` 네 묶음의 구성원과 정확히 같은지 확인했습니다. `reply-counts.csv`에서 처음 세 행만 서로 겹치지 않습니다. `outside-priority`와 `all`은 소계와 합계입니다.
+
+| 대상 | 묶음 | GAV | 부모 선언 | 소스 대응 회신 미확정 | 라이선스 회신 미확정 | 재배포 회신 미확정 | 미해결 GAV |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 현행 우선 | 4 | 39 | 2 | 39 | 39 | 39 | 39 |
+| 현행 나머지 | 19 | 144 | 1 | 144 | 144 | 144 | 144 |
+| 이전 전용 | 12 | 139 | 1 | 139 | 139 | 139 | 139 |
+| 우선 제외 소계 | 31 | 283 | 2 | 283 | 283 | 283 | 283 |
+| 전체 | 35 | 322 | 4 | 322 | 322 | 322 | 322 |
+
+`module-questions.csv`의 `assessment_sha256`으로 권리 관문과 연결합니다. 별도 담당자 기록을 입력하지 않아 `source_mapping`·`licensing`·`redistribution` 모두 `absent`입니다. 이는 제출된 자료에서 근거를 찾지 못했다는 뜻이며 비공개 회신의 존재 여부는 모릅니다. **세 판단 중 하나라도 미확정이면 `unresolved`에 GAV당 한 번** 셉니다. 태그가 여럿이거나 기본·소스 JAR 양쪽에 질문이 있어도 더하지 않습니다. 파일별 질문 2,673건과도 합산하지 않습니다.
+
+부모 선언 4건 모두 원문 대조 완료(`parent_unverified` 0개), 로컬 파일 대응 322개 모두 일치(`pair_unmatched` 0개)입니다. 이 결과로 공급자의 소스 개정판이나 수정 권한이 입증되지 않습니다. 부모 원문이 없거나 대조에 실패한 좌표, `pair`가 `match`가 아닌 좌표도 미해결에 포함하고 **종료 2로 표 발행을 중단**합니다. 같은 좌표에서 두 문제가 겹쳐도 미해결 합계는 늘리지 않습니다.
+
 ### 오프라인 재대조
 
-[12차 조사](permissions.md)의 `build/phase12/41` 보관표와 원장에 맞는 소스·자식 POM 및 부모 POM 캐시가 필요합니다. 다음 명령은 **`build/phase14/53`** 아래에만 표 세 개를 씁니다. 기존 `build/phase13/42`의 `group-evidence.csv`·`no-clue.csv`는 보관본입니다.
+[12차 조사](permissions.md)의 `build/phase12/41` 보관표, 우선 검토표와 원장에 맞는 POM·기본 JAR·소스 JAR 및 부모 POM 캐시가 필요합니다. 매번 **`build/phase15/53/run-…`** 아래에 표 네 개를 쓰며 기존 조사표는 덮어쓰지 않습니다.
 
 ```sh
 mise exec python@3.12.16 -- python -B -m tools.license_groups --repository build/phase3/maven \
-  --parent-repository build/phase7/maven43 --parent-repository build/phase7/maven51
+  --parent-repository build/phase7/maven43 --parent-repository build/phase7/maven51 \
+  --priority-review build/phase14/52/priority-review.csv
 mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_license_groups.py'
 ```
 
 `source-questions.csv`에서 `finding=no-clue`이고 `kind`가 `package-info.java`가 아닌 항목이 위 40건입니다. `cohort=priority`는 **현행** 우선 39개만 가리킵니다. `historical`은 `priority=reconcile`이어도 이전 전용입니다. 기본 JAR·고지 본문·공개판 대조와 태그는 12차 보관표의 근거입니다. `disposition=hold`는 미확인 질문표의 상태이지 [독립된 결정 기록](permissions.md)이 아닙니다.
 
-종료 0은 대조 완료일 뿐입니다. 12차 `review-groups.csv`·`license-evidence.csv` 판본, 소스 원장·캐시 또는 분류 불일치 등으로 실패하면(종료 2) 이전 결과를 쓰지 않습니다. 새로 만든 묶음에 이 번호를 붙이거나 같은 경로·해시가 있다는 이유로 다른 GAV의 회신을 옮기지 않습니다.
+종료 0은 대조 완료일 뿐입니다. 12차 `review-groups.csv`·`license-evidence.csv` 판본, 우선 대상 누락·중복·교체, 원장·캐시 또는 분류 불일치 등으로 실패하면(종료 2) 이전 결과를 쓰지 않습니다. 새로 만든 묶음에 이 번호를 붙이거나 같은 경로·해시가 있다는 이유로 다른 GAV의 회신을 옮기지 않습니다.
 
 ## 재배포 전에 확인할 조건
 

@@ -8,7 +8,7 @@ from collections import Counter
 from html import unescape
 from pathlib import Path
 
-from . import briefs, catalog, phase2, publication, review_packet, submission
+from . import briefs, catalog, maven_changes, phase2, publication, review_packet, submission
 from .document_reviews import LETTER, regular_file
 
 # 2026-12-29 사람이 교차 검토한 두 원문. 아래 항목 외의 문장·수치가 바뀌어도 재검토한다.
@@ -109,6 +109,31 @@ def check_checklist(supplier):
     return checklist
 
 
+def check_supplier_tables(root, supplier):
+    # 같은 ‘실행환경’ 표기를 쓰는 루트 POM은 각 계열의 표 안에서만 대조한다.
+    roles = {
+        'org.egovframe.rte.root': ('4.3.2', '실행환경', '루트 POM'),
+        'spring-modules-validation': ('4.3.2', 'V43', 'validation POM'),
+        'org.egovframe.rte.ptl.mvc': ('4.3.2', 'M43', 'MVC POM'),
+        'egovframe-rte-root': ('Beta-2', '실행환경', '루트 POM'),
+        'egovframe-rte-ptl-mvc': ('Beta-2', 'M51', 'MVC POM'),
+    }
+    expected = {'4.3.2': Counter(), 'Beta-2': Counter()}
+    _, targets = maven_changes.supplier_scope(root)
+    for url, pin in targets.items():
+        series, group, pom = roles[pin.gav[1]]
+        label = {'.pom': pom, '-sources.jar': '소스 JAR', '.jar': '기본 JAR'}[pin.suffix]
+        expected[series][f'| {group} | [{label}]({url}) | `{pin.sha256}` |'] += 1
+
+    header = '| 대상 | 원본 파일 | SHA-256 |\n| --- | --- | --- |\n'
+    for series, rows in expected.items():
+        heading = f'\n#### {series} · 실행환경 '
+        section = supplier.partition(heading)[2].partition('\n#')[0]
+        table = section.partition(header)[2].partition('\n\n')[0]
+        if supplier.count(heading) != 1 or section.count(header) != 1 or Counter(table.splitlines()) != rows:
+            raise ValueError(f'기술 문의: {series} 표의 대상·파일별 링크·SHA-256을 확인하세요.')
+
+
 def check_evidence(root, proposal, supplier):
     # report()가 잠근 원장의 파일별 관측값을 사용한다. 해시 집합만 비교하면 두 JAR을 바꿔도 통과한다.
     files = {url: label for label, _, url in SHARED if url.startswith(phase2.MAVEN)}
@@ -135,6 +160,7 @@ def check_evidence(root, proposal, supplier):
         if (len(rows) != len(expected) or any(not row.startswith(prefix) for row, prefix in zip(rows, expected))
                 or (name == PROPOSAL and f'[Spring Framework BOM]({BOM})' not in text)):
             raise ValueError(f'문의 근거: {name}의 파일별 링크·SHA-256을 확인하세요.')
+    check_supplier_tables(root, supplier)
 
 
 def check_report(page, root):
@@ -195,6 +221,7 @@ def main():
         parser.exit(1, f'문의문 교차 검토 실패: {exc}\n')
     status = 'PDF 인쇄 기록·URI 대조' if args.pdf else 'PDF 미대조'
     print(f'문의문 링크 {len(SHARED)}개 · Maven 파일별 SHA-256 대조 · 보고서 목적지 {count}개 · {status}')
+    print('기술 문의 V43·M43·M51과 두 루트 POM 대조 · 공급자 회신 검증 아님')
     print(f'{SUPPLIER}의 중복·경로·증빙·결정 점검 필요 · 웹 미조회 · 승인·발송 아님')
 
 

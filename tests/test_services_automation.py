@@ -3,7 +3,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from verification.runtime.services.automation import OUTPUT, class_hashes, lifecycle
-from verification.runtime.services.repeat import WINDOWS, case_inventory, changes, compare_runs
+from tools import reactor43
+from verification.runtime.services.repeat import WINDOWS, case_inventory, changes, compare_runs, logged_suites
 
 
 class ServicesAutomationTest(unittest.TestCase):
@@ -85,6 +86,38 @@ class ServicesAutomationTest(unittest.TestCase):
         self.assertEqual({('passed', 'passed'): ['m:C#p[0]'], ('passed', 'skipped'): ['m:C#p[1]'],
                           ('skipped', 'absent'): ['m:C#p[2]'], ('absent', 'passed'): ['m:C#p[3]']},
                          {(row['before'], row['after']): row['ids'] for row in data['case_groups']})
+
+    def test_log_binds_each_suite_to_the_source_copy_and_one_start(self):
+        paths = {reactor43.ROOT: self.root}
+        header = (f'[INFO] Building {reactor43.ROOT} 4.3.2 [1/1]\n'
+                  f'[INFO] argLine set to -javaagent:agent.jar=destfile={self.root}/target/jacoco.exec\n')
+        suite = ('[INFO] Running C\n'
+                 '[ERROR] Tests run: 4, Failures: 1, Errors: 1, Skipped: 1, Time elapsed: 0.1 s <<< FAILURE! -- in C\n')
+        self.assertEqual({(reactor43.ROOT, 'C'): ('4', '1', '1', '1')}, logged_suites(header + suite, paths))
+        for log in (header.replace('/target/', '/other/target/') + suite, header + suite * 2,
+                    header + suite.replace('in C', 'in D'), header + '[INFO] Running C\n'):
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                logged_suites(log, paths)
+
+    def test_failed_and_error_ids_are_not_collapsed_into_totals(self):
+        def record(label, first, second):
+            summary = dict(finished=label, log_sha256=label, complete=False, build='FAILURE',
+                           exit_code=1, missing={}, totals={'failures': 1, 'errors': 1})
+            return summary, {}, {}, {'m:C#a': first, 'm:C#b': second}
+
+        data = compare_runs(record('first', 'error', 'failure'), record('second', 'failure', 'error'),
+                            case_ids=True)
+        self.assertFalse(data['reproducible'])
+        self.assertEqual({'m:C#a': ['error', 'failure'], 'm:C#b': ['failure', 'error']}, data['case_changes'])
+        self.assertEqual([['m:C#a'], ['m:C#b']], [group['ids'] for group in data['case_groups']])
+
+    def test_complete_flags_cannot_certify_substituted_pass_ids(self):
+        cases = {f'm:C#{i}': 'passed' for i in range(1957)}
+        summary = dict(complete=True, full_inventory=True, build='SUCCESS', exit_code=0, missing={},
+                       totals={'passed': 1957})
+        with self.assertRaisesRegex(ValueError, '전체 통과'):
+            compare_runs((dict(summary, finished='a', log_sha256='a'), {}, {}, cases),
+                         (dict(summary, finished='b', log_sha256='b'), {}, {}, cases))
 
     def test_case_count_cannot_substitute_for_the_default_inventory(self):
         cases = {f'm:Test#case[{i}]': 'passed' for i in range(1957)}

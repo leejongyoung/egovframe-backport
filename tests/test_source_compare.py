@@ -8,7 +8,7 @@ from io import StringIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from tools import source_compare
+from tools import cache, source_compare
 
 
 class SourceCompareTest(unittest.TestCase):
@@ -107,6 +107,31 @@ class SourceCompareTest(unittest.TestCase):
             self.run_cli(self.output)
         self.assertEqual(1, error.exception.code)
         self.assertFalse(self.output.exists())
+
+    def test_beta_matches_only_complete_trees_and_preserves_ambiguity(self):
+        self.archive(('Foo.java', b'new'), ('Bar.java', b'unchanged'))
+        gav = ('org.egovframe.rte', 'example', '5.1.0')
+        pin = cache.Pin(gav, cache.SOURCE_JAR, hashlib.sha256(self.jar.read_bytes()).hexdigest(),
+                        self.jar.stat().st_size)
+        first, second = source_compare.BETAS
+        files = {name: ('src/main/java/' + name, hashlib.sha256(data).hexdigest())
+                 for name, data in [('Foo.java', b'new'), ('Bar.java', b'unchanged')]}
+        trees = {tag: {gav: ('example', files.copy())} for tag in (first, second)}
+        self.assertEqual([first, second], source_compare.beta_module(self.jar, pin, trees)['matches'])
+        old = trees[first][gav][1]
+        old['Foo.java'] = ('src/main/java/Foo.java', hashlib.sha256(b'old').hexdigest())
+        report = source_compare.beta_module(self.jar, pin, trees)
+        self.assertEqual([second], report['matches'])
+        self.assertEqual('changed', report['tags'][first]['files']['Foo.java']['status'])
+        old.pop('Foo.java')
+        trees[second][gav][1]['Gone.java'] = ('src/main/java/Gone.java', hashlib.sha256(b'gone').hexdigest())
+        report = source_compare.beta_module(self.jar, pin, trees)
+        self.assertEqual([], report['matches'])
+        self.assertEqual('extra', report['tags'][first]['files']['Foo.java']['status'])
+        self.assertEqual('missing', report['tags'][second]['files']['Gone.java']['status'])
+        self.archive(('Foo.java', b'old'), ('Bar.java', b'unchanged'))
+        with self.assertRaisesRegex(ValueError, '원장 불일치'):
+            source_compare.beta_module(self.jar, pin, trees)
 
     def test_output_cannot_overwrite_an_input(self):
         git = self.file('src/main/java/Foo.java', b'original')

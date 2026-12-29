@@ -11,21 +11,25 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
+from xml.parsers import expat
 from zipfile import BadZipFile, ZipFile
 
 from tools import (attribution, cache, integration_origins, inventory, jar_compare, notice_audit,
                    notices, pairs, phase2, provenance, rights, rights_gate)
 
-OUTPUT = phase2.ROOT / 'build/phase14/52/license-evidence.csv'
-OUTPUT_ROOTS = (OUTPUT.parent, phase2.ROOT / 'build/phase13/41',
+OUTPUT = phase2.ROOT / 'build/phase15/54/license-evidence.csv'
+OUTPUT_ROOTS = (OUTPUT.parent, phase2.ROOT / 'build/phase14/52', phase2.ROOT / 'build/phase13/41',
                 phase2.ROOT / 'build/phase12/41', phase2.ROOT / 'build/phase11/39',
                 phase2.ROOT / 'build/phase10/29',
                 phase2.ROOT / 'build/phase8/11', phase2.ROOT / 'build/phase9/16')
+PARENT_TRACE = ('parent_declaration_gav', 'parent_declaration_pom_sha256', 'parent_license_offset',
+                'parent_license_bytes', 'parent_license_sha256', 'parent_unresolved')
 HEADER = (*phase2.GAV, 'declared_spdx', 'parent_spdx', 'binary_apache_text', 'sources_apache_text',
           'review_reasons', 'follow_up', *(key for key in attribution.HEADER if key not in phase2.GAV),
           'parent_check', 'parent_license_url', 'review_routes', 'tags', 'declaration_issue',
           'license_pair', 'notice_pair', 'triage', 'active_lines', 'tag_check',
-          'public_gav', 'public_binary_sha256', 'public_notice_texts', 'public_notice', 'public_notice_copyright')
+          'public_gav', 'public_binary_sha256', 'public_notice_texts', 'public_notice', 'public_notice_copyright',
+          *PARENT_TRACE)
 ROLES = ('binary_license', 'binary_notice', 'sources_license', 'sources_notice')
 INDEX_HEADER = ('text_sha256', 'identifier', 'modules', 'occurrences', *ROLES,
                 'example_gav', 'example_jar', 'example_jar_sha256', 'example_entry')
@@ -44,7 +48,8 @@ PRIORITY_FIELDS = (*phase2.GAV, 'active_lines', 'tags', 'pom_sha256', 'binary_sh
                    'declared_spdx', 'parent_spdx', 'parent_chain', 'parent_check', 'license_pair', 'notice_pair',
                    'binary_apache_text', 'binary_notice', 'binary_texts', 'sources_apache_text', 'sources_notice',
                    'sources_texts', 'public_gav', 'public_binary_sha256', 'public_notice_texts', 'public_notice',
-                   'public_notice_copyright', 'component_hints', 'third_party_terms', 'evidence_gaps', 'review_routes')
+                   'public_notice_copyright', 'component_hints', 'third_party_terms', 'evidence_gaps', 'review_routes',
+                   *PARENT_TRACE)
 PRIORITY_HEADER = (*PRIORITY_FIELDS, 'source_counts', 'source_tasks', 'file_requests',
                    'binary_actions', 'sources_actions', 'disposition')
 REDISTRIBUTION_HEADER = (*rights_gate.SCOPE, 'active_lines', 'form', 'pair', 'pom_evidence',
@@ -519,7 +524,7 @@ def read_pom(pin, repositories):
     project = ET.fromstring(raw)
     name, url, _ = inventory.project_declarations(project, pin.gav)
     ns = phase2.NS if project.tag != 'project' else None
-    return project, ns, name, url
+    return project, ns, name, url, raw
 
 
 def single_text(element, field, ns):
@@ -529,13 +534,42 @@ def single_text(element, field, ns):
     return (nodes[0].text or '').strip()
 
 
-def verify_parent_chain(row, repository, parent_repositories):
+def declaration_span(raw, project):
+    """재직렬화하지 않고 직접 선언한 project/licenses/license의 원본 바이트 범위를 찾는다."""
+    namespace = project.tag.removesuffix('project')
+    target = [namespace + tag for tag in ('project', 'licenses', 'license')]
+    stack = []
+    parser = expat.ParserCreate(namespace_separator='}')
+    start = end = None
+
+    def opening(name, attrs):
+        nonlocal start
+        stack.append('{' + name if '}' in name else name)
+        if stack == target:
+            start = parser.CurrentByteIndex
+
+    def closing(name):
+        nonlocal end
+        if stack == target and raw.startswith(b'</', parser.CurrentByteIndex):
+            end = raw.find(b'>', parser.CurrentByteIndex) + 1
+        stack.pop()
+
+    parser.StartElementHandler = opening
+    parser.EndElementHandler = closing
+    parser.Parse(raw, True)
+    if start is None or not end or end <= start:
+        raise ValueError('부모 라이선스 원문 위치 미확인')
+    return start, end - start, hashlib.sha256(memoryview(raw)[start:end]).hexdigest()
+
+
+def verify_parent_chain(row, repository, parent_repositories, *, trace=None):
     """XML의 경로를 따르지 않고 고정한 좌표별로 실제 상위 참조와 첫 선언을 대조한다."""
-    chain = attribution.PARENTS[row['pom_sha256']]
-    if row['pom_evidence'] != 'parent' or row['parent_chain'] != ';'.join(chain):
+    chain = attribution.PARENTS.get(row['pom_sha256'])
+    if (not chain or row['pom_evidence'] != 'parent' or row['parent_chain'] != ';'.join(chain)
+            or row['pom_license'] or row['pom_license_url']):
         raise ValueError(f"{row['artifact']}: 부모 근거 불일치")
     child = cache.Pin(tuple(row[key] for key in phase2.GAV), '.pom', row['pom_sha256'])
-    project, ns, _, _ = read_pom(child, (repository,))
+    project, ns, _, _, _ = read_pom(child, (repository,))
     for ref in chain:
         coordinate, digest = ref.split('@')
         gav = tuple(coordinate.split(':'))
@@ -543,13 +577,18 @@ def verify_parent_chain(row, repository, parent_repositories):
         if (project.find('licenses/license', ns) is not None or len(parents) != 1
                 or tuple(single_text(parents[0], key, ns) for key in ('groupId', 'artifactId', 'version')) != gav):
             raise ValueError(f'{coordinate}: 상위 참조 또는 중간 라이선스 선언 불일치')
-        project, ns, name, url = read_pom(cache.Pin(gav, '.pom', digest), parent_repositories)
+        project, ns, name, url, raw = read_pom(cache.Pin(gav, '.pom', digest), parent_repositories)
         if single_text(project, 'packaging', ns) != 'pom':
             raise ValueError(f'{coordinate}: 부모 POM 패키징 불일치')
-    if (name != row['parent_license'] or name not in rights.APACHE_NAMES or url != rights.APACHE
+    if (len(project.findall('licenses/license', ns)) != 1
+            or name != row['parent_license'] or name not in rights.APACHE_NAMES or url != rights.APACHE
             or single_text(project, 'licenses/license/name', ns) != name
             or single_text(project, 'licenses/license/url', ns) != url):
         raise ValueError(f'{coordinate}: 부모 라이선스 이름 또는 주소 불일치')
+    if trace is not None:
+        offset, size, sha = declaration_span(raw, project)
+        trace.update(parent_declaration_gav=coordinate, parent_declaration_pom_sha256=digest,
+                     parent_license_offset=offset, parent_license_bytes=size, parent_license_sha256=sha)
     return url
 
 
@@ -569,8 +608,9 @@ def assess(row, repository=None, parent_repositories=(), *, index=None, assigned
     routes = []
     follow_up = []
     parent_check = parent_url = ''
-    if parent_repositories and row['pom_sha256'] in attribution.PARENTS:
-        parent_url = verify_parent_chain(row, repository, parent_repositories)
+    trace = dict.fromkeys(PARENT_TRACE, '')
+    if parent_repositories and (row['pom_evidence'] == 'parent' or row['pom_sha256'] in attribution.PARENTS):
+        parent_url = verify_parent_chain(row, repository, parent_repositories, trace=trace)
         parent_check = 'verified'
     texts = {jar: apache_text(row, jar) for jar in ('binary', 'sources')}
     if row['pom_evidence'] == 'unknown' or any(
@@ -595,6 +635,19 @@ def assess(row, repository=None, parent_repositories=(), *, index=None, assigned
     if row['evidence_gaps']:
         reasons.append('evidence-gaps')
     license_pair, notice_pair = compare_texts(row, index)
+    if row['pom_evidence'] == 'parent':
+        unresolved = []
+        if parent_check != 'verified':
+            unresolved.append('declaration-not-replayed')
+        for jar, status in texts.items():
+            if status != 'phrases':
+                unresolved.append(f'{jar}-license:{status}')
+        if license_pair in ('overlap', 'different'):
+            unresolved.append('license-bytes-differ')
+        # JAR 간 사본 일치도 공급자의 소스 개정판이나 센터 수정분 적용 범위를 증명하지 않는다.
+        unresolved.extend(('source-revision', 'modified-scope'))
+        trace['parent_unresolved'] = ';'.join(unresolved)
+        follow_up.append('센터 소스 개정판과 두 JAR의 대응·부모 선언의 수정분 적용 근거 요청')
     if any(pair in ('overlap', 'different') for pair in (license_pair, notice_pair)):
         routes.append('compare-texts')
         reasons.append('text-difference')
@@ -622,7 +675,7 @@ def assess(row, repository=None, parent_repositories=(), *, index=None, assigned
                   active_lines=';'.join(line for line, tag in phase2.CURRENT.items() if tag in assigned),
                   tag_check='replayed' if replayed else 'recorded',
                   public_gav='', public_binary_sha256='', public_notice='', public_notice_copyright='',
-                  public_notice_texts='')
+                  public_notice_texts='', **trace)
     compare_public_notice(result, repository, tuple(row[key] for key in phase2.GAV), public)
     return result
 
@@ -660,7 +713,7 @@ def export(repository, output, parent_repositories=(), text_index=None, *, sourc
         raise ValueError('기존 로컬 저장소·원본 POM 디렉터리를 지정하세요.')
     if (output.is_symlink() or target.is_dir() or not any(target.is_relative_to(root) for root in OUTPUT_ROOTS)
             or target.suffix != '.csv' or any(target.is_relative_to(path) for path in inputs)):
-        raise ValueError('캐시와 분리된 build/phase14/52/ 아래의 CSV를 지정하세요.')
+        raise ValueError('캐시와 분리된 build/phase15/54/ 아래의 CSV를 지정하세요.')
     outputs = {target.name.casefold()}
     reports = (text_index, source_index, review_groups, file_review, priority_report, redistribution_report)
     for path in reports:
@@ -807,7 +860,8 @@ def main():
                source_index=args.source_index, review_groups=args.review_groups, file_review=args.file_review,
                release_poms=args.release_poms, central=args.central, priority_report=args.priority_review,
                redistribution_report=args.redistribution_review)
-    except (OSError, ValueError, RuntimeError, KeyError, ET.ParseError, csv.Error, BadZipFile, EOFError, zlib.error) as exc:
+    except (OSError, ValueError, RuntimeError, KeyError, ET.ParseError, expat.ExpatError,
+            csv.Error, BadZipFile, EOFError, zlib.error) as exc:
         parser.error(str(exc))
 
 

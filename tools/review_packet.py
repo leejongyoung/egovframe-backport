@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from . import briefs, catalog, notice_drift, phase2, provenance, publication, reconcile, report_pdf, submission
+from . import reviews
 from .document_reviews import PR, regular_file
 
 # 2026-12-29에 대조한 자료만 인용한다. 변경 시 문안과 측정 범위를 다시 확인한다.
@@ -48,15 +49,72 @@ th {background:#f0f4f7}
 '''
 
 
-def notice_counts(root):
-    def read(name):
+def supplier_lists(root):
+    lists = {}
+    for name, path in notice_drift.LEDGERS.items():
         rows = {}
-        for at, row in catalog.table(root, name, reconcile.FIELDS):
+        for at, row in catalog.table(root, path, reconcile.FIELDS):
             reconcile.add(rows, at, **row)
-        return rows
+        lists[name] = rows
+    return lists
 
-    notice = read(notice_drift.LEDGERS['notice'])
-    faq = read(notice_drift.LEDGERS['faq'])
+
+def approval_scope(root=catalog.ROOT):
+    """현재 계열별 문서 근거에 한정해 집계한다. 배포 서명이나 실제 PR 승인을 판단하지 않는다."""
+    lock, _, _ = provenance.check(root)
+    _, current, _ = catalog.load(root)
+    notes = reviews.load_reviews(current, root)
+    decisions = reviews.load_decisions(notes, root)
+    revisions = reviews.revisions(current, notes, decisions, root)
+    latest = dict(reviews.history(root))
+    for key in latest.keys() - notes.keys():
+        if latest[key]['state'] != 'retracted':
+            raise ValueError('현재 문서 검토 범위 밖에 철회되지 않은 이력이 있습니다.')
+
+    suppliers = supplier_lists(root)
+    families = {}
+    for line, suffix in catalog.LINES.items():
+        products = families[line] = {}
+        for row in catalog.select(current, 'core', line):
+            key = row['cve'], line
+            project = row['project']
+            if project not in products:
+                products[project] = {
+                    'version': row[f'version_{suffix}'], 'units': 0, 'recorded_references': 0,
+                    'supplier_listings': dict.fromkeys(suppliers, 0), 'history_problems': 0,
+                    'independent_reviews': 0, 'packages': {},
+                }
+            group = products[project]
+            decision = decisions.get(key)
+            problem = reviews.history_problem(decision, revisions.get(key), latest.get(key))
+            approved = not problem and decision is not None and decision['state'] == 'reviewed'
+            group['units'] += 1
+            group['recorded_references'] += int(decision is not None)
+            group['history_problems'] += int(bool(problem))
+            group['independent_reviews'] += int(approved)
+            for name, actions in suppliers.items():
+                detail = actions.get((line, row['cve']))
+                if detail:
+                    if detail.project != project:
+                        raise ValueError(f'{line} {project}: 공급자 조치 목록의 제품 불일치')
+                    group['supplier_listings'][name] += 1
+            modules = row[f'modules_{suffix}'].split(', ')
+            if len(modules) != len(set(modules)):
+                raise ValueError(f'{line} {project}: 같은 검토 단위에 중복된 모듈')
+            for module in modules:
+                gav = f"{module}:{group['version']}"
+                counts = group['packages'].setdefault(gav, {'units': 0, 'independent_reviews': 0})
+                counts['units'] += 1
+                counts['independent_reviews'] += int(approved)
+    return {
+        'scope': 'core-document-review', 'snapshot_sha256': lock['snapshot_sha256'],
+        'families': families, 'signed_release_decision': 'not-verified', 'release': 'HOLD',
+    }
+
+
+def notice_counts(root):
+    lists = supplier_lists(root)
+    notice, faq = lists['notice'], lists['faq']
     current = {key: row for key, row in notice.items() if row.stage in reconcile.FAQ_STAGES}
     if (reconcile.REVIEWED in notice or faq != {**current, reconcile.REVIEWED: reconcile.MICROMETER}
             or current.get(('4.3.2', reconcile.REVIEWED[1])) != reconcile.MICROMETER):
@@ -224,6 +282,7 @@ def pack(archive, pdf, output=None, verify=None, root=catalog.ROOT):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('scope', help='계열·관리 좌표별 독립 문서 승인 이력 대조', allow_abbrev=False)
     print_report = commands.add_parser('report', help='종합 기술보고서 인쇄', allow_abbrev=False)
     print_report.add_argument('--output', type=Path, required=True, help='build/ 아래의 PDF 경로')
     print_report.add_argument('--chrome', help='Chrome 또는 Chromium 실행 파일')
@@ -235,7 +294,9 @@ def main():
     mode.add_argument('--verify', type=Path, help='대조할 내부 검토 묶음')
     args = parser.parse_args()
     try:
-        if args.command == 'report':
+        if args.command == 'scope':
+            print(provenance.encode(approval_scope()).decode(), end='')
+        elif args.command == 'report':
             render(args.output, args.chrome)
             print('종합 기술보고서 PDF와 인쇄 기록 생성 · 미제출 초안')
         else:

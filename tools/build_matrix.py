@@ -1,15 +1,20 @@
-"""보관된 Maven 로그와 기본 JAR을 묶어 같은 계열·좌표끼리 비교한다."""
+"""보관된 Maven 로그·기본 JAR 또는 두 Beta의 게시 POM 근거를 좌표별로 비교한다."""
 
 import argparse
+import hashlib
+import io
+import json
 import re
+import subprocess
+import tarfile
 import zlib
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree as ET
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile
 
-from . import cache, jar_compare, phase2, rebuild_report
+from . import cache, jar_compare, maven_changes, phase2, rebuild_report
 
 
 @dataclass(frozen=True)
@@ -178,18 +183,160 @@ def report(base):
     return '\n'.join(lines)
 
 
+BETAS = ('v5.1.0-Beta', 'v5.1.0-Beta-2')
+
+
+def beta_inputs(objects, commit, digest):
+    archive = subprocess.check_output([
+        'git', '--no-replace-objects', '--git-dir', objects, 'archive', '--format=tar',
+        commit, 'pom.xml', '*/pom.xml'])
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
+        files = {item.name: tree.extractfile(item).read() for item in tree if item.isfile()}
+    root = files.get('pom.xml')
+    if not root or hashlib.sha256(root).hexdigest() != digest:
+        raise ValueError(f'{commit}: 루트 POM 해시 불일치')
+    paths = ['pom.xml', *(f'{m.text.strip()}/pom.xml'
+                          for m in ET.fromstring(root).findall('modules/module', phase2.NS))]
+    result = {}
+    for path in paths:
+        if path not in files:
+            raise ValueError(f'{commit}: 모듈 POM 누락: {path}')
+        raw = files[path]
+        gav, packaging = rebuild_report.coordinates(ET.fromstring(raw))
+        if gav in result:
+            raise ValueError(f'{commit}: 모듈 좌표 중복: {path}')
+        result[gav] = (path, packaging, raw)
+    return result
+
+
+def published_poms(gav, packaging, center, repositories, pins):
+    """단독 POM과 내장 POM을 구분하고 로컬 install 산출물은 제외한다."""
+    files = {}
+    pin = pins.get((gav, '.pom'))
+    group, artifact, version = gav
+    relative = Path(*group.split('.'), artifact, version, f'{artifact}-{version}.pom')
+    url = phase2.MAVEN + relative.as_posix()
+    if pin:
+        cache.check(center, pin, None)
+        files['.pom'] = maven_changes.local(center, url, cache.MAX_POM)
+    for repository in repositories:
+        marker = repository / relative.parent / '_remote.repositories'
+        if not marker.is_file():
+            continue
+        if f'{relative.name}>egovframe=' not in marker.read_text(encoding='utf-8').splitlines():
+            continue
+        raw = maven_changes.local(repository, url, cache.MAX_POM)
+        if files.setdefault('.pom', raw) != raw:
+            raise ValueError(f'{url}: 저장소별 게시 POM 불일치')
+    if packaging == 'jar':
+        for suffix in ('.jar', cache.SOURCE_JAR):
+            _, jar = rebuild_report.reference(center, pins.get((gav, suffix)))
+            if jar is None:
+                raise ValueError(f'{gav[1]}{suffix}: 원장 또는 센터 캐시 누락')
+            with ZipFile(jar) as archive:
+                name = f'META-INF/maven/{gav[0]}/{gav[1]}/pom.xml'
+                if archive.namelist().count(name) != 1:
+                    raise ValueError(f'{jar}: 내장 POM 누락 또는 중복')
+                files[suffix] = archive.read(name)
+    if not files:
+        raise ValueError(f'{url}: 게시 POM 누락')
+    raw = next(iter(files.values()))
+    if any(other != raw for other in files.values()):
+        raise ValueError(f'{url}: 게시·내장 POM 불일치')
+    project = ET.fromstring(raw)
+    if project.tag != '{http://maven.apache.org/POM/4.0.0}project' or (
+            rebuild_report.coordinates(project) != (gav, packaging)):
+        raise ValueError(f'{url}: 게시 좌표 또는 패키징 불일치')
+    urls = {kind: url if kind == '.pom' else phase2.MAVEN + pins[gav, kind].relative.as_posix()
+            for kind in files}
+    return raw, urls
+
+
+def pom_matches(first, second, published, *, declarations=False):
+    def key(raw):
+        return ET.canonicalize(raw, strip_text=True) if declarations else raw
+
+    observed = key(published)
+    return {(True, True): 'both', (True, False): 'Beta', (False, True): 'Beta-2',
+            (False, False): 'neither'}[key(first) == observed, key(second) == observed]
+
+
+def declaration_changes(first, second):
+    """직접 선언만 대조한다. 부모·BOM을 해석한 Maven 유효 POM이 아니다."""
+    def declarations(raw):
+        pom = ET.fromstring(raw)
+        properties = {p.tag.split('}')[-1]: p.text for p in pom.findall('properties/*', phase2.NS)}
+        dependencies = {':'.join(d.findtext(k, '', phase2.NS) for k in ('groupId', 'artifactId'))
+                        for d in pom.findall('dependencies/dependency', phase2.NS)}
+        return properties, dependencies
+
+    before, old = declarations(first)
+    after, new = declarations(second)
+    return {'properties': {key: [before.get(key), after.get(key)] for key in before.keys() | after.keys()
+                           if before.get(key) != after.get(key)},
+            'added_dependencies': sorted(new - old), 'removed_dependencies': sorted(old - new)}
+
+
+def beta_report(objects, center, repositories):
+    ledger = phase2.ROOT / 'artifacts/releases.csv'
+    digests = phase2.releases(ledger)
+    commits = {r['tag']: r['commit'] for r in phase2.rows(ledger, ('tag', 'commit', 'sha256'))
+               if r['tag'] in BETAS}
+    first, second = (beta_inputs(objects, commits[tag], digests[tag]) for tag in BETAS)
+    if first.keys() != second.keys():
+        raise ValueError('Beta 간 모듈 좌표 불일치')
+    pins = {(p.gav, p.suffix): p for p in cache.runtime_pins(phase2.ROOT)}
+    for repository in repositories:
+        if not repository.is_dir():
+            raise ValueError(f'{repository}: Maven 보관본 없음')
+    modules = []
+    for gav, (path, packaging, b) in second.items():
+        old_path, old_packaging, a = first[gav]
+        if (path, packaging) != (old_path, old_packaging):
+            raise ValueError(f'{path}: Beta 간 경로 또는 패키징 불일치')
+        published, urls = published_poms(gav, packaging, center, repositories, pins)
+        row = {'gav': ':'.join(gav), 'path': path, 'urls': urls,
+               'bytes': len(published), 'sha256': hashlib.sha256(published).hexdigest(),
+               'git_sha256': {tag: hashlib.sha256(raw).hexdigest() for tag, raw in zip(BETAS, (a, b))},
+               'raw': pom_matches(a, b, published),
+               'xml': pom_matches(a, b, published, declarations=True)}
+        if a != b:
+            row['git_changes'] = declaration_changes(a, b)
+        parent = ET.fromstring(published).find('parent', phase2.NS)
+        if parent is not None:
+            row['parent'] = ':'.join(parent.findtext(key, '', phase2.NS)
+                                     for key in ('groupId', 'artifactId', 'version'))
+        modules.append(row)
+    summary = {'all': {field: dict(Counter(r[field] for r in modules)) for field in ('raw', 'xml')}}
+    for kind in ('.pom', '.jar', cache.SOURCE_JAR):
+        summary[kind] = {field: dict(Counter(r[field] for r in modules if kind in r['urls']))
+                         for field in ('raw', 'xml')}
+    return {'commits': commits, 'modules': modules, 'release': 'HOLD', 'summary': summary}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', type=Path, required=True, help='보관한 빌드 트리·로그·center 상위 경로')
-    parser.add_argument('--output', type=Path, help='Markdown 파일 (기본: 표준 출력)')
+    parser.add_argument('--output', type=Path, help='Markdown 파일 (기본: 표준 출력), Beta 대조는 JSON')
+    parser.add_argument('--beta-poms', type=Path, action='append', help='센터 게시 POM의 Maven 캐시 (반복 가능)')
+    parser.add_argument('--objects', type=Path, default=Path('build/phase5/runtime/objects.git'))
     args = parser.parse_args(argv)
     try:
+        if args.beta_poms:
+            if not args.output or args.output.exists() or args.output.is_symlink():
+                parser.error('Beta 비교에는 새 --output 경로 필요')
+            data = beta_report(args.objects, args.input / 'center', args.beta_poms)
+            with args.output.open('x', encoding='utf-8') as stream:
+                json.dump(data, stream, ensure_ascii=False, indent=2, sort_keys=True)
+                stream.write('\n')
+            return
         text = report(args.input)
         if args.output:
             rebuild_report.save(args.output, text)
         else:
             print(text, end='')
-    except (OSError, ValueError, ET.ParseError, BadZipFile, zlib.error) as exc:
+    except (OSError, ValueError, ET.ParseError, BadZipFile, zlib.error, subprocess.CalledProcessError,
+            tarfile.TarError) as exc:
         parser.error(str(exc))
 
 

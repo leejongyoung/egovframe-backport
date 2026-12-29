@@ -195,6 +195,52 @@ class NativeComparisonTest(unittest.TestCase):
         self.assertIn('macOS · v5.1.0-Beta-2 | 별도 진단 | 실패 | 32/1/1 | 22/34 | 21/22 | 0/0/1 | '
                       f'{FILE} all-skipped 0/1', text)
 
+    def test_first_divergence_uses_reactor_order_even_without_state_change(self):
+        before, _ = fixture('original', 'windows', 'line43')
+        after, _ = fixture('control', 'windows', 'line43')
+        self.assertIsNone(native.first_divergence('line43', before, after))
+        access = 'org.egovframe.rte.psl.dataaccess'
+        batch = 'org.egovframe.rte.bat.core'
+        for data, passed in ((before, 1), (after, 2)):
+            data['projects'][access] = row('FAILURE', 'test-issues', passed, errors=1)
+            data['projects'] = dict(sorted(data['projects'].items()))
+        after['projects'][batch] = row('SKIPPED', 'reactor-skipped')
+        self.assertEqual(dict(position=4, project=access, fields={'tests': [2, 3], 'passed': [1, 2]}),
+                         native.first_divergence('line43', before, after))
+
+    def test_hosted_cancellation_is_not_a_maven_failure_or_an_absent_job(self):
+        self.capture()
+        pin = native.DIAGNOSTIC
+        path = self.diagnostic / 'execution.json'
+        execution = dict(url=f"https://github.com/{native.REPOSITORY}/actions/runs/{pin['id']}",
+                         headSha=pin['sha'], jobs=[
+                             dict(name=f'Diagnostic / {system} / {line}', status='completed', conclusion='cancelled')
+                             for system, line in receipt_archive.DIAGNOSTIC])
+        save(path, execution)
+        report = native.compare(self.before, self.after, diagnostic=self.diagnostic)
+        jobs = report['archives']
+        job = jobs['diagnostic']['jobs']['diagnostic-windows-line51-1']
+        self.assertEqual(('cancelled', 'success', []), (job['hosted_conclusion'], job['status'], job['unexecuted']))
+        original = jobs['original']['jobs']['original-windows-line51-1']
+        self.assertIsNone(original['hosted_conclusion'])
+        self.assertEqual({FILE: 1}, original['xml_skips'])
+        self.assertEqual({FILE: 'test-issues'}, original['failure_reasons'])
+        self.assertEqual(FILE, original['first_failure'])
+        self.assertEqual([EXCEL, reactor43.MVC], original['unexecuted'])
+        matrix = {(cell['os'], cell['line']): cell for cell in report['matrix']}
+        self.assertNotIn('diagnostic_vs_control', matrix['linux', 'line51'])
+        diff = matrix['windows', 'line51']['diagnostic_vs_control']
+        self.assertEqual(dict(position=14, project=FILE, fields={'tests': [3, 4], 'passed': [2, 3]}), diff)
+        execution['jobs'].pop()
+        save(path, execution)
+        with self.assertRaisesRegex(ValueError, '작업 목록 불일치'):
+            native.compare(self.before, self.after, diagnostic=self.diagnostic)
+
+    def test_cancelled_without_result_is_not_zero_tests(self):
+        save(self.beta / 'work/result.json', dict(status='cancelled', stage='test'))
+        with self.assertRaisesRegex(ValueError, 'cancelled'):
+            native.compare(self.before, self.after)
+
     def test_missing_scheduled_diagnostic_is_not_an_unscheduled_cell(self):
         self.capture()
         with receipt_archive.LEDGER.open(encoding='utf-8') as stream:

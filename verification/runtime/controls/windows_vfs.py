@@ -1,15 +1,17 @@
 """보관한 Windows 4.3.2 진단과 별개로 VFS 경로·절대 경로·파일 URI를 격리 비교한다."""
 
 import argparse
+import base64
 import hashlib
 import json
 import os
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
+from urllib.parse import quote
 import xml.etree.ElementTree as ET
 from zipfile import BadZipFile
 
@@ -25,7 +27,11 @@ MODULE = FILES.rsplit('.', 1)[0]
 METHOD = 'testUserAuthentication'
 CASE = f'{FILES}#{METHOD}'
 ARMS = ('path', 'absolute', 'uri')
-STAGES = ('resolve', 'name', 'create', 'identity', 'authenticator')
+FORMS = ('native-file', 'absolute-name', 'vfs-uri', 'escaped-uri')
+ROUNDTRIP = 'roundtrip/한글 자료/원본 #50%.txt'
+PAYLOAD = ('한글 원본\n' + '\n'.join(FORMS) + '\n').encode('utf-8')
+CREATED = 'testfolder/file1.txt'
+LOCAL_MODULE = PurePosixPath('/tmp/work dir')
 VFS_JAR = Path('org/apache/commons/commons-vfs2/2.10.0/commons-vfs2-2.10.0.jar')
 ORIGINAL = BUILD / 'phase9/05/original'
 ROOTS = [f'Foundation/org.egovframe.rte.fdl.{name}/src/main/java' for name in ('filehandling', 'string', 'logging')]
@@ -43,7 +49,7 @@ def diagnostic(path):
             or issues[0]['module'] != MODULE or issues[0]['status'] != 'error' or issues[0]['line'] != 477
             or issues[0]['type'] != 'org.apache.commons.vfs2.FileSystemException'):
         raise ValueError('Windows 진단 사례 또는 시험 입력 불일치')
-    return {'run': RUN, 'attempt': 1, 'zip_sha256': job['zip_sha256'], 'maven_exit': job['maven_exit'],
+    return {'run': RUN, 'attempt': 1, 'case': CASE, 'zip_sha256': job['zip_sha256'], 'maven_exit': job['maven_exit'],
             'stage': 'resolve', **issues[0]}
 
 
@@ -75,19 +81,34 @@ def prepare_test(source, line):
     return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (test, helper)}
 
 
-def terminal(arm, log, code, *, native_windows=False):
+def file_marker(module, relative, data):
+    # java.io.File.toURI()는 드라이브 앞에 / 하나를 쓰고 authority를 두지 않는다.
+    path = (module / relative).as_posix()
+    uri = 'file:/' + quote(path.lstrip('/'), safe='/:')
+    return f'file={uri},{base64.b64encode(data).decode("ascii")}'
+
+
+def identity(relative, data):
+    return {'path': relative, 'uri_path': quote(relative), 'bytes': len(data),
+            'sha256': hashlib.sha256(data).hexdigest()}
+
+
+def terminal(arm, log, code, *, module=LOCAL_MODULE):
     """실패한 동작까지의 연속된 표식만 받는다. 파일 생성과 동일 파일 확인은 다르다."""
     markers = [line.split() for line in log.splitlines() if 'EGOV_VFS' in line]
     if arm not in ARMS or not markers or any(len(m) != 3 or m[:2] != ['EGOV_VFS', arm] for m in markers):
         raise ValueError(f'{arm}: VFS 시험 표식 누락·혼합')
     steps = tuple(m[2] for m in markers)
-    if native_windows:
-        if steps[0] != 'windows' or len(steps) == 1:
-            raise ValueError(f'{arm}: Windows 드라이브·URI 대조 누락')
-        steps = steps[1:]
-    if steps == STAGES[:len(steps)]:
+    prefix = 'windows' if isinstance(module, PureWindowsPath) else f'case={CASE}'
+    if steps[0] != prefix or len(steps) == 1:
+        raise ValueError(f'{arm}: Windows 드라이브·URI 또는 JUnit 사례 대조 누락')
+    steps = steps[1:]
+    roundtrip = file_marker(module, ROUNDTRIP, PAYLOAD)
+    created = file_marker(module, CREATED, b'')
+    stages = ('seed', *FORMS, roundtrip, 'resolve', 'name', 'create', 'identity', created, 'authenticator')
+    if steps == stages[:len(steps)] and steps[-1] not in (roundtrip, created):
         stage, status = steps[-1], 'failed'
-    elif steps[:-1] == STAGES and steps[-1] in ('passed', 'missing', 'different'):
+    elif steps[:-1] == stages and steps[-1] in ('passed', 'missing', 'different'):
         stage = 'authenticator'
         status = {'passed': 'passed', 'missing': 'created-without-authenticator',
                   'different': 'different-authenticator'}[steps[-1]]
@@ -95,7 +116,13 @@ def terminal(arm, log, code, *, native_windows=False):
         raise ValueError(f'{arm}: VFS 시험 순서 불일치')
     if code != int(status != 'passed'):
         raise ValueError(f'{arm}: VFS 시험과 종료 코드 불일치')
-    return {'exit': code, 'stage': stage, 'status': status, 'same_file_verified': stage == 'authenticator'}
+    files = {}
+    if roundtrip in steps:
+        files['roundtrip'] = dict(identity(ROUNDTRIP, PAYLOAD), forms=list(FORMS))
+    if created in steps:
+        files['created'] = identity(CREATED, b'')
+    return {'case': CASE, 'exit': code, 'stage': stage, 'status': status,
+            'same_file_verified': 'created' in files, 'files': files}
 
 
 def windows_case(report, arm, code, module, repo):
@@ -120,7 +147,7 @@ def windows_case(report, arm, code, module, repo):
             or xml.get('failures') != str(failures.count('failure')) or xml.get('errors') != str(failures.count('error'))
             or code != len(failures) or len(case.findall('system-err')) != 1):
         raise ValueError(f'{arm}: Windows 시험 결과 불일치')
-    row = terminal(arm, case.findtext('system-err'), code, native_windows=True)
+    row = terminal(arm, case.findtext('system-err'), code, module=module)
     if failures:
         issue = case.find(failures[0])
         kind = issue.get('type', '')
@@ -198,9 +225,11 @@ def compare_windows(line, maven, cache):
             if list(source.glob('**/target/surefire-reports/TEST-*.xml')) != [expected]:
                 raise ValueError(f'{arm}: 선별 XML 누락 또는 초과')
             row = windows_case(expected, arm, code, module, repo)
-            target = module / 'testfolder/file1.txt'
-            if row['same_file_verified'] and (target.is_symlink() or not target.is_file()):
-                raise ValueError(f'{arm}: 동일성 확인 후 생성 파일 누락')
+            for proof in row['files'].values():
+                target = module / proof['path']
+                if (target.is_symlink() or not target.is_file() or target.stat().st_size != proof['bytes']
+                        or repeat_build.sha256(target) != proof['sha256']):
+                    raise ValueError(f'{arm}: 동일성 확인 후 파일 누락·내용 불일치')
             if repeat_build.sha256(repo / VFS_JAR) != jar_hash:
                 raise ValueError(f'{arm}: VFS 의존성 변경')
             runs[arm] = dict(row, xml_sha256=repeat_build.sha256(expected), log_sha256=repeat_build.sha256(log))
@@ -258,8 +287,9 @@ def compare(work, archive, line):
         with path.open('xb') as log:
             status = subprocess.run([*command, arm, f'{MODULE}.VfsControl'], stdout=log,
                                     stderr=subprocess.STDOUT).returncode
-        runs[arm] = terminal(arm, path.read_text(encoding='utf-8'), status)
-    return {'platform': 'linux/arm64', 'image': image, 'case': CASE, 'inputs': inputs, 'runs': runs}
+        runs[arm] = dict(terminal(arm, path.read_text(encoding='utf-8'), status), log_sha256=repeat_build.sha256(path))
+    return {'platform': 'linux/arm64', 'image': image, 'case': CASE, 'inputs': inputs,
+            'commons_vfs2_sha256': repeat_build.sha256(ORIGINAL / 'maven43' / VFS_JAR), 'runs': runs}
 
 
 def main(argv=None):
@@ -280,7 +310,7 @@ def main(argv=None):
             raise ValueError('격리 Windows의 절대 경로 두 개 필요')
         if not args.windows and os.name == 'nt':
             raise ValueError('Windows에서는 --windows로 격리 실행기 사용')
-        parent = BUILD / 'phase14/17'
+        parent = BUILD / 'phase15/18'
         parent.mkdir(parents=True, exist_ok=True)
         work = Path(tempfile.mkdtemp(prefix='vfs-', dir=parent))
         print('실험 폴더:', work.relative_to(BUILD.parent), flush=True)
@@ -296,7 +326,9 @@ def main(argv=None):
             result['local'] = replay
         (work / 'results.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
         for arm, row in replay['runs'].items():
-            print(f'{replay["platform"]} {arm}: {row["stage"]} / {row["status"]} (종료 {row["exit"]})')
+            forms = len(row['files'].get('roundtrip', {}).get('forms', ()))
+            print(f'{replay["platform"]} {arm}: 왕복 {forms}/{len(FORMS)} 확인, '
+                  f'{row["stage"]} / {row["status"]} (종료 {row["exit"]})')
         return int(any(row['exit'] for row in replay['runs'].values()))
     except (OSError, ValueError, KeyError, BadZipFile, ET.ParseError, tarfile.TarError,
             native.RunnerError, subprocess.CalledProcessError) as error:

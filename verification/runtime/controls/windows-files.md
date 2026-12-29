@@ -1,8 +1,44 @@
-# 5.1.0-Beta-2 · Windows 파일 처리 판정
+# 4.3.2 · 5.1.0-Beta-2 Windows 파일 처리 판정
 
-**경로 처리 코드는 변경하지 않는다. HOLD 유지.** Windows의 건너뜀 8건은 Windows 전용 시험 5건과 다른 집합이다. 네트워크를 차단한 원본에서 발생한 오류 1건도 건너뜀과 별개다.
+**경로 처리 코드는 변경하지 않는다. HOLD 유지.** Beta-2에서 Windows의 건너뜀 8건은 Windows 전용 시험 5건과 다른 집합이다. 네트워크를 차단한 원본에서 발생한 오류 1건도 건너뜀과 별개다.
 
-## 확인한 범위
+## Linux에서 건너뛴 아홉 건과 Windows 메서드 기록
+
+[4.3.2 서비스 대조군](../tests43.md)의 Linux XML 180개·1,957건에서 4건, [Beta-2 기본 사본](../beta-coverage.md)의 Linux XML 374개·3,104건에서 5건이 생략됐다. 공통 네 메서드도 계열별로 구분한다. 아래 링크는 **선언과 조건**을 함께 가리킨다. 앞 네 행은 `EgovFilesSecurityTest`, 마지막은 `EgovFilesTest`다.
+
+| 메서드 | 4.3.2 선언 → `Assume` | Beta-2 `EnabledOnOs` → 선언 |
+| --- | --- | --- |
+| `윈도우_드라이브_UNC_루트상대_경로는_차단된다` | [83–84][a1] | [80–81][b1] |
+| `윈도우_드라이브_상대_경로는_기준_드라이브_기준으로_붙어_기준_안에_남는다` | [96–97][a2] | [94–95][b2] |
+| `윈도우_ADS와_끝_공백은_경로로_해석되지_않아_거부된다` | [105–106][a3] | [103–104][b3] |
+| `윈도우_예약_장치명은_거부된다` | [115–116][a4] | [113–114][b4] |
+| `윈도우에서는_역슬래시가_구분자라_탈출로_차단된다` | 대상 아님 | [238–239][b5] |
+
+[a1]: https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/EgovFilesSecurityTest.java#L83-L84
+[a2]: https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/EgovFilesSecurityTest.java#L96-L97
+[a3]: https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/EgovFilesSecurityTest.java#L105-L106
+[a4]: https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/EgovFilesSecurityTest.java#L115-L116
+[b1]: https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/EgovFilesSecurityTest.java#L80-L81
+[b2]: https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/EgovFilesSecurityTest.java#L94-L95
+[b3]: https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/EgovFilesSecurityTest.java#L103-L104
+[b4]: https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/EgovFilesSecurityTest.java#L113-L114
+[b5]: https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/EgovFilesTest.java#L238-L239
+
+4.3.2는 `os.name`을 소문자로 바꿔 `win`을 포함하는지 확인한다. `got: <false>, expected: is <true>`만으로는 이유를 알 수 없어 원본 조건·정확한 사례 ID·Linux 속성을 함께 확인한다. Beta-2의 메시지는 `Disabled on operating system: Linux`다.
+
+- Windows 대조군 #52474598740 시도 1: [4.3.2는 네 ID 모두 통과 기록](../windows/line43.md)이 있다. **Beta-2의 다섯 ID는 모두 개별 기록이 없다.** 미통과 목록에 없다는 사실과 모듈 합계만으로 통과를 추정하지 않는다.
+- [별도 Windows 선별 기록](../windows/result.json) #52456741973의 Beta-2 5/5는 위 대조군의 빈칸이나 Linux 생략을 채우지 않는다. 원본 #52468091367에는 두 계열 모두 메서드 기록이 없다. 새 Windows 실행도 없다.
+
+저장소 루트에서 [판독기](../../../tools/platform_skips.py)에 두 Linux 사본의 소스 루트와 [검증한 대조군](../native/README.md)의 압축 해제 상위 경로를 준다. 각 ID의 `xml`은 해당 소스 루트 기준이다. `windows_control_missing`은 대조군만의 미보관 목록이다. 정상 판독도 생략이 남아 종료 1(HOLD), 입력 오류는 2다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m tools.platform_skips \
+  --line43 build/phase14/15/services-op13w64r/input/source43 \
+  --line51 build/phase14/24/services-wwH04Tij/default/source \
+  --control build/phase11/hosted-NO5kPZz7/52474598740
+```
+
+## Beta-2에서 확인한 범위
 
 - [원본 전체 실행 #52468091367, 시도 1](../../../contribution/phase10.md)에서 `fdl.filehandling`은 세 OS 모두 XML 17개·191건, 실패 0·오류 1이다. Windows Server 2025는 통과 182·건너뜀 8, Ubuntu와 macOS는 각각 통과 185·건너뜀 5다. 이 집계에는 메서드와 예외가 없어 원본의 오류를 URL이나 Windows 경로 문제로 확정할 수 없다.
 - [Windows 선별 실행 #52456741973](../windows/README.md)의 [기록](../windows/result.json)과 원본의 Windows 전용 클래스·메서드 5쌍이 일치했다. 이 실행에서 5/5가 통과했다.

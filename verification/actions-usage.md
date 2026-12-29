@@ -1,6 +1,24 @@
 # Actions 사용량과 비용의 확인 범위
 
-**2026-12-29 KST · 비공개 · HOLD.** [PR #13](https://github.com/leejongyoung/egovframe-backport/pull/13)과 병합 직후 `main`의 작업 20개 중 **실행 0개, 결제·한도 문제로 미시작 19개, 조건상 건너뜀 1개**다. 네 워크플로의 `failure`는 코드나 시험의 실패를 뜻하지 않는다. 호스팅 검증도 통과하지 않았다. [차단 사유와 재개 조건](ci-costs.md)을 확인하기 전에는 재시도하지 않는다.
+**2026-12-30 01:00 KST 조회 · 비공개 · HOLD.** [PR #14](https://github.com/leejongyoung/egovframe-backport/pull/14)와 병합 직후 `main`의 작업 20개 중 **실행 0개, 결제·한도 문제로 미시작 19개, 조건상 건너뜀 1개**다. 네 실행의 `failure`는 코드나 시험의 실패를 뜻하지 않는다. 호스팅 검증도 통과하지 않았다. [차단 사유와 재개 조건](ci-costs.md)을 확인하기 전에는 재시도하지 않는다.
+
+## PR #14와 병합 직후 main
+
+GitHub에서 PR의 `head.sha`와 `merge_commit_sha`로 조회한 실행은 각각 2개다. 네 실행 모두 **시도 1**, `completed / failure`다. 아래 시각은 2026-12-29 KST다.
+
+- `pull_request` · PR #14: `10b277b84cedc9c128995e1279701cd94d0a0daf`
+- `push` · `main`: `729176a9af4f7047f448d35bfac1941ad7bb8f5c` (23:07:50 병합)
+
+| 실행 | 생성 시각 | 실행 / 미시작 / 건너뜀 | 미시작 작업의 API 시각 차 합계(초) |
+| --- | ---: | ---: | ---: |
+| [PR #14 Catalog 52537589571](https://github.com/leejongyoung/egovframe-backport/actions/runs/52537589571/attempts/1) | 23:07:15 | 0 / 1 / 0 | 3 |
+| [PR #14 Java 52537589367](https://github.com/leejongyoung/egovframe-backport/actions/runs/52537589367/attempts/1) | 23:07:15 | 0 / 9 / 0 | 50 |
+| [main Catalog 52537703562](https://github.com/leejongyoung/egovframe-backport/actions/runs/52537703562/attempts/1) | 23:07:53 | 0 / 1 / 0 | 2 |
+| [main Java 52537703529](https://github.com/leejongyoung/egovframe-backport/actions/runs/52537703529/attempts/1) | 23:07:53 | 0 / 8 / 1 | 55 |
+
+실패 19개 모두 `runner_id=0`, `runner_group_id=0`, 단계 0개다. `completed_at − started_at` 합계 **110초**(PR 53초, main 57초)는 러너 사용량에서 제외했다. 미확인 작업 0개, **집계 대상 러너 시간 0초**이며 실제 실행 구간과 청구액은 알 수 없다.
+
+[main의 select-java](https://github.com/leejongyoung/egovframe-backport/actions/runs/52537703529/job/162547136955)만 [PR 전용 조건](https://github.com/leejongyoung/egovframe-backport/blob/729176a9af4f7047f448d35bfac1941ad7bb8f5c/.github/workflows/verification.yml#L22-L23)으로 `skipped`다. PR의 `select-java`는 차단됐고 두 실행 모두 Java 행렬 7개와 `matrix-report`가 등록됐지만 시작되지 않았다.
 
 ## PR #13과 병합 직후 main
 
@@ -63,6 +81,23 @@ GitHub에서 PR의 `head.sha`와 `merge_commit_sha`를 각 실행의 이벤트·
 ## 재현
 
 [집계 도구](../tools/actions_usage.py)는 `--online`에서만 `gh api`로 이 저장소의 [시도별 작업 목록](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)을 GET 한다. Actions 읽기 권한이 필요하다. 작업 실행·재시도, 로그·산출물 다운로드, 결제 API 호출은 없다. `--save-input`은 선택 사항이다. 작업명·단계 내용·러너 이름·사용자 정의 라벨을 제외한 JSON만 `build/` 아래 새 파일에 보관한다. 기존 파일이 있으면 해당 `--online` 명령을 생략한다.
+
+**PR #14와 main**: 두 커밋의 실행 목록에서 이벤트·시도·결론을 확인한다. 작업 목록을 새로 받을 때만 `mktemp`부터 `--save-input`까지 실행한다. 이미 받은 경우 `out`에 보관 디렉터리를 지정하고 마지막 명령만 실행한다. 기대값은 종료 0, 실행 0개·미시작 19개·건너뜀 1개·미확인 0개다.
+
+```sh
+repo=leejongyoung/egovframe-backport
+gh api --method GET "repos/$repo/pulls/14" --jq '{head:.head.sha,base:.base.ref,merged_at,merge_commit_sha}'
+for sha in 10b277b84cedc9c128995e1279701cd94d0a0daf 729176a9af4f7047f448d35bfac1941ad7bb8f5c; do
+  gh api --method GET "repos/$repo/actions/runs?head_sha=$sha&per_page=100" \
+    --jq '{total_count,runs:[.workflow_runs[] | {id,run_attempt,name,event,head_branch,head_sha,created_at,status,conclusion}]}'
+done
+mkdir -p build/phase15/31
+out=$(mktemp -d build/phase15/31/run-XXXXXXXX)
+mise exec python@3.12.16 -- python -B -m tools.actions_usage --online \
+  --run 52537589571:1 --run 52537589367:1 --run 52537703562:1 \
+  --run 52537703529:1 --save-input "$out/attempts.json"
+mise exec python@3.12.16 -- python -B -m tools.actions_usage --input "$out/attempts.json"
+```
 
 **PR #13과 main**: PR·실행 메타데이터는 읽기 권한으로 대조한다. 저장한 작업 목록의 오프라인 집계도 종료 0, 미시작 19개·건너뜀 1개·미확인 0개여야 한다.
 

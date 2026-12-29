@@ -1,4 +1,8 @@
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+import xml.etree.ElementTree as ET
 
 from verification.transition.portal import jdks
 
@@ -50,3 +54,61 @@ class PortalJdkTests(unittest.TestCase):
         self.rows[4]['pid'] = self.rows[0]['pid']
         with self.assertRaisesRegex(ValueError, '프로세스'):
             jdks.check(self.rows)
+
+
+class BusinessReportTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.module = Path(directory.name)
+        target = self.module / 'target'
+        reports = target / 'surefire-reports'
+        reports.mkdir(parents=True)
+        self.xml = reports / 'TEST-FlowTest.xml'
+        self.row = {'boot': '4.1.4', 'counts': dict(tests=2, failures=0, errors=0, skipped=0)}
+        self.runtime = {'java.version': '21.0.9', 'java.runtime.version': '21.0.9+10',
+                        'java.vendor': 'Vendor', 'java.vm.vendor': 'Vendor',
+                        'java.vm.name': 'Server VM', 'java.vm.version': '21.0.9+10'}
+        self.home = self.module / 'jdk'
+        jar = str(self.module / 'test.jar')
+        (target / 'classpath.txt').write_text(jar)
+        (self.module / 'maven.log').write_text('[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0\n')
+        self.suite = ET.Element('testsuite', name='FlowTest', tests='2', failures='0', errors='0', skipped='0')
+        props = ET.SubElement(self.suite, 'properties')
+        values = {**self.runtime, 'java.home': str(self.home), 'boot.version': self.row['boot'],
+                  'war.file': str(target / 'portal-1.war'),
+                  'surefire.test.class.path': os.pathsep.join([str(target / 'classes'),
+                                                               str(target / 'test-classes'), jar])}
+        for key, value in values.items():
+            ET.SubElement(props, 'property', name=key, value=value)
+        for name in ('approve', 'submit'):
+            self.case = ET.SubElement(self.suite, 'testcase', classname='FlowTest', name=name)
+        self.check()
+
+    def check(self):
+        ET.ElementTree(self.suite).write(self.xml)
+        jdks.check_reports(self.module, self.row, ['FlowTest#approve', 'FlowTest#submit'],
+                           21, (self.home, self.runtime))
+
+    def test_equal_count_cannot_hide_missing_method(self):
+        for replacement in ('approve', 'other'):
+            self.case.set('name', replacement)
+            with self.assertRaisesRegex(ValueError, '시험 ID'):
+                self.check()
+
+    def test_success_totals_cannot_hide_outcomes(self):
+        for tag in ('skipped', 'error', 'failure', 'flakyFailure', 'rerunError'):
+            outcome = ET.SubElement(self.case, tag)
+            with self.assertRaisesRegex(ValueError, '생략'):
+                self.check()
+            self.case.remove(outcome)
+
+    def test_surefire_must_match_probed_installation(self):
+        for key, other in [('java.home', str(self.module / 'other')), ('java.vm.version', '21.0.9+11'),
+                           ('java.vendor', 'Other'), ('java.version', '25.0.1')]:
+            prop = self.suite.find(f"properties/property[@name='{key}']")
+            original = prop.get('value')
+            prop.set('value', other)
+            with self.assertRaisesRegex(ValueError, '불일치'):
+                self.check()
+            prop.set('value', original)

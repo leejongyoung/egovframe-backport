@@ -32,6 +32,7 @@ class PortalFlowTest {
             var approver = new Browser(base);
             editor.login("editor", password, "EDITOR");
             approver.login("approver", password, "APPROVER");
+            editor.availability(false);
             assertEquals(List.of("home", "board", "requests"), editor.list("/api/menu"));
             assertEquals(List.of("home", "board", "requests", "users"), approver.list("/api/menu"));
             editor.get("/api/users", 403);
@@ -97,6 +98,10 @@ class PortalFlowTest {
             assertEquals(base.resolve(target), base.resolve(response.headers().firstValue("Location").orElseThrow()));
         }
 
+        void availability(boolean paused) throws Exception {
+            assertEquals("{\"paused\":" + paused + "}", get("/api/availability", 200).body());
+        }
+
         List<?> list(String path) throws Exception {
             return JsonPath.read(get(path, 200).body(), "$");
         }
@@ -117,9 +122,30 @@ class PortalFlowTest {
                     .POST(HttpRequest.BodyPublishers.ofString(form)), expected);
         }
 
+        byte[] download(String path) throws Exception {
+            return send(HttpRequest.newBuilder(base.resolve(path)), 200, HttpResponse.BodyHandlers.ofByteArray()).body();
+        }
+
+        HttpResponse<String> upload(String path, String filename, byte[] bytes, int expected) throws Exception {
+            String boundary = UUID.randomUUID().toString();
+            String header = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\""
+                    + filename + "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+            return send(HttpRequest.newBuilder(base.resolve(path))
+                    .header("X-CSRF-TOKEN", csrf)
+                    .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                    .POST(HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(header),
+                            HttpRequest.BodyPublishers.ofByteArray(bytes),
+                            HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n"))), expected);
+        }
+
         private HttpResponse<String> send(HttpRequest.Builder builder, int expected) throws Exception {
+            return send(builder, expected, HttpResponse.BodyHandlers.ofString(UTF_8));
+        }
+
+        private <T> HttpResponse<T> send(HttpRequest.Builder builder, int expected,
+                                         HttpResponse.BodyHandler<T> handler) throws Exception {
             var request = builder.timeout(TIMEOUT).build();
-            var response = client.send(request, HttpResponse.BodyHandlers.ofString(UTF_8));
+            var response = client.send(request, handler);
             assertEquals(expected, response.statusCode(), () -> request.method() + " " + request.uri().getPath());
             return response;
         }

@@ -13,7 +13,29 @@ from verification.runtime.controls.premain import intel as machine
 from . import run
 
 
-WORK = Path('build/phase14/21')
+WORK = Path('build/phase15/22')
+
+
+def compare_samples(archived, samples, limit):
+    """호스팅은 미통과만 기록한다. 상태가 없는 회차를 통과로 보간하지 않는다."""
+    observed = [case for case in samples if case is not None]
+    comparisons = {}
+    for variant, outcome in archived.items():
+        known = outcome not in (None, 'no_issue_recorded')
+        compared = len(observed) if known else 0
+        comparisons[variant] = dict(
+            compared=compared, missing_outcomes=len(samples) - compared,
+            changed=sum(case['status'] != outcome for case in observed) if known else 0,
+            missing_timing_pairs=len(samples))
+    return dict(
+        archived_missing_times=len(archived),
+        local_missing_times=len(samples) - len(observed),
+        local_method_seconds=[case['seconds'] if case else None for case in samples],
+        local_method_at_or_above_call_limit=[
+            i for i, case in enumerate(samples, 1) if case and case['seconds'] >= limit['seconds_per_call']],
+        local_deadline_signals=[
+            i for i, case in enumerate(samples, 1) if case and case['status'] == 'junit_timeout_signal'],
+        versus_archived=comparisons)
 
 
 def deadlines(history, limits, batch):
@@ -36,7 +58,10 @@ def deadlines(history, limits, batch):
             signal = history['diagnostic']['issues'][key]
             matches = [number for number, row in enumerate(batch['runs'], 1)
                        if row['evidence'].get(key) == signal]
-        result[key] = dict(limit, archived=archived, matching_intel_runs=matches)
+        samples = [row.get('timed', {}).get(key) for row in batch.get('runs', ())]
+        samples.extend([None] * (batch.get('planned', len(samples)) - len(samples)))
+        result[key] = dict(limit, archived=archived, matching_intel_runs=matches,
+                           samples=compare_samples(archived, samples, limit))
     return result
 
 

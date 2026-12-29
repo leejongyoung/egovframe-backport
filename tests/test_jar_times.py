@@ -40,6 +40,8 @@ class JarTimesTests(unittest.TestCase):
         self.assertEqual(result['official']['local_extra_ids'], {'0x5455': 1})
         self.assertEqual(result['official']['central_extra_ids'], {})
         self.assertEqual(result['counts']['local_extra'], 1)
+        with self.assertRaisesRegex(ValueError, '중앙·로컬'):
+            jar_times.clocks({'center': jar_times.jar_compare.inventory(self.left)})
 
     def test_fixed_time_bound_excludes_one_sided_entries_and_preserves_equal_extras(self):
         for path in (self.left, self.right):
@@ -75,6 +77,29 @@ class JarTimesTests(unittest.TestCase):
         counts = jar_times.compare(self.left, self.right, module=self.root)['rebuilt_mtimes']
         self.assertEqual(counts['pom.xml'], {'matched': 1})
         self.assertEqual(counts['classes'], {'different': 1})
+
+    def test_offset_is_signed_and_path_matched_across_midnight(self):
+        before, after = datetime(*EVEN), datetime(*NEXT)
+        left = {'a': after, 'b': before}
+        right = {'b': after, 'a': before}
+        self.assertEqual(jar_times.offsets(left, right), {-2: 1, 2: 1})
+        with self.assertRaises(ValueError):
+            jar_times.offsets(left, {'a': after, 'c': before})
+
+    def test_clock_groups_preserve_paths_when_only_pom_breaks_fixed_shift(self):
+        for path in (self.left, self.right):
+            with ZipFile(path, 'w') as jar:
+                jar.writestr(ZipInfo('A.class', NEXT), b'code')
+                jar.writestr(ZipInfo(POM, EVEN if path == self.left else NEXT), b'pom')
+        local = jar_times.jar_compare.inventory(self.right)
+        result = jar_times.clocks({'center': jar_times.jar_compare.inventory(self.left),
+                                   'mac': local, 'linux': local})
+        self.assertEqual(result['profiles']['center']['spread_seconds'], 2)
+        self.assertEqual(result['profiles']['linux']['spread_seconds'], 0)
+        self.assertEqual(result['offset_seconds']['mac_to_linux'], {0: 2})
+        self.assertEqual(result['offset_seconds']['linux_to_center'], {-2: 1, 0: 1})
+        by_time = {group['times']['center']: group['paths'] for group in result['entries']}
+        self.assertEqual(by_time, {'2026-12-31T23:59:58': [POM], '2027-01-01T00:00:00': ['A.class']})
 
     def test_truncated_extra_is_not_counted_as_absent(self):
         for raw in (b'UT\x01', b'UT\x05\x00\x01'):

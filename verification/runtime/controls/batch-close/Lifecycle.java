@@ -95,7 +95,7 @@ public final class Lifecycle {
             junit(args[1], "EgovSafeFlatFileItemWriterChunkRetryTest", 1);
             if (args[1].equals("original")) {
                 junit("original", "EgovSafeFlatFileItemWriterTest", 5);
-                junit("independent", "StepLifecycleTest", 8);
+                junit("independent", "StepLifecycleTest", 10);
             }
         } else {
             boolean patched = args[1].equals("finally");

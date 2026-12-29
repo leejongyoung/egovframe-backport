@@ -4,13 +4,14 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from zipfile import ZipFile, ZipInfo
 
 from tools import classpath_parity, phase2, provenance, sbom, sbom_compare, sbom_history, sbom_pair, spdx
 
 
 class SbomCompareTest(unittest.TestCase):
     def setUp(self):
-        scratch = phase2.ROOT / 'build/phase11/37'
+        scratch = phase2.ROOT / 'build/phase15/59'
         scratch.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(tmp.cleanup)
@@ -50,6 +51,46 @@ class SbomCompareTest(unittest.TestCase):
             self.assertNotEqual(previous['spdx'], current['spdx'])
             self.assertEqual(previous['receipt'], current['receipt'])
             self.assertEqual((current['matched'], current['out_of_scope']), (1, 1))
+
+    def test_war_bytes_link_only_to_observed_packages_and_not_to_filenames(self):
+        raw = io.BytesIO()
+        with ZipFile(raw, 'w') as jar:
+            jar.writestr(ZipInfo('resource'), b'test')
+        payload = raw.getvalue()
+        war = self.root / 'private-sample.war'
+        line = '4.3.2'
+        version, digest = self.pins[line]
+        with ZipFile(war, 'w') as archive:
+            archive.writestr('WEB-INF/lib/renamed.jar', payload)
+            archive.writestr(f'WEB-INF/lib/spring-core-{version}.jar', payload)
+        first = self.record('a', {'org.example:driver:1': provenance.fingerprint(payload)['sha256']})
+        second = self.record('b', {})
+        self.assertEqual(self.compare(*first, *second, '--war', line, str(war)), 0)
+        report = json.loads(self.output.read_bytes())
+        before, after = [record['lines'] for record in report['records']]
+        self.assertIsNone(before['5.1.0-Beta-2']['war_comparison'])
+        core = before[line]['packages']['org.springframework:spring-core']
+        self.assertEqual((core['scope'], core['ledger']), ('excluded', 'matched'))
+        self.assertEqual(report['locked_jars']['lines'][line][core['purl']]['sha256'], digest)
+        self.assertEqual(before[line]['packages']['org.example:driver']['ledger'], 'out_of_scope')
+        comparison = before[line]['war_comparison']
+        self.assertEqual(comparison['summary']['verification_only'], 2)
+        for library in comparison['libraries']:
+            self.assertEqual(library['verification_resolved'], ['pkg:maven/org.example/driver@1'])
+            self.assertEqual(library['managed'], [])
+        self.assertEqual(comparison['summary']['filename_conflicts'], 1)
+        self.assertEqual(after[line]['war_comparison']['summary']['neither'], 2)
+        self.assertEqual(report['decision'], 'HOLD')
+
+    def test_describes_must_cover_each_package_once_from_document(self):
+        record = self.record('a', {})
+        doc = json.loads((Path(record[4]) / spdx.FILES['5.1.0-Beta-2']).read_bytes())
+        first, second = doc['relationships']
+        for edges in ([first], [first, first], [first, dict(second, relatedSpdxElement='SPDXRef-other')],
+                      [first, dict(second, spdxElementId=first['relatedSpdxElement'])],
+                      [first, dict(second, relationshipType='DEPENDS_ON')]):
+            with self.subTest(edges=edges), self.assertRaises(ValueError):
+                sbom_compare._packages(dict(doc, relationships=edges))
 
     def test_version_classifier_and_conflicts_after_absence_or_version_return(self):
         base = {'org.example:driver:1+build': 'b' * 64, 'org.example:driver:1+build:tests': 'c' * 64}

@@ -34,6 +34,8 @@ class LicenseGroupsTest(unittest.TestCase):
                       tags='v4.3.2-Final', pom_sha256='a' * 64, binary_sha256='b' * 64,
                       sources_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                       parent_chain='', parent_license='', parent_license_url='', declaration_issue='',
+                      assessment_sha256='c' * 64, pair='match', parent_check='', source_mapping='absent',
+                      licensing='absent', redistribution='absent',
                       binary_apache_text='phrases', sources_apache_text='absent',
                       binary_notice='present', sources_notice='absent')
         row = groups.inspect_group(self.repository, 1, self.group, {self.member: record},
@@ -111,6 +113,48 @@ class LicenseGroupsTest(unittest.TestCase):
     def test_unreadable_comment_cannot_pass_as_missing_clue(self):
         with self.assertRaisesRegex(ValueError, '첫 주석 분류'):
             self.inspect({'test/Partial.java': b'/* unfinished'})
+
+    def review(self, **changes):
+        row = dict.fromkeys(groups.license_evidence.PRIORITY_FIELDS, '')
+        row.update(group=self.gav[0], artifact=self.gav[1], version=self.gav[2], disposition='hold',
+                   pom_evidence='direct', pom_sha256='a' * 64, binary_sha256='b' * 64, sources_sha256='c' * 64,
+                   pair='match', assessment_sha256='d' * 64, source_mapping='absent', licensing='absent',
+                   redistribution='absent')
+        row.update(changes)
+        return row
+
+    def gate(self, row):
+        return dict(row, pom_evidence=groups.rights.POM[row['pom_evidence']])
+
+    def test_historical_reconcile_and_multiple_missing_replies_count_once(self):
+        current = self.review(active_lines='4.3.2', tags='old;current')
+        old = self.review(version='1-egov.0', pom_evidence='parent', parent_check='recorded', pair='mismatch')
+        previous = 'org.example:module:1-egov.0'
+        records = {self.member: current, previous: old}
+        partitions = [dict(self.group, active_lines='4.3.2'), dict(self.group, members=previous)]
+        totals = groups.reconcile(records, partitions, [current], [self.gate(old), self.gate(current)])
+        self.assertEqual(totals['priority']['unresolved'], 1)
+        self.assertEqual(totals['outside-priority']['unresolved'], 1)
+        self.assertEqual(totals['historical']['parent_unverified'], 1)
+        self.assertEqual(totals['historical']['pair_unmatched'], 1)
+        self.assertEqual(totals['all']['source_mapping'], 2)
+        self.assertEqual(totals['all']['unresolved'], 2)
+
+    def test_same_count_cannot_mask_substituted_priority_or_source_hash(self):
+        row = self.review(active_lines='4.3.2')
+        records = {self.member: row}
+        gate = [self.gate(row)]
+        with self.assertRaisesRegex(ValueError, '현행 우선 집합'):
+            groups.reconcile(records, [self.group], [row], gate)
+        current = dict(self.group, active_lines='4.3.2')
+        with self.assertRaisesRegex(ValueError, 'sources_sha256'):
+            groups.reconcile(records, [current], [dict(row, sources_sha256='f' * 64)], gate)
+        with self.assertRaisesRegex(ValueError, '우선 검토표 중복'):
+            groups.reconcile(records, [current], [row, row], gate)
+        with self.assertRaisesRegex(ValueError, '묶음 중복'):
+            groups.reconcile(records, [current, current], [row], gate)
+        with self.assertRaisesRegex(ValueError, '관문 좌표 누락'):
+            groups.reconcile(records, [current], [row], [])
 
     def test_reordered_snapshot_is_not_renumbered(self):
         path = self.repository / 'review-groups.csv'

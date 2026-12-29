@@ -1,4 +1,5 @@
 import hashlib
+import os
 import unittest
 import warnings
 from collections import Counter
@@ -11,6 +12,46 @@ from tools import integration_origins as origins
 
 
 class IntegrationOriginsTests(unittest.TestCase):
+    def test_surefire_must_use_selected_run_and_exported_jars(self):
+        run = next(r for r in origins.classpath_parity.plan() if r.tool == 'Maven')
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'selected'
+            folder = source / run.directory
+            folder.mkdir(parents=True)
+            jar = str(Path(tmp) / 'core.jar')
+            (folder / origins.classpath_parity.CLASSPATH).write_text(jar, encoding='utf-8')
+            suite = ET.Element('testsuite', name=origins.matrix.PACKAGE + 'IntegrationTest')
+            props = ET.SubElement(suite, 'properties')
+            for key in ('java.class.path', 'surefire.test.class.path'):
+                ET.SubElement(props, 'property', name=key)
+
+            def check(root, dependency):
+                target = root / 'work' / 'target'
+                for prop in props:
+                    prop.set('value', os.pathsep.join([str(target / 'test-classes'), str(target / 'classes'),
+                                                       dependency, '']))
+                ET.ElementTree(suite).write(folder / f"TEST-{suite.get('name')}.xml")
+                origins.check_paths(folder, run, {})
+
+            check(source, jar)
+            with self.assertRaisesRegex(ValueError, '시험 경로 불일치'):
+                check(Path(tmp) / 'other', jar)
+            with self.assertRaisesRegex(ValueError, '시험 경로 불일치'):
+                check(source, str(Path(tmp) / 'trial.jar'))
+
+    def test_selected_run_rejects_receipt_instead_of_classpath_and_hidden_trial(self):
+        run = origins.classpath_parity.plan()[0]
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / run.directory
+            folder.mkdir()
+            (folder / origins.classpath_parity.RECEIPT).touch()
+            with self.assertRaisesRegex(ValueError, '시험 입력'):
+                origins.selected_files(root, [run], {})
+            (root / 'trial').mkdir()
+            with self.assertRaisesRegex(ValueError, '실행 루트'):
+                origins.selected_files(root, [run], {})
+
     def test_dependency_count_cannot_hide_repeated_or_wrong_version(self):
         def bom(second, version):
             return ET.fromstring(f'''<project xmlns="http://maven.apache.org/POM/4.0.0">

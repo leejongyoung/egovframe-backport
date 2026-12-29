@@ -59,9 +59,18 @@ class PortalSignatureTest(unittest.TestCase):
         flags = ['--bundle', str(self.path), '--statement-sha256', hashlib.sha256(raw).hexdigest()]
         self.rejected('서명 저장소', *flags, '--repo', 'other/egovframe-backport')
         flags.extend(['--repo', 'leejongyoung/egovframe-backport'])
-        self.rejected('포털 관측서 v2 필요', *flags)
+        self.rejected('포털 관측서 v2 또는 v3 필요', *flags)
         self.path.write_bytes(raw + b'\n')
         self.rejected('관측서 SHA-256', *flags)
+
+    def test_legacy_recovery_cannot_replace_frozen_recovery_or_vice_versa(self):
+        for kind, supplied, required in ((statement.FREEZE_TYPE, '--persistence', '--freeze-run'),
+                                         (statement.PREDICATE_TYPE, '--freeze-run', '--persistence')):
+            with self.subTest(kind=kind):
+                self.path.write_bytes(provenance.encode({**self.doc, 'predicateType': kind}))
+                folder = str(self.path.parent)
+                self.rejected(f'{required} 모두 필요', '--phase', 'migrated', '--run', folder,
+                              '--starters', folder, '--sbom', folder, supplied, folder)
 
     def test_pinned_v2_still_requires_independent_material_and_phase(self):
         raw = provenance.encode({**self.doc, 'predicateType': statement.PREDICATE_TYPE})

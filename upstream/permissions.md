@@ -23,7 +23,8 @@ python3 -m unittest discover -s tests -p 'test_rights_gate.py'
 ## SPDX 선언과 LICENSE·NOTICE 근거 분리
 
 ```sh
-out=build/phase14/52
+mkdir -p build/phase15/54
+out=$(mktemp -d build/phase15/54/run-XXXXXXXX)
 mise exec python@3.12.16 -- python -B -m tools.license_evidence --repository build/phase3/maven \
   --parent-repository build/phase7/maven43 --parent-repository build/phase7/maven51 \
   --release-poms build/release-poms --central build/phase9/15/central \
@@ -61,6 +62,20 @@ mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_lic
 - 총 **34,926개 파일**, 단서가 있는 첫 주석 **283종**입니다. 같은 GAV에서 여러 유형이 나올 수 있습니다. 조사한 파일에 `apache-phrases`만 나온 GAV는 94개, `no-clue`도 나온 경우 216개, `other-clues`도 나온 경우 4개, 세 유형 모두 나온 경우 8개입니다.
 - `source-headers.csv`는 GAV·`finding`·`header_sha256`별로 `files`를 셉니다. 소스 JAR의 `sources_sha256`과 `example_entry`의 전체 파일 해시 `example_file_sha256`을 먼저 대조합니다. `header_sha256`은 UTF-8 BOM과 앞 공백을 제외하고 첫 `/* … */` 또는 연속된 `//` 주석의 구분자를 포함한 원본 바이트 기준입니다. 내부 개행·공백 차이도 구별합니다. **본문은 저장하지 않습니다.** 단서가 없거나 주석을 읽지 못하면 주석 해시는 비웁니다. 두 번째 주석·코드 본문·다른 파일 형식은 조사 범위가 아닙니다.
 - 첫 주석의 SPDX 표시는 Apache-2.0 단일 표기(`spdx-apache`)와 복합식 등 별도 대조 대상(`spdx-review`)을 구분합니다. 이번 조사에서는 두 유형 모두 0건입니다. `unreadable`(주석 해독 불가), `archive-unknown`(원장 해시 또는 캐시 누락), `no-jvm-source`(대상 확장자 없음)도 각각 0건입니다. 뒤 두 경우는 파일 수 0으로 표시하며, 미조사 자료를 `no-clue`로 세지 않습니다.
+
+### 우선 39개: 파일 확인과 권리 판단 나누기
+
+```sh
+mkdir -p build/phase15/52
+out=$(mktemp -d build/phase15/52/run-XXXXXXXX)
+mise exec python@3.12.16 -- python -B -m tools.rights_gate --repository build/phase3/maven \
+  --priority-dir build/phase14/52 --output "$out/priority-gate.csv" --require-approved
+```
+
+`--priority-dir`에는 같은 조사에서 나온 `priority-review.csv`와 `redistribution-review.csv`를 둡니다. 이 모드의 출력은 입력과 분리된 `build/phase15/52/` 아래 CSV입니다. 관리 태그 기준으로 4.3.2의 Integration 37개와 Data Commons, Beta-2의 Data JPA를 찾습니다. **2026-12-30 보관표와 캐시 대조 결과는 고유 GAV 39개, 기본·소스 각 39행, 승인 0행, 보류 78행, 엄격 모드 종료 1**입니다.
+
+- **파일 확인:** 각 행의 GAV와 POM·기본 JAR·소스 JAR SHA-256 세 값을 모두 원장·캐시와 대조합니다. `file_sha256`은 그중 `form`에 해당하는 파일입니다. `apache_text`·`notice`·`texts`는 그 파일에서 확인한 문구·고지·본문 위치와 해시입니다. 동일 본문이라도 다른 파일이나 버전의 근거로 바꾸지 않습니다. 조사표의 누락·중복, 세 해시나 대조값 불일치, 조사표에 권리 결정을 써넣은 경우는 입력 오류(종료 2)입니다. 공개판 차이·부모 원문 위치·요청 문구까지 다시 조사하려면 위 `tools.license_evidence`를 실행합니다.
+- **권리 판단:** `source_mapping`·`licensing`·`redistribution`은 [담당자 검토](#비공개-최신-검토표-연결)에서만 받습니다. 세 파일에 대한 판단이 모두 있어야 하므로 한 형태의 근거가 빠지면 다른 형태도 통과하지 않습니다. 두 행의 `status`는 같은 GAV의 전체 범위 판단이며 독립적인 전달 허가 두 건이 아닙니다. 검토 기록 없이 실행한 결과는 세 판단 모두 `absent`입니다. 이 모드의 엄격 판정은 우선 집합에 한정되며, 나머지 283개까지 포함한 관문은 `--priority-dir` 없이 실행합니다. 원본과 다른 수정·재포장 후보나 수신처별 전달 승인을 대신하지 않습니다.
 
 ### 우선 39개의 재배포 근거 · Phase 14-52
 
@@ -155,7 +170,7 @@ mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_lic
 `parent_check=verified`인 Spring Data 4건에서 모듈부터 첫 선언까지 **상위 참조 6개, 서로 다른 부모 POM 4개**를 오프라인으로 대조했습니다. Commons 두 버전은 한 단계, MongoDB와 JPA는 센터 중간 부모를 거쳐 두 단계입니다. Commons·MongoDB는 `spring-data-parent:2.7.18`, JPA는 `spring-data-parent:3.5.13`에서 `Apache License, Version 2.0`과 [공식 주소](https://www.apache.org/licenses/LICENSE-2.0)를 함께 확인했습니다. `parent_chain`은 자식에 가까운 순서로 `GAV@SHA-256`을 나열하며, `parent_license_url`은 원문 대조 때만 채웁니다.
 
 - `--parent-repository`는 [부모 POM 4개](notices.md#직접-라이선스-선언이-없는-spring-data-4건)를 보관한 Maven 저장소마다 한 번 지정합니다. 각 단계의 좌표·해시·참조와 부모의 `pom` 패키징을 확인하고, 중간에 다른 선언이 있거나 필수 POM 누락·동일 좌표 사본 간 불일치가 있으면 종료 코드 2로 중단합니다. 기존 CSV를 새 결과로 쓰지 마세요.
-- `--priority-review` 없이 부모 저장소 옵션을 생략하면 자식 POM 해시에 연결된 조사 기록만 인용합니다(`recorded`, `parent-chain` 재대조 필요). 부모 근거가 없는 행의 `parent_check`는 비웁니다. `--output`의 기본값은 `build/phase14/52/license-evidence.csv`입니다. 나머지 출력은 같은 디렉터리에 서로 다른 파일명으로 지정합니다. `--redistribution-review`는 `--priority-review`가 필요합니다. 종료 0은 조사 완료이지 승인이 아닙니다. 입력·출력 오류(종료 2) 시 이전 표를 사용하지 말고 전부 다시 생성하세요.
+- `--priority-review` 없이 부모 저장소 옵션을 생략하면 자식 POM 해시에 연결된 조사 기록만 인용합니다(`recorded`, `parent-chain` 재대조 필요). 부모 근거가 없는 행의 `parent_check`는 비웁니다. `--output`의 기본값은 `build/phase15/54/license-evidence.csv`입니다. 나머지 출력은 같은 디렉터리에 서로 다른 파일명으로 지정합니다. `--redistribution-review`는 `--priority-review`가 필요합니다. 종료 0은 조사 완료이지 승인이 아닙니다. 입력·출력 오류(종료 2) 시 이전 표를 사용하지 말고 전부 다시 생성하세요.
 - `verified`는 POM 문서 간 연결을 뜻합니다. `relativePath`를 따라 빌드하거나 Maven 유효 모델을 계산하지 않습니다. **센터 수정분에도 같은 조건이 적용되는지는 미확정**입니다.
 
 ### 검토 요청 나누기
@@ -197,6 +212,8 @@ group,artifact,version,pom_sha256,binary_sha256,sources_sha256,assessment_sha256
 - 처음 일곱 열은 조사 결과와 정확히 같아야 합니다. `assessment_sha256`은 해당 좌표의 소스 대응표와 권리 검토표 전체를 함께 고정합니다. 관리 태그·고지 해석 등이 달라져도 `stale`이므로 변경 사항을 다시 검토합니다. 기존 결정의 해시만 바꾸지 않습니다.
 - GAV와 `check`마다 최신 한 행만 둡니다. 범위 밖 좌표·중복·알 수 없는 항목은 입력 오류입니다. 기록 누락은 `absent`, 철회·반려 등 `approved` 이외의 결정은 `not-approved`, `scope`가 정확히 `pom+binary+sources`가 아니면 `scope-mismatch`입니다.
 - `requester`와 `reviewer`는 서로 다른 담당자 ID입니다. 영문·숫자로 시작하며 이후 `_.@-`도 허용합니다. 대소문자만 다른 ID도 동일인으로 봅니다. UTC 기준 `reviewed_on`부터 `expires_on`까지 양 끝을 포함합니다(`YYYY-MM-DD`). 근거 파일은 비어 있지 않은 일반 파일로, `evidence_sha256`과 내용이 일치해야 합니다.
+- 근거 파일은 **판단별 UTF-8 JSON 객체**입니다. 최상위에는 `evidence_sha256`을 뺀 CSV의 모든 열을 같은 이름·같은 문자열 값으로 두고 `kind`와 `findings`만 추가합니다. `kind`는 `rights-review`입니다. `findings`에는 `pom`, `binary`, `sources` 세 키를 두며 각각 `sha256`(해당 파일의 원장값)과 `basis`(그 파일에 대한 해당 판단의 근거를 담은 비어 있지 않은 문자열)만 둡니다. 재배포는 원본 전달과 수정·재포장을 구분하고 실제 대상·용도·후보 해시와 조건 이행 근거를 각각 적습니다. 근거 내용의 적정성은 담당자가 판단합니다.
+- 파일 해시가 맞아도 공급자 회신 자체, 자유 형식 문서, 다른 판단·버전·파일의 검토서, 중복 키나 불완전한 파일 범위는 `evidence-scope-mismatch`로 보류합니다. 회신을 승인서로 변환하지 마세요. 검토표의 해시를 바꾸는 것만으로는 검토 문서의 범위를 바꿀 수 없습니다.
 - 담당자가 철회·정정 이력과 최신본을 대조한 후에만 아래와 같이 실행합니다. `REVIEWS`는 그 최신본의 절대 경로입니다.
 
 ```sh

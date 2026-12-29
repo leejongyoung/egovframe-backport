@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
-from tools import provenance, runtime43_tests as runtime
+from tools import provenance, reactor43, runtime43_tests as runtime
 from tools.method_inventory import PLATFORM
 from tools.windows_cases import PACKAGE
 from verification.runtime.native.cases import WINDOWS_CLASS, WINDOWS_METHODS
@@ -19,8 +19,12 @@ CASE_IDS = '3285d33bd3b318f789675287f337deecf92ff84d08029b720dd4e9562806169a'
 WINDOWS = frozenset(f'{PACKAGE}:{WINDOWS_CLASS}#{method}' for method in WINDOWS_METHODS)
 
 
+def ids_sha256(cases):
+    return hashlib.sha256('\n'.join(sorted(cases)).encode()).hexdigest()
+
+
 def case_inventory(cases, platform, assumptions):
-    digest = hashlib.sha256('\n'.join(sorted(cases)).encode()).hexdigest()
+    digest = ids_sha256(cases)
     skipped = sorted(key for key, outcome in cases.items() if outcome == 'skipped')
     # 입력 지문을 확인한 Windows 전용 메서드에서만 Assume 메시지를 OS 조건으로 해석한다.
     linux = platform['os.name'] == 'Linux'
@@ -35,8 +39,43 @@ def read_json(path):
     return json.loads(path.read_bytes(), object_pairs_hook=provenance.unique_object)
 
 
+def logged_suites(text, paths):
+    """모듈 합계와 별도로 이 사본의 실행 경로와 각 Surefire 클래스의 시작·종료를 대조한다."""
+    suites = {}
+    module = running = None
+    bound = set()
+    for line in text.splitlines():
+        if match := reactor43.BUILD.fullmatch(line):
+            if running:
+                raise ValueError(f'{running}: Surefire 종료 기록 누락')
+            module = match[1]
+        elif line.startswith('[INFO] argLine set to '):
+            if (module not in paths or module in bound or
+                    line.partition('=destfile=')[2] != str(paths[module] / 'target/jacoco.exec')):
+                raise ValueError(f'{module}: Maven 로그와 실행 사본 경로 불일치')
+            bound.add(module)
+        elif line.startswith('[INFO] Running '):
+            if running or module not in bound:
+                raise ValueError(f'{module}: Surefire 시작 기록 중복 또는 실행 경로 누락')
+            running = line.removeprefix('[INFO] Running ')
+        elif (match := runtime.TOTAL.match(line)) and ' -- in ' in line:
+            suite = line.rpartition(' -- in ')[2]
+            key = module, suite
+            if not suite or suite != running or key in suites:
+                raise ValueError(f'{module}:{suite}: Surefire 시작·종료 불일치 또는 중복')
+            suites[key] = match.groups()
+            running = None
+    if running or reactor43.ROOT not in bound:
+        raise ValueError('Surefire 종료 또는 Maven 루트 실행 경로 누락')
+    return suites
+
+
 def execution(root):
     source = root / 'input/source43'
+    for path in (source, root / 'run/maven.log', root / 'run/maven.status', root / 'results.json',
+                 root / 'inventory.json', root / 'assembly.json', root / 'input/prepared.json'):
+        if path.resolve() != path:
+            raise ValueError('다른 실행의 사본·기록 참조 불가')
     log = (root / 'run/maven.log').read_bytes()
     text = log.decode()
     finished = re.findall(r'^\[INFO\] Finished at: (\S+)\s*$', text, re.M)
@@ -46,7 +85,7 @@ def execution(root):
     if status not in (b'0\n', b'1\n'):
         raise ValueError('Maven 종료 코드 오류')
     report = runtime.report(source, 'services', text, int(status))
-    if report != read_json(root / 'results.json'):
+    if provenance.encode(report) != provenance.encode(read_json(root / 'results.json')):
         raise ValueError('저장된 결과와 Maven 로그·XML 재판정 불일치')
     paths, modules = runtime.inventory(source, 'services', after=True)
     inventory = {'kind': 'services', 'inventory': report['inventory'], 'projects': modules}
@@ -56,6 +95,8 @@ def execution(root):
     if assembly != read_json(root / 'input/prepared.json'):
         raise ValueError('조립 기록 불일치')
 
+    suites = logged_suites(text, paths)
+    xml_hashes = {}
     cases, missing, projects = {}, {}, {}
     platforms, assumptions = set(), set()
     for module, row in report['projects'].items():
@@ -65,7 +106,11 @@ def execution(root):
         for xml in (paths[module] / 'target/surefire-reports').glob('TEST-*.xml'):
             if xml.resolve() != xml:
                 raise ValueError('다른 실행의 XML 참조 불가')
-            suite = ET.parse(xml).getroot()
+            raw = xml.read_bytes()
+            xml_hashes[xml.relative_to(source).as_posix()] = hashlib.sha256(raw).hexdigest()
+            suite = ET.fromstring(raw)
+            if suites.pop((module, suite.get('name')), None) != tuple(suite.get(k) for k in runtime.FIELDS):
+                raise ValueError(f'{xml.name}: Surefire 클래스별 로그와 XML 집계 불일치')
             if suite.get('flakes', '0') != '0':
                 raise ValueError(f'{xml.name}: 재시도 기록')
             properties = {}
@@ -84,12 +129,16 @@ def execution(root):
                 skip = case.find('skipped')
                 if skip is not None and skip.get('message') == 'got: <false>, expected: is <true>':
                     assumptions.add(key)
+    if suites:
+        raise ValueError('Surefire 로그에만 있는 시험 클래스')
     if not cases:
         raise ValueError('비교할 시험 사례 없음')
     if len(platforms) != 1:
         raise ValueError('XML의 OS·아키텍처·JDK가 서로 다름')
     summary = {key: report[key] for key in ('build', 'exit_code', 'complete', 'totals', 'inventory')}
     summary.update(finished=finished[0], log_sha256=hashlib.sha256(log).hexdigest(),
+                   xml_tree_sha256=runtime.tree_sha256(xml_hashes), run=root.name,
+                   reactor={name: state[0] for name, state in projects.items()},
                    assembly_sha256=assembly['supplement']['sha256'], missing=missing,
                    **case_inventory(cases, dict(zip(PLATFORM, platforms.pop())), assumptions))
     return summary, assembly, projects, cases
@@ -107,7 +156,6 @@ def compare(first, second, *, case_ids=False):
     left, right = result['runs']
     if left['platform'] != right['platform']:
         raise ValueError('두 실행의 OS·아키텍처·JDK 불일치')
-    result['both_complete'] &= all(run['full_inventory'] for run in result['runs'])
     result['skip_reason_changes'] = changes(left['skip_reasons'], right['skip_reasons'])
     result['reproducible'] &= not result['skip_reason_changes']
     return result
@@ -118,6 +166,11 @@ def compare_runs(first, second, *, case_ids=False):
     b, inputs_b, projects_b, cases_b = second
     if a['finished'] == b['finished'] or a['log_sha256'] == b['log_sha256']:
         raise ValueError('동일 종료 시각 또는 동일 로그는 독립 실행으로 판정 불가')
+    for run, cases in ((a, cases_a), (b, cases_b)):
+        if run['complete'] and (run['build'] != 'SUCCESS' or run['exit_code'] or run['missing'] or
+                                len(cases) != 1957 or ids_sha256(cases) != CASE_IDS or
+                                any(value != 'passed' for value in cases.values())):
+            raise ValueError('전체 통과와 사례별 결과 불일치')
     projects = changes(projects_a, projects_b)
     cases = changes(cases_a, cases_b)
     same = (inputs_a == inputs_b and not projects and not cases and

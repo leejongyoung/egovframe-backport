@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,10 +20,12 @@ public class WorkSummary {
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final String reserve;
+    private final WriteWindow window;
 
-    public WorkSummary(JdbcTemplate jdbc, Clock clock) {
+    public WorkSummary(JdbcTemplate jdbc, Clock clock, WriteWindow window) {
         this.jdbc = jdbc;
         this.clock = clock;
+        this.window = window;
         String product = jdbc.execute((ConnectionCallback<String>) connection ->
                 connection.getMetaData().getDatabaseProductName());
         this.reserve = switch (product) {
@@ -36,9 +39,9 @@ public class WorkSummary {
         };
     }
 
-    @Scheduled(cron = "${portal.summary.cron:0 0 0 * * *}", zone = WorkSummarySchedule.ZONE)
     @Transactional
     public Report refresh() {
+        window.requireOpen();
         LocalDate day = LocalDate.now(clock);
         // 정기·수동 실행이 겹쳐도 같은 날짜의 행을 먼저 잠근 뒤 최신 현황을 한 번에 읽는다.
         jdbc.update(reserve, day);
@@ -51,5 +54,24 @@ public class WorkSummary {
                 update work_summary set pending_count = ?, approved_count = ? where report_day = ?
                 """, report.pending(), report.approved(), day);
         return report;
+    }
+}
+
+// 중지 중에는 예약 시각이 와도 집계 트랜잭션을 시작하지 않는다.
+@Component
+class WorkSummaryJob {
+    private final WriteWindow window;
+    private final WorkSummary summary;
+
+    WorkSummaryJob(WriteWindow window, WorkSummary summary) {
+        this.window = window;
+        this.summary = summary;
+    }
+
+    @Scheduled(cron = "${portal.summary.cron:0 0 0 * * *}", zone = WorkSummarySchedule.ZONE)
+    public void run() {
+        if (!window.paused()) {
+            summary.refresh();
+        }
     }
 }

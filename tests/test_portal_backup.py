@@ -31,16 +31,58 @@ class PortalBackupTests(unittest.TestCase):
             raise ValueError('SHA-256만 사용')
         return sha256(value.encode() if isinstance(value, str) else value).hexdigest()
 
-    def digests(self):
-        rows = []
-        for statement in backup._business_sql(mariadb).split(';'):
-            rows.extend(f'{kind}\t{digest}' for kind, digest in self.db.execute(statement))
+    def query(self, container, password, database, sql):
+        db = self.db if database == 'portal' else self.restored
         for table in ('work_request', 'work_audit'):
-            following, maximum = self.db.execute(
-                f'SELECT seq + 1, (SELECT MAX(id) FROM {table}) FROM sqlite_sequence WHERE name = ?', (table,)
-            ).fetchone()
-            rows.append(f'{table}\t{following}\t{maximum}')
-        return backup._digests('\n'.join(rows))
+            sql = sql.replace(backup._identity_sql(mariadb, table),
+                              f"SELECT '{table}', (SELECT seq + 1 FROM sqlite_sequence WHERE name = '{table}'), "
+                              f"MAX(id) FROM {table};")
+        return '\n'.join('\t'.join(map(str, row)) for statement in sql.split(';') for row in db.execute(statement))
+
+    def digests(self):
+        return backup._readback(self, None, None, 'portal')
+
+    def restore(self, container, password, database, data):
+        self.assertEqual(database, 'restored')
+        self.restored = sqlite3.connect(':memory:')
+        self.addCleanup(self.restored.close)
+        self.restored.create_function('sha2', 2, self.sha2)
+        self.restored.executescript(data.decode())
+
+    def dump(self):
+        # SQLite 실제 덤프에 MySQL 계열의 완료 주석 형식만 붙인다.
+        return ('\n'.join(self.db.iterdump()) + '\n-- Dump completed on 2026-12-29  0:00:00\n').encode()
+
+    def test_frozen_restore_preserves_consumed_numbers_and_rejects_partial_dump(self):
+        self.db.execute("UPDATE sqlite_sequence SET seq = 9 WHERE name = 'work_audit'")
+        baseline = self.digests().state
+        data = self.dump()
+        proof = backup.restore_frozen(self, None, None, data, baseline)
+        self.assertEqual(proof, {'dump_bytes': len(data), 'dump_sha256': sha256(data).hexdigest(),
+                                 'switched_sha256': baseline, 'restored_sha256': baseline})
+        for partial in (b'', data[:-4], data.split(b'-- Dump completed')[0]):
+            with self.assertRaisesRegex(ValueError, '백업'):
+                backup.restore_frozen(self, None, None, partial, baseline)
+
+    def test_frozen_restore_rejects_sequence_drift_on_either_database(self):
+        baseline, data = self.digests().state, self.dump()
+        self.db.execute("UPDATE sqlite_sequence SET seq = seq + 1 WHERE name = 'work_request'")
+        with self.assertRaisesRegex(ValueError, '원본 DB'):
+            backup.restore_frozen(self, None, None, data, baseline)
+        with self.assertRaisesRegex(ValueError, '복원 지문'):
+            backup.restore_frozen(self, None, None, data, self.digests().state)
+
+    def test_frozen_receipt_rejects_missing_fields_and_legacy_write_loss(self):
+        baseline = self.digests().state
+        proof = backup.restore_frozen(self, None, None, self.dump(), baseline)
+        self.db.execute("UPDATE work_request SET status = 'APPROVED', approved_by = 'approver'")
+        for delta in ({'dump_bytes': True}, {'dump_bytes': 0}, {'dump_sha256': 'x' * 64},
+                      {'switched_sha256': self.digests().state}, {'restored_sha256': None}):
+            with self.subTest(delta=delta), self.assertRaises(ValueError):
+                backup.check_frozen(proof | delta, baseline)
+        del proof['dump_bytes']
+        with self.assertRaises(ValueError):
+            backup.check_frozen(proof, baseline)
 
     def test_matching_request_count_does_not_cover_corruption_or_sequence_drift(self):
         initial, requests = self.digests()

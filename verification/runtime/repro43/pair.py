@@ -19,6 +19,10 @@ from . import whole
 from .build import BUILD, OBJECTS, ROOT
 from .repeat import CENTER
 
+RETAINED = {'original': BUILD / 'phase13/10/run-j3a_jdve/original/source43',
+            'overlay': BUILD / 'phase9/04/rebuilt/source43'}
+ASSEMBLY = BUILD / 'phase9/03'
+
 
 def read_record(path):
     raw = path.read_bytes()
@@ -35,12 +39,23 @@ def independent(paths):
         seen.add(key)
 
 
+def control(record):
+    """외부 JSON의 조립 요약만 떼어 쓰지 않고 그 원본·보충본까지 다시 읽는다."""
+    saved, digest = read_record(record)
+    pins = vi.pins(ROOT)
+    vi.checked(CENTER / vi.SOURCES, pins[vi.SOURCES])
+    actual = assembly.report(RETAINED['original'], RETAINED['overlay'], CENTER, ASSEMBLY)
+    if provenance.encode(saved) != provenance.encode(actual):
+        raise ValueError('보관 원본·재조립본과 별도 대조 기록 불일치')
+    return actual['assembly'], digest
+
+
 def overlay_tree(original, run, files, reference):
     source = run / 'source'
     work = run / 'validation'
     # 영수증뿐 아니라 조립물 → 리소스 → target/classes → JAR을 검사한다.
-    evidence = assembly.report(original, source, CENTER, work)['assembly']
-    if evidence != reference:
+    trace = assembly.report(original, source, CENTER, work)
+    if trace['assembly'] != reference:
         raise ValueError(f'{run.name}: 별도 조립 결과 불일치')
     contents, _ = vi.unpack((work / vi.BINARY.name).read_bytes())
     allowed = files.copy()
@@ -50,7 +65,7 @@ def overlay_tree(original, run, files, reference):
             blob.update(data)
             allowed[(vi.MODULE / recovery43.RESOURCES / name).as_posix()] = (False, blob.hexdigest())
     repeat_build.verify_source(source, allowed, built=True)
-    return evidence
+    return trace
 
 
 def verify_overlay(work, baseline, reference):
@@ -64,14 +79,17 @@ def verify_overlay(work, baseline, reference):
             repeat_build.sha256(overlay / 'source.tar') != initial['source']['archive_sha256']):
         raise ValueError('원본과 파생본의 빌드 조건 불일치')
     runs = [overlay / arm for arm in whole.ARMS]
-    independent(path for run in runs for path in build.dependencies(run / 'validation/deps', fetch=False))
+    assemblies = [ASSEMBLY, *(run / 'validation' for run in runs)]
+    independent(path for folder in assemblies for path in build.dependencies(folder / 'deps', fetch=False))
     for name in (vi.BINARY.name, 'receipt.json'):
-        independent(run / 'validation' / name for run in runs)
+        independent(folder / name for folder in assemblies)
     _, files = repeat_build.git_source('line43', OBJECTS)
     modules = reactor43.projects(original / 'a/source/pom.xml')
-    builds = []
+    builds, traces = [], {}
     for run, saved, supplement in zip(runs, receipt['builds'], receipt['validation'], strict=True):
-        if overlay_tree(original / run.name / 'source', run, files, reference) != supplement:
+        trace = overlay_tree(original / run.name / 'source', run, files, reference)
+        traces[run.name] = trace
+        if trace['assembly'] != supplement or supplement['javac'] != saved['java']:
             raise ValueError(f'{run.name}: 파생 조립 기록 불일치')
         rows = repeat_build.selected(repeat_build.projects(run / 'source', initial['source']['root_pom_sha256']), None)
         raw = (run / 'package.log').read_bytes()
@@ -87,8 +105,9 @@ def verify_overlay(work, baseline, reference):
     if (any(receipt[key] != value for key, value in actual.items()) or
             receipt['passed'] is not (actual['identical'] == actual['expected'])):
         raise ValueError('파생 반복 기록과 실제 JAR 불일치')
-    return {'receipt_sha256': receipt_sha, 'builds': builds, 'assembly': reference,
-            'summary': {k: v for k, v in actual.items() if k != 'jars'}}, actual['jars'], {r.gav: r.path for r in rows}
+    report = {'receipt_sha256': receipt_sha, 'builds': builds, 'assembly': reference,
+              'summary': {k: v for k, v in actual.items() if k != 'jars'}}
+    return report, actual['jars'], {r.gav: r.path for r in rows}, traces
 
 
 def content_delta(center, local):
@@ -101,7 +120,42 @@ def content_delta(center, local):
     return delta
 
 
-def compare_module(work, repository, path, original, derived):
+def validation_bytes(official, local, retained, trace, label):
+    """같은 수·경로라도 최종 JAR의 클래스나 Maven 정보가 섞이면 대조를 중단한다."""
+    stage = trace['original' if label == 'original' else 'reconstructed']
+    source_only = retained['original']
+    if (any(stage[k] != local.summary[k] for k in ('bytes', 'sha256', 'classes', 'resources')) or
+            local.files != retained[label].files or source_only.files['classes'] or
+            local.files['resources'] != source_only.files['resources']):
+        raise ValueError(f'{label}: validation 조립 경로·보관 대조군과 최종 JAR 불일치')
+    if (any(e.date_time != repro_profile.CENTRAL_TIME for e in local.entries.values()) or
+            any(e.local_date_time != repro_profile.LOCAL_TIME for e in local.local.values())):
+        raise ValueError(f'{label}: validation 반복 빌드 고정 시각 불일치')
+    evidence = trace['assembly']
+    trees, matches = {}, {}
+    for kind in ('classes', 'resources'):
+        files = local.files[kind]
+        if files:
+            digest = hashlib.sha256()
+            for name in sorted(files):
+                vi.update_tree(digest, name, files[name])
+            trees[kind] = digest.hexdigest()
+        matches[kind] = sum(official.files[kind].get(name) == sha for name, sha in files.items())
+    expected = evidence['tree_sha256']
+    if label == 'original':
+        expected = {'resources': expected['resources']}
+    if (trees != expected or official.summary['sha256'] != evidence['center_sha256'] or
+            label == 'overlay' and matches['classes'] != evidence['identical_classes']):
+        raise ValueError(f'{label}: validation 최종 JAR과 조립 영수증의 내용 불일치')
+    result = {'retained_sha256': retained[label].summary['sha256'], 'tree_sha256': trees, 'center_identical': matches}
+    if label == 'overlay':
+        result.update(receipt_sha256=evidence['receipt_sha256'], assembly_sha256=evidence['sha256'],
+                      source_only={'sha256': source_only.summary['sha256'], 'added_classes': local.summary['classes'],
+                                   'identical_resources': local.summary['resources']})
+    return result
+
+
+def compare_module(work, repository, path, original, derived, *, traces=None):
     gav = derived['gav']
     group, name, version = gav.split(':')
     jar = f'{name}-{version}.jar'
@@ -112,6 +166,12 @@ def compare_module(work, repository, path, original, derived):
     result = {'center_sha256': original['center_sha256'], 'original': {'status': original['status']},
               'overlay': {'status': derived['status']}, 'center_delta_by_sha256': {}}
     paths = [center]
+    retained = {}
+    if gav == repro_profile.VALIDATION:
+        for label, source in RETAINED.items():
+            file = source / vi.MODULE / 'target' / vi.BINARY.name
+            paths.append(file)
+            retained[label] = jar_compare.inventory(file)
     for arm, side in zip(whole.ARMS, ('left', 'right'), strict=True):
         for label, item in (('original', original[arm]), ('overlay', derived[side])):
             if item is None:
@@ -123,32 +183,38 @@ def compare_module(work, repository, path, original, derived):
             file = work / label / arm / 'source' / path / 'target' / jar
             paths.append(file)
             sha = item['sha256']
-            if sha not in result['center_delta_by_sha256']:
+            entry = {'sha256': sha, 'classes': item['classes'], 'center_match': sha == original['center_sha256']}
+            if retained or sha not in result['center_delta_by_sha256']:
                 local = jar_compare.inventory(file)
                 if (local.summary['sha256'] != sha or
                         gav == whole.MVC and recovery43.CONSUMER_CLASS not in local.files['classes']):
                     raise ValueError(f'{gav}: 기본 JAR 또는 RteFieldChecks.class 불일치')
-                result['center_delta_by_sha256'][sha] = content_delta(official.files, local.files)
-            result[label][arm] = {'sha256': sha, 'classes': item['classes'], 'center_match': sha == original['center_sha256']}
+                if retained:
+                    entry['validation'] = validation_bytes(official, local, retained, traces[arm], label)
+                if sha not in result['center_delta_by_sha256']:
+                    result['center_delta_by_sha256'][sha] = content_delta(official.files, local.files)
+            result[label][arm] = entry
     independent(paths)
     return result
 
 
 def report(work, assembly_record):
-    reference, digest = read_record(assembly_record)
+    reference, digest = control(assembly_record)
     original = whole.witness(work / 'original')
-    overlay, rows, paths = verify_overlay(work, original, reference['assembly'])
+    overlay, rows, paths, traces = verify_overlay(work, original, reference)
     overlay['assembly_report_sha256'] = digest
     prior = original.pop('modules')
     if paths.keys() != prior.keys():
         raise ValueError('원본·파생본·센터의 기본 JAR 대상 불일치')
-    modules = {r['gav']: compare_module(work, CENTER, paths[r['gav']], prior[r['gav']], r) for r in rows}
+    modules = {r['gav']: compare_module(work, CENTER, paths[r['gav']], prior[r['gav']], r, traces=traces)
+               for r in rows}
     for arm in whole.ARMS:
         overlay['summary'][arm] = {
             'center_match': sum(m['overlay'][arm]['center_match'] for m in modules.values()),
             'classes': sum(m['overlay'][arm]['classes'] for m in modules.values()),
             'unchanged_from_original': sum(m['original'][arm] == m['overlay'][arm] for m in modules.values())}
-    return {'original': original, 'overlay': overlay, 'modules': modules}
+    return {'original': original, 'overlay': overlay, 'modules': modules,
+            'original_center_command_verified': False, 'decision': 'HOLD'}
 
 
 def main(argv=None):
@@ -158,7 +224,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         result = report(args.work.resolve(strict=True), args.assembly)
-        output = BUILD / 'phase14/14'
+        output = BUILD / 'phase15/10'
         output.mkdir(parents=True, exist_ok=True)
         path = Path(tempfile.mkdtemp(dir=output, prefix='comparison-')) / 'report.json'
         with path.open('xb') as stream:

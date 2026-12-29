@@ -22,9 +22,19 @@ final class PortalSchema {
     }
 
     static void migrate(DataSource source) {
+        checkSchema(source, true);
+    }
+
+    static void verifyCurrent(DataSource source) {
+        checkSchema(source, false);
+    }
+
+    private static void checkSchema(DataSource source, boolean allowMigration) {
         var jdbc = new JdbcTemplate(source);
+        var transaction = new TransactionTemplate(new DataSourceTransactionManager(source));
+        transaction.setReadOnly(!allowMigration);
         try {
-            new TransactionTemplate(new DataSourceTransactionManager(source)).executeWithoutResult(status -> {
+            transaction.executeWithoutResult(status -> {
                 String product = jdbc.execute((ConnectionCallback<String>) connection ->
                         connection.getMetaData().getDatabaseProductName());
                 String schema = switch (product) {
@@ -33,22 +43,23 @@ final class PortalSchema {
                     default -> throw new IllegalStateException("지원하지 않는 포털 DB: " + product);
                 };
                 // 버전 정보가 사라진 DB나 DDL이 일부만 반영된 DB를 새 DB로 오인하지 않는다.
-                if (jdbc.queryForObject("select count(*) from information_schema.tables where table_schema = "
-                        + schema, Long.class) == 0) {
+                if (allowMigration && jdbc.queryForObject(
+                        "select count(*) from information_schema.tables where table_schema = " + schema, Long.class) == 0) {
                     script(source, product, "portal-security.sql");
                     script(source, product, "portal-work.sql");
                 }
                 Integer version = jdbc.queryForObject("select version from portal_schema", Integer.class);
-                if (version == null || (version != 1 && version != 2)) {
+                boolean upgrade = allowMigration && Integer.valueOf(1).equals(version);
+                if (!upgrade && !Integer.valueOf(2).equals(version)) {
                     throw new IllegalStateException("지원하지 않는 포털 스키마 버전: " + version);
                 }
                 checkBase(jdbc);
-                if (version == 1) {
+                if (upgrade) {
                     script(source, product, "portal-upgrade.sql");
                 }
-                checkUpgrade(jdbc, schema);
+                checkUpgrade(jdbc, product);
                 // MySQL 계열과 H2의 DDL은 암묵적으로 커밋되므로 모든 확인을 마친 뒤에만 버전을 올린다.
-                if (version == 1 && jdbc.update("update portal_schema set version = 2 where version = 1") != 1) {
+                if (upgrade && jdbc.update("update portal_schema set version = 2 where version = 1") != 1) {
                     throw new IllegalStateException("이행 중 포털 스키마 버전이 변경됐습니다.");
                 }
             });
@@ -66,17 +77,37 @@ final class PortalSchema {
         jdbc.execute("select id, applicant, title, status, approved_by from work_request where 1 = 0");
     }
 
-    private static void checkUpgrade(JdbcTemplate jdbc, String schema) {
-        var key = jdbc.queryForList("""
+    private static void checkUpgrade(JdbcTemplate jdbc, String product) {
+        // SELECT 전용 계정에서 제약 목록이 비어도 추가 권한 없이 실제 고유 키를 확인한다.
+        String keyQuery = switch (product) {
+            case "PostgreSQL" -> """
+                select a.attname
+                from pg_catalog.pg_constraint c
+                cross join lateral unnest(c.conkey) with ordinality as k(attnum, position_no)
+                join pg_catalog.pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.attnum
+                where c.conrelid = 'work_request'::regclass
+                  and c.contype = 'u' and c.conname = 'work_request_key'
+                order by k.position_no
+                """;
+            case "MySQL", "MariaDB" -> """
+                select case when sub_part is null then lower(column_name) end
+                from information_schema.statistics
+                where table_schema = database() and table_name = 'work_request'
+                  and index_name = 'work_request_key' and non_unique = 0
+                order by seq_in_index
+                """;
+            default -> """
                 select lower(k.column_name)
                 from information_schema.table_constraints c
                 join information_schema.key_column_usage k
                   on k.table_schema = c.table_schema and k.table_name = c.table_name
                  and k.constraint_name = c.constraint_name
-                where c.table_schema = %s and lower(c.table_name) = 'work_request'
+                where c.table_schema = current_schema() and lower(c.table_name) = 'work_request'
                   and c.constraint_type = 'UNIQUE' and lower(c.constraint_name) = 'work_request_key'
                 order by k.ordinal_position
-                """.formatted(schema), String.class);
+                """;
+        };
+        var key = jdbc.queryForList(keyQuery, String.class);
         if (!key.equals(List.of("applicant", "request_key"))) {
             throw new IllegalStateException("신청자별 중복 신청 방지 제약 조건이 올바르지 않습니다.");
         }

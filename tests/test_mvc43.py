@@ -1,5 +1,6 @@
 import unittest
 
+from verification.runtime.mvc43.priority import MEMBER, loaded
 from verification.runtime.mvc43.run import original_failure, validation_copy
 
 
@@ -24,6 +25,21 @@ FAILURE = '''[INFO] Building org.egovframe.rte.root 4.3.2 [1/5]
 [ERROR]   symbol: class FieldChecks
 [ERROR] -> [Help 1]
 '''
+
+
+class ClassPriorityTest(unittest.TestCase):
+    def test_same_jar_name_requires_exact_first_path_and_single_load(self):
+        paths = ['/center/validation.jar', '/subset/validation.jar']
+        search = f'[search path for class files: /jdk/rt.jar,{",".join(paths)}]\n'
+        first, second = [f'[loading ZipFileIndexFileObject[{path}({MEMBER})]]' for path in paths]
+        self.assertEqual(loaded(search + first, paths), first)
+        for log in (search, search + second, search + first + '\n' + second, search + first + '\n' + first,
+                    search + first.replace('/center/', '/other/center/'),
+                    search + first.replace('FieldChecks.class', 'RteFieldChecks.class'),
+                    search.replace(','.join(paths), ','.join(reversed(paths))) + first,
+                    search + first.replace('[loading ', '[parsing started ')):
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                loaded(log, paths)
 
 
 class ValidationCopyTest(unittest.TestCase):

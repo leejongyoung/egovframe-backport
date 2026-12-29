@@ -12,7 +12,7 @@ from zipfile import BadZipFile
 
 from verification.maven.run import BASELINES, check_versions
 from verification.transition.portal import run as portal_run
-from verification.transition.portal.persistent import run as persistent_run
+from verification.transition.portal.persistent import freeze, run as persistent_run
 from verification.transition.starters import run as starter_run
 
 from . import (cache, catalog, classpath_parity, matrix, phase2, platform_results, provenance, reactor43,
@@ -270,20 +270,41 @@ def portal_evidence(path, starters, revision):
     return evidence
 
 
-def persistence_evidence(path, portal, evidence):
+def portal_proof(path, portal, evidence, option, verify):
     if path is None:
         return None
     if portal is None:
-        raise ValueError('--persistence에는 같은 두 WAR를 빌드한 --portal이 필요합니다.')
-    proof = persistent_run.verify(path, portal)
+        raise ValueError(f'{option}에는 같은 두 WAR를 빌드한 --portal이 필요합니다.')
+    proof = verify(path, portal)
     if (proof['run'] != portal.resolve().name
             or proof['war_sha256'] != {row['phase']: row['war_sha256'] for row in evidence['runs']}):
-        raise ValueError('영속 DB 전환·복원과 포털 실행 또는 WAR 해시 불일치')
+        raise ValueError(f'{option}과 포털 실행 또는 WAR 해시 불일치')
     return proof
 
 
+def freeze_rows(proof):
+    trials = proof['trials']
+    size = len(freeze.MATRIX)
+    rows = ['', '### Beta-2 포털 · 쓰기 중지 후 복귀', '',
+            f'같은 두 WAR의 조합 대조: {len(trials)}/{size} · {"전체" if proof["complete"] else "부분 · 보류"}. '
+            '복구·쓰기 중지 시간은 관측값이며 운영 보장이 아니다.', '']
+    for field, labels in (
+        ('jdk', {jdk: f'JDK {jdk}' for jdk in freeze.JDKS}),
+        ('engine', DB_LABELS),
+        ('cut', {'backup': '백업 직후', 'switch': '조회 전용 전환 후'}),
+    ):
+        counts = Counter(row[field] for row in trials)
+        rows.append('- ' + ' · '.join(f'{label} {counts[key]}/{size // len(labels)}' for key, label in labels.items()))
+    rows.extend(['', '| JDK | DB | 장애 시점 | 복구(ns) | 쓰기 중지(ns) | 손실 | 중복 |',
+                 '| ---: | --- | --- | ---: | ---: | ---: | ---: |'])
+    for row in trials:
+        rows.append(f'| {row["jdk"]} | {DB_LABELS[row["engine"]]} | {row["cut"]} | {row["recovery_ns"]} | '
+                    f'{row["window_ns"]} | {row["lost"]} | {row["duplicates"]} |')
+    return rows
+
+
 def line_review(line, lock, pins, jars, sources, counts, bound, permissions, rebuild, transitions=(), starters=None,
-                portal=None, persistence=None):
+                portal=None, persistence=None, freeze=None):
     tag = phase2.CURRENT[line]
     release = lock['releases'][tag]
     keys = [key for key, tags in pins.items() if tag in tags and not key[1].endswith('-bom')]
@@ -337,6 +358,10 @@ def line_review(line, lock, pins, jars, sources, counts, bound, permissions, reb
             tested = {row['engine'] for row in persistence['engines']}
             missing = ', '.join(label for name, label in DB_LABELS.items() if name not in tested)
             holds.append(f'Beta-2 포털: 영속 DB 전환·복원 미대조 — {missing}.')
+        if freeze is None:
+            holds.append('Beta-2 포털: 쓰기 중지 후 복귀 미대조(`--freeze-run`).')
+        elif not freeze['complete']:
+            holds.append('Beta-2 포털: 쓰기 중지 후 복귀 부분 대조. 한 실행에서 JDK·DB·장애 시점 전체를 확인한다.')
     holds.append(SUPPLIER_HOLDS[line])
     holds.extend(COMMON_HOLDS)
     return dict(line=line, release=release, pairs=pairs, modules=len(keys), counts=counts,
@@ -344,7 +369,7 @@ def line_review(line, lock, pins, jars, sources, counts, bound, permissions, reb
 
 
 def render_line(*, line, release, pairs, modules, counts, bound, platform, permissions, rebuild, phases, holds,
-                portal, persistence):
+                portal, persistence, freeze=None):
     tag = phase2.CURRENT[line]
     total = sum(counts.values(), Counter())
     rights = '미대조'
@@ -399,6 +424,8 @@ def render_line(*, line, release, pairs, modules, counts, bound, platform, permi
             engines = persistence['engines']
             names = ', '.join(DB_LABELS[row['engine']] for row in engines)
             rows.extend(['', f'같은 두 WAR의 영속 DB 전환·복원 통과: {len(engines)}/{len(DB_LABELS)} ({names}).'])
+        if freeze is not None:
+            rows.extend(freeze_rows(freeze))
     if holds:
         rows.extend(['', '### 후보 진입 보류 사유와 재검토 조건', ''])
         for hold in holds:
@@ -423,6 +450,7 @@ class Assessment:
     starters: dict | None = None
     portal: dict | None = None
     persistence: dict | None = None
+    freeze: dict | None = None
 
     @property
     def verified(self):
@@ -435,7 +463,7 @@ class Assessment:
 
 
 def assess(source, *, repository=None, reviews_file=None, rebuild=None, transition=None, starters=None, portal=None,
-           persistence=None):
+           persistence=None, freeze_run=None):
     """계열별 검토 수치와 보류 근거를 한 번만 계산해 문서와 화면에서 공유한다."""
     root = catalog.ROOT
     if not source.is_dir():
@@ -452,7 +480,8 @@ def assess(source, *, repository=None, reviews_file=None, rebuild=None, transiti
     transitions = transition_trials(transition)
     starter_data = starter_run.verify(starters) if starters is not None else None
     portal_data = portal_evidence(portal, starters, lock['releases'][phase2.CURRENT['5.1.0-Beta-2']]['commit'])
-    persistence_data = persistence_evidence(persistence, portal, portal_data)
+    persistence_data = portal_proof(persistence, portal, portal_data, '--persistence', persistent_run.verify)
+    freeze_data = portal_proof(freeze_run, portal, portal_data, '--freeze-run', freeze.verify)
     permissions = permission_counts(pins, repository, reviews_file)
     # 저장된 summary.md나 다른 실행의 통과 표시를 신뢰하지 않는다.
     verification, verified = verification_summary.report(source)
@@ -470,14 +499,15 @@ def assess(source, *, repository=None, reviews_file=None, rebuild=None, transiti
         results.append(line_review(line, lock, pins, tables['.jar'], tables['-sources.jar'],
                                    review_counts(current, decisions, line), bindings.get(line),
                                    permissions.get(tag), runtime.get(tag), transitions, starter_data, portal_data,
-                                   persistence_data))
+                                   persistence_data, freeze_data))
     return Assessment(results, approved, len(notes), len(lock['files']), lock['snapshot_sha256'],
-                      verified, matched, verification, parity, transitions, starter_data, portal_data, persistence_data)
+                      verified, matched, verification, parity, transitions, starter_data, portal_data,
+                      persistence_data, freeze_data)
 
 
 def render(data):
     lines = ['# 내부 릴리스 후보 검토 · 비공식 · 배포 금지', '',
-             f'**Phase 14 · egov.3 후보 진입: {"내부 근거 충족" if data.complete else "보류(HOLD)"}**', '',
+             f'**Phase 15 · egov.3 후보 진입: {"내부 근거 충족" if data.complete else "보류(HOLD)"}**', '',
              '검토서 작성은 승인 기록이 아니다. 후보 채택·외부 전달·배포는 각각 별도 결정이며 이 검사로 허가하지 않는다.', '',
              f'원장 {data.locked_files}개 잠금 대조 · 스냅샷 `{data.snapshot}`', '',
              f'핵심 공개 권고 독립 승인: {data.approved}/{data.total_reviews} (CVE·계열별, 패치 승인 아님)', '',
@@ -497,23 +527,23 @@ def render(data):
     for result in data.lines:
         beta = result['line'] == '5.1.0-Beta-2'
         lines.extend(render_line(**result, portal=data.portal if beta else None,
-                                 persistence=data.persistence if beta else None))
+                                 persistence=data.persistence if beta else None, freeze=data.freeze if beta else None))
     lines.extend(['## 지정 실행 재집계', '', data.verification.removeprefix('# '), data.parity])
     return '\n'.join(lines)
 
 
 def evaluate(source, *, repository=None, reviews_file=None, rebuild=None, transition=None, starters=None, portal=None,
-             persistence=None):
+             persistence=None, freeze_run=None):
     """검토서, 내부 근거 충족 여부, 지정 실행의 통합 검증·의존성·SBOM 대조 통과 여부를 반환한다."""
     data = assess(source, repository=repository, reviews_file=reviews_file, rebuild=rebuild, transition=transition,
-                  starters=starters, portal=portal, persistence=persistence)
+                  starters=starters, portal=portal, persistence=persistence, freeze_run=freeze_run)
     return render(data), data.complete, data.verified
 
 
 def report(source, *, repository=None, reviews_file=None, rebuild=None, transition=None, starters=None, portal=None,
-           persistence=None):
+           persistence=None, freeze_run=None):
     return evaluate(source, repository=repository, reviews_file=reviews_file, rebuild=rebuild, transition=transition,
-                    starters=starters, portal=portal, persistence=persistence)[:2]
+                    starters=starters, portal=portal, persistence=persistence, freeze_run=freeze_run)[:2]
 
 
 def main(argv=None):
@@ -526,12 +556,14 @@ def main(argv=None):
     parser.add_argument('--starters', type=Path, help='Beta-2 네 스타터를 모두 대조한 run-* 디렉터리')
     parser.add_argument('--portal', type=Path, help='Beta-2 포털 기준·이행 후 WAR와 업무 시험 한 실행의 run-* 디렉터리')
     parser.add_argument('--persistence', type=Path, help='같은 --portal의 영속 DB 전환·복원 실행 디렉터리')
+    parser.add_argument('--freeze-run', type=Path, help='같은 --portal의 쓰기 중지 후 복귀 실행 디렉터리')
     parser.add_argument('--output', type=Path, required=True, help='입력 밖의 저장소 build/ 아래 .md')
     parser.add_argument('--strict', action='store_true', help='검토 미완료 시 보고서를 남기고 1로 종료')
     args = parser.parse_args(argv)
     try:
         target = review_packet.local_file(catalog.ROOT, args.output, '.md')
-        inputs = (args.input, args.repository, args.reviews, args.rebuild, args.transition, args.persistence)
+        inputs = (args.input, args.repository, args.reviews, args.rebuild, args.transition, args.persistence,
+                  args.freeze_run)
         if args.transition:
             inputs += (args.transition.parent / 'public/repository',)
         if args.starters:
@@ -541,7 +573,8 @@ def main(argv=None):
         if any(target.is_relative_to(p.resolve()) for p in inputs if p is not None):
             raise ValueError('검증 입력 밖에 검토서를 저장하세요.')
         data = assess(args.input, repository=args.repository, reviews_file=args.reviews, rebuild=args.rebuild,
-                      transition=args.transition, starters=args.starters, portal=args.portal, persistence=args.persistence)
+                      transition=args.transition, starters=args.starters, portal=args.portal, persistence=args.persistence,
+                      freeze_run=args.freeze_run)
         review_packet.save(target, render(data).encode('utf-8'))
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, csv.Error, ET.ParseError, BadZipFile) as exc:
         parser.exit(2, f'후보 검토서 생성 실패: {exc}\n')

@@ -54,6 +54,25 @@ class LetterReviewTests(unittest.TestCase):
             with self.subTest(proposal_changed=proposal != self.proposal), self.assertRaisesRegex(ValueError, 'SHA-256'):
                 letter_review.check_evidence(catalog.ROOT, proposal, supplier)
 
+    def test_technical_tables_bind_each_role_link_and_hash_to_its_group(self):
+        source, binary = (line for line in self.supplier.splitlines()
+                          if line.startswith(('| M43 | [소스 JAR]', '| M43 | [기본 JAR]')))
+        source_hash, binary_hash = source.split('`')[1], binary.split('`')[1]
+        for before, after in (('| V43 |', '| M43 |'), ('| M51 | [MVC POM]', '| M51 | [루트 POM]'),
+                              (source, source.replace('-sources.jar)', '.jar)')),
+                              (source, source.replace('https://', 'http://')),
+                              (source, source + '\n' + source), (binary + '\n', ''),
+                              (source + '\n' + binary, source.replace(source_hash, binary_hash) + '\n'
+                               + binary.replace(binary_hash, source_hash))):
+            with self.subTest(before=before, after=after), self.assertRaisesRegex(ValueError, '기술 문의'):
+                letter_review.check_supplier_tables(catalog.ROOT, self.supplier.replace(before, after, 1))
+
+    def test_root_poms_cannot_trade_tables_even_with_correct_links_and_hashes(self):
+        first, second = (line for line in self.supplier.splitlines() if line.startswith('| 실행환경 | [루트 POM]'))
+        changed = self.supplier.replace(first, 'TEMP').replace(second, first).replace('TEMP', second)
+        with self.assertRaisesRegex(ValueError, '기술 문의'):
+            letter_review.check_evidence(catalog.ROOT, self.proposal, changed)
+
     def test_wrong_bom_or_stale_letter_cannot_back_the_checklist(self):
         for before, after in ((letter_review.BOM, letter_review.POM), (letter_review.LETTER_SHA256, '0' * 64),
                               (briefs.GAV, 'org.egovframe.rte:egovframe-rte-ptl-mvc:5.1.0')):

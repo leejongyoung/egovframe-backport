@@ -9,6 +9,20 @@ const roles = {EDITOR: '신청 담당자', APPROVER: '승인 담당자'};
 const statusNames = {PENDING: '승인 대기', APPROVED: '승인 완료'};
 let profile, sections, requests, csrf;
 let filter = 'ALL';
+let writable = false;
+
+function setAvailability(paused) {
+  writable = paused === false;
+  const banner = byId('availability');
+  if (writable) {
+    banner.textContent = '';
+  } else {
+    const reason = paused === true ? '시스템 전환 중' : '업무 처리 가능 여부를 확인할 수 없습니다.';
+    banner.replaceChildren(node('strong', `${reason} · 조회 전용`),
+      '조회와 파일 내려받기는 가능합니다. 신청, 승인, 첨부, Excel 올리기와 집계는 중단됩니다. 다시 시도하려면 새로고침하세요.');
+  }
+  for (const control of document.querySelectorAll('[data-write]')) control.disabled = !writable;
+}
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -18,6 +32,7 @@ function node(tag, text, className) {
 }
 
 async function read(path, form) {
+  if (form && !writable) throw new Error('조회 전용 상태에서는 변경할 수 없습니다.');
   const upload = form instanceof FormData;
   const response = await fetch(new URL(path, root), {
     method: form ? 'POST' : 'GET',
@@ -30,6 +45,12 @@ async function read(path, form) {
     throw new Error('다시 로그인해 주세요.');
   }
   if (!response.ok) {
+    if (form && response.status === 503 && response.headers.get('Content-Type')?.includes('json')) {
+      if ((await response.json()).paused === true) {
+        setAvailability(true);
+        throw new Error('시스템 전환으로 요청이 처리되지 않았습니다. 지금은 조회만 가능합니다. (503)');
+      }
+    }
     const reason = {400: '입력한 내용을 확인하세요.', 403: '이 작업을 수행할 권한이 없습니다.',
       409: '이미 처리된 신청입니다. 새로고침해 현황을 확인하세요.', 413: '파일 크기 또는 신청 건수 제한을 초과했습니다.'};
     throw new Error(reason[response.status] || `요청을 처리하지 못했습니다. (${response.status})`);
@@ -78,7 +99,7 @@ async function openDetail(item) {
     }
     if (!entries.length) timeline.append(node('li', '기록된 이력이 없습니다.'));
     showAttachment(item.id, entries.some(e => e.action === 'ATTACH'), item.status === 'PENDING');
-    info.textContent = '';
+    info.textContent = !writable && !form.hidden ? '조회 전용 상태에서는 첨부할 수 없습니다.' : '';
   };
   form.dataset.id = item.id;
   form.onsubmit = event => uploadFile(event, path + '/attachment', info, async () => {
@@ -105,7 +126,7 @@ async function uploadFile(event, path, message, onSuccess) {
   } catch (error) {
     message.textContent = error.message;
   } finally {
-    button.disabled = false;
+    button.disabled = !writable;
   }
 }
 
@@ -140,7 +161,7 @@ function bindTools() {
     } catch (error) {
       feedback.textContent = error.message;
     } finally {
-      aggregate.disabled = false;
+      aggregate.disabled = !writable;
     }
   };
 }
@@ -174,6 +195,8 @@ function renderRequests(home) {
     row.append(label, node('span', statusNames[item.status], 'tag ' + item.status));
     if (profile.role === 'APPROVER' && item.status === 'PENDING') {
       const button = node('button', '승인', 'approve');
+      button.dataset.write = '';
+      button.disabled = !writable;
       button.setAttribute('aria-label', `${item.title} 승인`);
       button.onclick = async () => {
         button.disabled = true;
@@ -184,7 +207,7 @@ function renderRequests(home) {
           feedback.textContent = `‘${item.title}’ 신청을 승인했습니다.`;
         } catch (error) {
           feedback.textContent = error.message;
-          button.disabled = false;
+          button.disabled = !writable;
         }
       };
       row.append(button);
@@ -239,7 +262,11 @@ async function init() {
   }
   await bindSession();
   if (login) return;
-  const [me, menu, rows, posts] = await Promise.all(['me', 'menu', 'requests', 'board'].map(key => read('api/' + key)));
+  const [me, menu, rows, posts, availability] = await Promise.all([
+    read('api/me'), read('api/menu'), read('api/requests'), read('api/board'),
+    read('api/availability').catch(() => null)
+  ]);
+  setAvailability(availability?.paused);
   profile = me;
   sections = menu;
   requests = rows;
@@ -290,7 +317,7 @@ async function init() {
     } catch (error) {
       byId('entry-error').textContent = error.message;
     } finally {
-      byId('send').disabled = false;
+      byId('send').disabled = !writable;
     }
   };
   window.addEventListener('hashchange', navigate);

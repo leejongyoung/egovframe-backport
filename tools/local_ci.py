@@ -17,11 +17,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
+if __name__ == '__main__':
+    # -B는 쓰기만 막는다. 실행기의 프로젝트 모듈도 기존 캐시에서 읽지 않는다.
+    sys.pycache_prefix = os.devnull
+
 from . import catalog, module_manifest, provenance, report, review_coverage, review_queue, sbom, sbom_diff, submission
 from .catalog import ROOT
 from .phase2 import CURRENT
 
-BUILD = ROOT / 'build/phase14/02'
+BUILD = ROOT / 'build/phase15/49'
 WORKFLOW = Path('.github/workflows/catalog.yml')
 # 워크플로 변경 시 실행 목록과 필수 산출물을 함께 검토한다. YAML은 실행 입력이 아니다.
 WORKFLOW_SHA256 = '19f06347ae1e2318412ab0ea8474059757c5a2aa761a097d9fdaa16f03ead707'
@@ -109,19 +113,42 @@ def catalog_parity(workflow, steps):
     return {'workflow_sha256': digest, 'commands': len(commands), 'upload_patterns': paths[0].split()}
 
 
+def source_names(entries):
+    # ls-files -t: '?'만 미추적 파일이다. 추적 중인 .github 등은 그대로 검사한다.
+    for entry in entries:
+        raw = entry[2:]
+        parts = raw.split(b'/')
+        if any(part.lower() == b'__pycache__' for part in parts):
+            continue
+        if raw.lower().endswith((b'.pyc', b'.pyo')):
+            raise ValueError(f'독립 Python 바이트코드는 입력할 수 없습니다: {os.fsdecode(raw)}')
+        if entry.startswith(b'? ') and any(part.startswith(b'.') for part in parts):
+            raise ValueError(f'숨김 미추적 파일은 입력할 수 없습니다: {os.fsdecode(raw)}')
+        yield raw
+
+
 def inputs():
-    names = subprocess.check_output(['git', '--no-optional-locks', 'ls-files', '-z', '--cached', '--others',
-                                     '--exclude-standard', '--deduplicate', '--', '.', ':(exclude)build'], cwd=ROOT)
-    return names.rstrip(b'\0').split(b'\0')
+    names = subprocess.check_output(['git', '--no-optional-locks', 'ls-files', '-t', '-z', '--cached', '--others',
+                                     '--exclude-standard', '--', '.', ':(exclude)build'], cwd=ROOT)
+    return source_names(names.removesuffix(b'\0').split(b'\0'))
 
 
-def retained_inputs(work):
+def retained_inputs(work, *, integrations=False):
     def fail(error):
         raise error
 
+    outputs = {work / 'build'}
+    if integrations:
+        from .run_matrix import INTEGRATIONS
+
+        project = work / 'verification'
+        outputs.update((project / 'build', project / '.gradle'))
+        outputs.update(project / name / 'target' for name in ('', *INTEGRATIONS))
     for folder, dirs, files in work.walk(on_error=fail):
-        # Java 빌드와 하위 Python 프로세스가 만드는 캐시는 입력에 포함하지 않는다.
-        dirs[:] = [name for name in dirs if name not in ('build', 'target', '.gradle', '__pycache__')]
+        # 실행 중 생길 수 있는 실제 출력 경로만 제외한다. 다른 위치의 동명 폴더는 입력이다.
+        dirs[:] = [name for name in dirs if folder / name not in outputs]
+        if any(name.casefold() == '__pycache__' for name in dirs):
+            raise ValueError(f'보관 사본의 Python 캐시: {folder.relative_to(work)}')
         for name in files:
             if folder != work or name != 'catalog.md':
                 yield os.fsencode((folder / name).relative_to(work).as_posix())
@@ -144,13 +171,20 @@ def input_digest(root, names, *, copy_to=None):
     return digest.hexdigest()
 
 
+def python_environment():
+    # run_matrix 등이 시작하는 하위 Python에도 같은 캐시 정책을 적용한다.
+    env = {key: value for key, value in os.environ.items() if not key.startswith('PYTHON')}
+    env.update(PYTHONDONTWRITEBYTECODE='1', PYTHONPYCACHEPREFIX=os.devnull, PYTHONNOUSERSITE='1')
+    return env
+
+
 def java_environment(work):
     for name in ('JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS', 'MAVEN_ARGS', 'MAVEN_OPTS', 'GRADLE_OPTS'):
         if os.environ.get(name):
             raise ValueError(f'{name} 설정이 없는 별도 빌드 환경이 필요합니다.')
     home = work.parent / 'home'
     home.mkdir()
-    env = os.environ.copy()
+    env = python_environment()
     data = Path(env.get('XDG_DATA_HOME', Path.home() / '.local/share'))
     env.setdefault('MISE_DATA_DIR', str(data / 'mise'))
     # run_matrix는 Path.home()과 Maven 기본 저장소가 일치해야 한다.
@@ -167,6 +201,8 @@ def artifact(work, pattern):
 
 
 def execute(work, steps, records):
+    env = python_environment()
+    python = [sys.executable, '-E', '-S', '-B', '-X', 'utf8', '-X', f'pycache_prefix={os.devnull}']
     records.extend({'command': step.command, 'status': 'not_run'} for step in steps)
     for step, row in zip(steps, records, strict=True):
         print(f'\n== python {step.command} ==', flush=True)
@@ -174,8 +210,8 @@ def execute(work, steps, records):
         row['status'] = 'failed'
         try:
             tests = step.command.startswith('-m unittest ')
-            result = subprocess.run([sys.executable, '-E', '-S', '-B', '-X', 'utf8', *step.command.split()],
-                                    cwd=work, env=java_environment(work) if step == JAVA else None,
+            result = subprocess.run([*python, *step.command.split()],
+                                    cwd=work, env=java_environment(work) if step == JAVA else env,
                                     stdout=subprocess.PIPE if step.summary else None,
                                     stderr=subprocess.PIPE if tests else None)
             row['exit'] = result.returncode
@@ -276,14 +312,12 @@ def verify_products(work):
         raise ValueError('Catalog 산출물 목록 불일치')
 
 
-def verify(path):
-    path = path.absolute()
-    summary = read_summary(path)
-    work = path.parent / 'work'
+def verify_results(work, summary):
     steps = CATALOG + ((JAVA,) if summary['integrations'] else ())
     verify_steps(work, steps, summary['steps'])
     digest = summary['inputs_sha256']
-    if digest != input_digest(ROOT, inputs()) or digest != input_digest(work, retained_inputs(work)):
+    retained = retained_inputs(work, integrations=summary['integrations'])
+    if digest != input_digest(ROOT, inputs()) or digest != input_digest(work, retained):
         raise ValueError('현재 작업 트리·보관 사본·요약의 입력 지문 불일치')
     verify_products(work)
     if summary['integrations']:
@@ -295,7 +329,13 @@ def verify(path):
             raise ValueError('Java 시험 결과·영수증·보고서 불일치')
         if not classpath_parity.report(output.parent, classpath_parity.plan())[1]:
             raise ValueError('Java 클래스 경로 대조 실패')
-    print(f'로컬 CI 재검증 통과: {len(steps)}단계 · 배포 판단은 별도')
+
+
+def verify(path):
+    path = path.absolute()
+    summary = read_summary(path)
+    verify_results(path.parent / 'work', summary)
+    print(f'로컬 CI 재검증 통과: {len(summary["steps"])}단계 · 배포 판단은 별도')
 
 
 def run(integrations):
@@ -312,8 +352,9 @@ def run(integrations):
         summary['inputs_sha256'] = input_digest(ROOT, inputs(), copy_to=work)
         summary['catalog_parity'] = catalog_parity((work / WORKFLOW).read_text(encoding='utf-8'), CATALOG)
         execute(work, CATALOG + ((JAVA,) if integrations else ()), summary['steps'])
+        verify_results(work, summary)
         summary['status'] = 'passed'
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, csv.Error, RuntimeError, subprocess.CalledProcessError) as exc:
         summary['error'] = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
         raise
     finally:

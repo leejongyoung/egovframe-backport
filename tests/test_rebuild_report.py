@@ -1,13 +1,14 @@
 import hashlib
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
 from zipfile import ZipFile
 
-from tools import cache, jar_compare, phase2, rebuild_report
+from tools import cache, jar_compare, phase2, rebuild_report, repeat_build
 
 
 GROUP = 'org.egovframe.rte'
@@ -79,6 +80,79 @@ class RebuildReportTest(unittest.TestCase):
                              '--repository', str(self.repo), '--output', str(self.markdown),
                              '--json-output', str(self.data)], root=self.root)
         return json.loads(self.data.read_text(encoding='utf-8'))['lines']
+
+    def linux_pair(self, *, second=True):
+        work = self.root / 'pair'
+        name = 'boot-starter'
+        gav = ('org.egovframe.boot', name, '5.1.0')
+        files = {'A.class': b'a', f'META-INF/maven/{gav[0]}/{name}/pom.xml': (self.starter / 'pom.xml').read_bytes()}
+        official = self.pin(files, gav)
+        self.ledgers()
+        release = {'tag': 'v5.1.0-Beta-2', 'sha256': self.digests['v5.1.0-Beta-2'], 'commit': '3' * 40}
+        for arm in ('a', 'b'):
+            run = work / arm
+            shutil.copytree(self.line51, run / 'source')
+            (run / 'build.log').write_text(arm, encoding='ascii')
+            target = run / 'source/Boot/starter/target' / official.name
+            if arm == 'a':
+                target.parent.mkdir()
+                shutil.copyfile(official, target)
+            elif second:
+                jar(target, {**files, 'A.class': b'different'})
+        receipt = {'target': 'line51',
+                   'comparison': repeat_build.compare('line51', work / 'a/source', work / 'b/source', root=self.root)}
+        (work / 'pair.json').write_text(json.dumps(receipt), encoding='utf-8')
+        return 'line51', work, release, self.repo, {':'.join(gav): cache.runtime_pins(self.root)[0]}, self.root
+
+    def projection(self, *, second=True):
+        _, work, release, repo, pins, _ = self.linux_pair(second=second)
+        comparison = json.loads((work / 'pair.json').read_bytes())['comparison']
+        rows = repeat_build.projects(work / 'a/source', release['sha256'])
+        pairs = rebuild_report.pair_rows(work, rows, comparison, repo, pins)
+        return rows, pairs[rows[1].gav]
+
+    def test_original_pair_cannot_use_matching_first_jar_to_hide_different_second(self):
+        rows, pair = self.projection()
+        self.assertEqual(pair['center_match'], {'a': True, 'b': False})
+        self.assertEqual(rows[1].target['sha256'], pair['b']['sha256'])
+        self.assertFalse(rows[1].binary['identical'])
+        self.assertEqual(rebuild_report.summary(rows)['identical'], 0)
+
+    def test_missing_second_jar_blocks_even_if_first_matches_center(self):
+        rows, pair = self.projection(second=False)
+        self.assertEqual(pair['center_match'], {'a': True, 'b': None})
+        self.assertIsNone(rows[1].target)
+        self.assertEqual(rebuild_report.payloads(rows)['missing_targets'], [rows[1].gav])
+        self.assertEqual(rebuild_report.summary(rows)['jar_projects'], 1)
+
+    def test_shared_output_or_log_is_not_a_second_build(self):
+        args = self.linux_pair()
+        work = args[1]
+        for relative in ('source/Boot/starter/target/boot-starter-5.1.0.jar', 'build.log'):
+            with self.subTest(relative=relative):
+                path = work / 'b' / relative
+                original = path.rename(path.with_suffix('.saved'))
+                path.hardlink_to(work / 'a' / relative)
+                with self.assertRaisesRegex(ValueError, '같은 JAR 재사용|독립된 두 원본'):
+                    rebuild_report.original_pair(*args)
+                original.replace(path)
+
+    def test_derived_receipts_cannot_stand_in_for_originals(self):
+        args = self.linux_pair()
+        work = args[1]
+        (work / 'pair.json').write_text('{"mode":"repack"}', encoding='ascii')
+        with self.assertRaisesRegex(ValueError, 'Linux 원본 전체'):
+            rebuild_report.original_pair(*args)
+        (work / 'result.json').write_text('{"comparison":"derived-validation-builds"}', encoding='ascii')
+        with self.assertRaisesRegex(ValueError, 'Validation 보충본'):
+            rebuild_report.original_pair('line43', *args[1:])
+
+    def test_changed_output_disagrees_with_saved_pair(self):
+        args = self.linux_pair()
+        target = Path('source/Boot/starter/target/boot-starter-5.1.0.jar')
+        shutil.copyfile(args[1] / 'a' / target, args[1] / 'b' / target)
+        with self.assertRaisesRegex(ValueError, '기록과 원본 JAR 불일치'):
+            rebuild_report.original_pair(*args)
 
     def test_beta_reference_and_observed_pom_are_separate_from_jar_evidence(self):
         gav = ('org.egovframe.boot', 'boot-starter', '5.1.0')

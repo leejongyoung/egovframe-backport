@@ -2,6 +2,28 @@
 
 **네 태그의 관리 포크는 공개 파일을 대조했지만, 같은 바이트를 다시 만들 수 있는지는 미확인입니다.** 아래 반복 빌드는 포크를 내려받아 쓰는 **실행환경 자체**가 대상입니다. 실행환경 태그의 커밋을 Spring 등 포크의 수정 커밋으로 쓰지 않습니다.
 
+## Phase 15 · 14 — 원본 두 벌과 센터 기본 JAR 59개 대조
+
+**두 벌 모두 센터와 전체 SHA-256이 같은 좌표는 0/59개입니다.** 기존 전체 빌드의 영수증·로그·POM·JAR을 다시 읽어 [후보 검토서](../contribution/candidate.md)용 대조표를 새로 만들었습니다. 이번에 Maven을 실행한 것은 아닙니다. 두 계열과 `egov.3`은 **HOLD**입니다.
+
+| 원본 A·B | Maven 종료 A / B | A ↔ B 일치 / 대상 | 센터 일치 / 생성(A, B 각각) | 좌표별 차단 사유 |
+|---|---:|---:|---:|---|
+| [4.3.2](reproduction43.md) · macOS arm64 `clean package` | 1 / 1 | 27/28 | 0/27 | MVC 양쪽 미생성 1개, 해시 불일치 27개 |
+| [Beta-2](jar-comparison.md) · Linux arm64 `clean verify` | 0 / 0 | 31/31 | 0/31 | 해시 불일치 31개 |
+
+4.3.2는 14차 원본, Beta-2는 9차 Linux 전체 빌드 중 **빌드 전** 복사 권한을 맞춘 마지막 두 벌입니다. `normalized`는 사후 ZIP 표준화가 아닙니다. Validation 보충본, 별도 컴파일과 재포장, 센터 파일로 누락을 채우지 않습니다. Linux는 보관된 두 입력 지문을 대조하며 소스 트리 전체나 공급자의 실제 게시 명령을 인증하지 않습니다.
+
+저장소 루트에서 [대조기](../tools/rebuild_report.py)를 실행합니다. 새 보고서를 만들 때는 아래 `--verify` 대신 `--json-output "$out/rebuild.json"`을 사용합니다(`out=$(mktemp -d build/phase15/14/run-XXXXXXXX)`). 출력은 기존 파일을 덮어쓰지 않습니다.
+
+```sh
+R=build/phase15/14/run-WGx71pWu/rebuild.json
+mise exec python@3.12.16 -- python -B -m tools.rebuild_report --original-pair \
+  --line43 build/phase14/14/run-aO1KCGvR/original --line51 build/phase9/12/line51-normalized \
+  --repository build/phase7/center --verify "$R"
+```
+
+`--verify` 종료 0은 두 실행의 실물로 다시 만든 JSON이 보관본과 일치한다는 뜻입니다. 배포 가능 판정이 아닙니다. 검증한 같은 파일을 `tools.candidate --rebuild "$R"`에 넘깁니다. `lines[].original_pair.modules`의 각 좌표에 A·B 원시 해시와 센터 일치 여부(`center_match`), 후보 검토용으로 선택한 쪽(`selected`)을 남깁니다. 한쪽이라도 없으면 `null`과 누락 판정을 유지하고, 둘 다 생성됐지만 한쪽만 일치하면 불일치 쪽을 사용합니다. 두 벌을 두 좌표로 더하지 않습니다.
+
 ## Phase 14 · 46 — ZIP 세 속성만 통일하면 무엇이 같아지는가
 
 2026-12-29 KST · **Beta-2 Linux 독립 컴파일 두 벌은 센터와 같은 규칙으로 정렬·시각·권한을 통일한 뒤 각각 31/31개가 일치했습니다. 원본 그대로는 각각 0/31개입니다.** macOS 전체 빌드는 두 계열 모두 세 속성을 통일해도 센터와 하나도 일치하지 않았습니다. 정규화 결과는 차이의 범위를 설명할 뿐 배포본 재현에 해당하지 않습니다. 두 계열과 `egov.3` 모두 **HOLD**입니다.
