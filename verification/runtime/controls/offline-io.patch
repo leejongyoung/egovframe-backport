@@ -1,0 +1,19 @@
+--- a/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/FilehandlingServiceTest.java
++++ b/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/FilehandlingServiceTest.java
+@@ -33,4 +33,3 @@
+ import java.io.*;
+-import java.net.URL;
+ import java.nio.charset.StandardCharsets;
+ import java.util.Iterator;
+@@ -401,8 +400,9 @@
+     @Test
+     public void testIOUtils() throws IOException {
+-        InputStream in = new URL("https://commons.apache.org/").openStream();
++        String expected = "IOUtils\n한글 스트림";
++        InputStream in = new ByteArrayInputStream(expected.getBytes(StandardCharsets.UTF_8));
+         try {
+-            assertNotEquals("", IOUtils.toString(in, StandardCharsets.UTF_8));
++            assertEquals(expected, IOUtils.toString(in, StandardCharsets.UTF_8));
+         } finally {
+             IOUtils.closeQuietly(in);
+         }

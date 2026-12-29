@@ -2,12 +2,16 @@
 set -euo pipefail
 web_sql=
 mode=
-if [[ ${1-} == --web || ${1-} == --web-extended ]]; then
+if [[ ${1-} == --web || ${1-} == --web-extended || ${1-} == --transactions ]]; then
     mode=$1
     web_sql="$(dirname "$0")/web.sql"
     shift
 fi
-if (( $# == 0 || EUID == 0 )); then
+if [[ $mode == --transactions && $# != 0 ]]; then
+    echo '트랜잭션 시험은 별도 명령을 받지 않습니다.' >&2
+    exit 2
+fi
+if [[ $EUID == 0 || ( $# == 0 && $mode != --transactions ) ]]; then
     echo '일반 사용자로 실행하세요: bash verification/database/mariadb/run.sh 명령 [인자 ...]' >&2
     exit 2
 fi
@@ -25,6 +29,7 @@ import os
 import pwd
 import re
 import secrets
+import select
 import signal
 import socket
 import subprocess as sp
@@ -36,7 +41,8 @@ from pathlib import Path
 
 prefix = Path(sys.argv[1])
 web_sql = sys.argv[2]
-extended = sys.argv[3] == '--web-extended'
+transactions = sys.argv[3] == '--transactions'
+extended = transactions or sys.argv[3] == '--web-extended'
 admin = pwd.getpwuid(os.geteuid()).pw_name
 if not re.fullmatch(r'[A-Za-z0-9_.-]+', admin):
     sys.exit('소켓 인증에 사용할 로컬 계정 이름을 확인하세요.')
@@ -123,6 +129,32 @@ def check_web(ids):
                 sys.exit(f'MariaDB {record}의 한글 내용·사용 여부·작성자·채번 블록이 맞지 않습니다.')
 
 
+def check_transactions():
+    # 첫 일반 조회에서 스냅숏을 확정한 뒤 다른 연결에서 커밋한다.
+    def snapshot(control, expected):
+        reader.stdin.write(control + b"""
+            SELECT (SELECT NEXT_ID FROM IDS WHERE TABLE_NAME='SAMPLE'),
+                   (SELECT COUNT(*) FROM BOARD_AUDIT);
+        """)
+        reader.stdin.flush()
+        if not select.select([reader.stdout], [], [], 5)[0] or reader.stdout.readline() != expected:
+            sys.exit('MariaDB 반복 읽기에서 채번 또는 이력 건수가 맞지 않습니다.')
+
+    script = Path(web_sql).with_name('transactions.sql').read_bytes()
+    with child([*client, '--unbuffered', db], cwd=work, env=db_env,
+               stdin=sp.PIPE, stdout=sp.PIPE) as reader:
+        snapshot(b'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; START TRANSACTION;', b'115\t0\n')
+        writer = sp.run([*client, db], cwd=work, env=db_env, input=script, timeout=10)
+        if writer.returncode:
+            sys.exit('MariaDB 트랜잭션·검색 SQL 시험에 실패했습니다.')
+        check_web((115,))
+        snapshot(b'', b'115\t0\n')
+        snapshot(b'COMMIT;', b'125\t3\n')
+        reader.stdin.close()
+        if wait(reader, server, time.monotonic() + 5):
+            sys.exit('MariaDB 반복 읽기 연결이 실패했습니다.')
+
+
 with tempfile.TemporaryDirectory(dir='/tmp', prefix='egov-mariadb-') as work:
     # 소켓 경로 길이를 제한하고, 설정 파일 외에 MYSQL_* 등 환경 변수도 차단한다.
     db_env = dict(HOME=work, TMPDIR=work, PATH='/usr/bin:/bin', LC_ALL='C')
@@ -135,12 +167,16 @@ with tempfile.TemporaryDirectory(dir='/tmp', prefix='egov-mariadb-') as work:
         if wait(installer, deadline=time.monotonic() + 60):
             sys.exit('MariaDB 시스템 테이블을 초기화하지 못했습니다.')
 
-    with socket.socket() as reservation:
-        reservation.bind(('127.0.0.1', 0))
-        port = reservation.getsockname()[1]
+    if transactions:
+        network = ['--skip-networking']
+    else:
+        with socket.socket() as reservation:
+            reservation.bind(('127.0.0.1', 0))
+            port = reservation.getsockname()[1]
+        network = ['--bind-address=127.0.0.1', f'--port={port}']
     sock = Path(work) / 'db.sock'
     daemon = [prefix / 'bin/mariadbd', *common, f'--socket={sock}', f'--pid-file={work}/db.pid',
-              '--bind-address=127.0.0.1', f'--port={port}', '--skip-name-resolve',
+              *network, '--skip-name-resolve',
               '--default-storage-engine=InnoDB', '--local-infile=0']
     client = [prefix / 'bin/mariadb', '--no-defaults', '--protocol=socket', f'--socket={sock}',
               f'--user={admin}', '--default-character-set=utf8mb4', '--batch',
@@ -153,28 +189,28 @@ with tempfile.TemporaryDirectory(dir='/tmp', prefix='egov-mariadb-') as work:
             if time.monotonic() >= deadline:
                 sys.exit('MariaDB 소켓 인증 또는 서버 준비 시간이 초과되었습니다.')
             if sock.is_socket():
+                probe, expected = ('@@skip_networking', 1) if transactions else ('@@port', port)
                 ready = sp.run(client, cwd=work, env=db_env, capture_output=True, timeout=5,
-                               input=b'SELECT @@port, @@default_storage_engine;\n')
+                               input=f'SELECT {probe}, @@default_storage_engine;\n'.encode())
                 if not ready.returncode:
-                    if ready.stdout.strip() != f'{port}\tInnoDB'.encode():
+                    if ready.stdout.strip() != f'{expected}\tInnoDB'.encode():
                         sys.exit('임시 MariaDB의 포트 또는 저장 엔진이 일치하지 않습니다.')
                     break
             time.sleep(0.1)
 
         db = 'egov' + secrets.token_hex(8)
-        user = 'jdbc' + secrets.token_hex(6)
-        password = secrets.token_hex(32)
-        account = f"'{user}'@'127.0.0.1'"
-        sql = f"""CREATE DATABASE {db} CHARACTER SET utf8mb4;
-CREATE USER {account} IDENTIFIED BY '{password}';
-"""
+        sql = f"CREATE DATABASE {db} CHARACTER SET utf8mb4;\n"
+        if not transactions:
+            user = 'jdbc' + secrets.token_hex(6)
+            password = secrets.token_hex(32)
+            account = f"'{user}'@'127.0.0.1'"
+            sql += f"CREATE USER {account} IDENTIFIED BY '{password}';\n"
         if web_sql:
             sql += f"USE {db};\nSET @extended = {int(extended)};\n" + Path(web_sql).read_text(encoding='utf-8')
-            sql += f"""
-SET GLOBAL sql_mode = CONCAT(@@GLOBAL.sql_mode, ',PIPES_AS_CONCAT');
-GRANT SELECT, INSERT, UPDATE, DELETE ON {db}.SAMPLE TO {account};
-GRANT SELECT, UPDATE ON {db}.IDS TO {account};
-"""
+            sql += "\nSET GLOBAL sql_mode = CONCAT(@@GLOBAL.sql_mode, ',PIPES_AS_CONCAT');\n"
+            if not transactions:
+                sql += f"GRANT SELECT, INSERT, UPDATE, DELETE ON {db}.SAMPLE TO {account};\n"
+                sql += f"GRANT SELECT, UPDATE ON {db}.IDS TO {account};\n"
         else:
             sql += f"GRANT CREATE, DROP, SELECT, INSERT, UPDATE, DELETE ON {db}.visit TO {account};"
         # SQL 오류 메시지에는 비밀번호가 포함될 수 있으므로 출력하지 않는다.
@@ -183,18 +219,24 @@ GRANT SELECT, UPDATE ON {db}.IDS TO {account};
         if setup.returncode:
             sys.exit('MariaDB 시험 DB·계정·테이블 권한 설정에 실패했습니다.')
         check_running(server)
-        key = 'WEB_DB_' if web_sql else 'EGOV_DB_'
-        env = os.environ.copy()
-        env[key + 'URL'] = f'jdbc:mariadb://127.0.0.1:{port}/{db}'
-        env[key + 'USER'] = user
-        env[key + 'PASSWORD'] = password
         if extended:
             check_web(())
             print('MariaDB: 한글·4바이트 문자 경계, 중복 키·제목 길이 제약, 게시글·채번·이력 롤백 확인', flush=True)
-        with child(sys.argv[4:], env=env, stdin=3) as command:
-            status = wait(command, server)
+        if transactions:
+            check_transactions()
             check_running(server)
-        if web_sql and status == 0:
+            print('MariaDB: 검색·페이지 구분, 문장 취소·저장점 복원, 커밋·반복 읽기 확인')
+            status = 0
+        else:
+            key = 'WEB_DB_' if web_sql else 'EGOV_DB_'
+            env = os.environ.copy()
+            env[key + 'URL'] = f'jdbc:mariadb://127.0.0.1:{port}/{db}'
+            env[key + 'USER'] = user
+            env[key + 'PASSWORD'] = password
+            with child(sys.argv[4:], env=env, stdin=3) as command:
+                status = wait(command, server)
+                check_running(server)
+        if web_sql and not transactions and status == 0:
             ids = (115, 125) if extended else (115,)
             check_web(ids)
             records = ', '.join(f'SAMPLE-{number:05d}' for number in ids)

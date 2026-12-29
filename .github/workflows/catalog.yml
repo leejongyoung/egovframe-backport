@@ -38,8 +38,11 @@ jobs:
           python3 -m tools.submission --output build/phase5/submission.zip
           python3 -m tools.publication --verify build/phase5/submission.zip
       - run: python3 -m unittest discover -s tests
-      - name: Check standalone assembly and isolated container evidence
-        run: python3 -m unittest verification.runtime.validation.test_build verification.runtime.container.test_run
+      - name: Check historical inputs, compilation and isolated container evidence
+        run: |
+          python3 -m unittest verification.runtime.validation.test_build verification.runtime.validation.test_recipe \
+            verification.runtime.validation.test_options verification.runtime.fieldchecks.test_check \
+            verification.runtime.container.test_run verification.maven.test_maven
       - run: python3 tools/catalog.py summary
       - name: Generate managed inventory SBOMs
         run: python3 -m tools.sbom --output build/sbom

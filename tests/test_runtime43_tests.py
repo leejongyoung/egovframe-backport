@@ -1,8 +1,9 @@
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.runtime43_tests import project, reactor, reactor43
+from tools.runtime43_tests import PARAMETERIZED, project, reactor, reactor43, rebuilt_classes, recovery43, validation_inputs
 
 
 class Surefire43Test(unittest.TestCase):
@@ -44,6 +45,41 @@ class Surefire43Test(unittest.TestCase):
         self.assertEqual((1, 1, 1), (row['passed'], row['skipped'], row['errors']))
         self.assertTrue(row['exceptions'][1]['environment_signal'])
         self.assertEqual({}, row['missing'])
+
+    def test_runner_error_does_not_turn_an_unrelated_case_into_a_pass(self):
+        self.write_suite([('initializationError', '<error/>')], tests=1, errors=1)
+        row = project(self.root, self.module, self.build, strict=True)
+        self.assertEqual(self.module['suites'], row['missing'])
+        self.assertEqual(0, row['passed'])
+        self.write_suite([('initializationError', '<error/>'), ('unknown', '')], errors=1)
+        with self.assertRaisesRegex(ValueError, '메서드'):
+            project(self.root, self.module, self.build, strict=True)
+
+    def test_service_run_rejects_partial_parameter_list_and_invented_instances(self):
+        self.write_suite([('one[0]', ''), ('two', '')])
+        with self.assertRaisesRegex(ValueError, '매개변수'):
+            project(self.root, self.module, self.build, strict=True)
+        self.write_suite([('vector[1]', '')], tests=1)
+        renamed = self.xml.with_name(f'TEST-{PARAMETERIZED}.xml')
+        renamed.write_text(self.xml.read_text(encoding='utf-8').replace('example.SampleTest', PARAMETERIZED),
+                           encoding='utf-8')
+        self.xml.unlink()
+        self.module['suites'] = {PARAMETERIZED: ['vector']}
+        with self.assertRaisesRegex(ValueError, '매개변수'):
+            project(self.root, self.module, self.build, strict=True)
+
+    def test_services_require_matching_class_bytes_not_just_the_rebuild_label(self):
+        source = self.root / 'source43'
+        target = source / 'target/classes'
+        field = target / (validation_inputs.FIELD + '.class')
+        field.parent.mkdir(parents=True)
+        field.write_bytes(b'\xca\xfe\xba\xbe')
+        prepared = {'commit': recovery43.COMMIT, 'derived': True,
+                    'supplement': {'kind': 'javac', 'module_sha256': validation_inputs.MODULE_SHA256,
+                                   'classes': 1, 'tree_sha256': {'classes': '0' * 64}}}
+        (self.root / 'prepared.json').write_text(json.dumps(prepared), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, '불일치'):
+            rebuilt_classes(source, target)
 
     def test_enclosed_runner_requires_the_declaring_inner_class(self):
         self.module['enclosed'] = {'example.SampleTest': {'one': 'example.SampleTest$Inner'}}
@@ -90,6 +126,17 @@ class Reactor43Test(unittest.TestCase):
         result, builds = reactor(self.log, self.modules, 1)
         self.assertEqual('FAILURE', result)
         self.assertEqual('testCompile', builds['sample']['reason'])
+        self.assertEqual('SKIPPED', builds['dependent']['reactor'])
+
+    def test_service_clean_evidence_tracks_only_started_projects(self):
+        with self.assertRaisesRegex(ValueError, 'clean'):
+            reactor(self.log, self.modules, 1, require_clean=True)
+        text = self.log
+        for name in (reactor43.ROOT, 'sample'):
+            marker = f'[INFO] Building {name} 4.3.2'
+            line = next(line for line in text.splitlines() if line.startswith(marker))
+            text = text.replace(line, f'{line}\n[INFO] --- clean:3.2.0:clean (default-clean) @ {name} ---')
+        _, builds = reactor(text, self.modules, 1, require_clean=True)
         self.assertEqual('SKIPPED', builds['dependent']['reactor'])
 
     def test_dependent_skip_does_not_advance_the_next_build_number(self):

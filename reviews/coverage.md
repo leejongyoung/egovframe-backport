@@ -10,6 +10,30 @@
 
 같은 권고라도 두 계열의 근거를 합치지 않는다. 공통 31건은 두 번, 두 번째 계열만 대상인 7건은 한 번 센다. [Boot](boot.md), [이전 권고](../advisories/prior.csv), [공식 조치 이력](../history/official.csv)은 이 집계에 포함하지 않는다.
 
+## 역할별 검토 대기열
+
+2026-12-29에 아래 여섯 표의 **Spring 원문 링크·관리 계열 수정판·OSS 수정판**을 원장과 대조했다. 원장과 연결된 행은 69개다. 같은 계열의 수정판은 모두 **Enterprise 전용**이고 OSS 열은 다른 계열의 공개판이다. 어느 쪽도 센터 `-egov.2`에 수정이 들어갔다는 근거가 아니다.
+
+| 배정할 역할 | 4.3.2 대기 (HIGH) | 5.1.0-Beta-2 대기 (HIGH) | 먼저 준비할 자료 |
+| --- | ---: | ---: | --- |
+| 메시지 연계 담당자 | [Integration 5.5](integration-5.md) 11 (4) | [Integration 6.5](integration-6.md) 15 (6) | 실제 선택된 어댑터와 메시지 흐름 명세 |
+| 애플리케이션 구성 담당자 | [Framework 5.3](framework-53.md) 16 (2) | [Framework 6.2](framework-62.md) 19 (2) | 웹 구성·바인딩·표현식 등 사용 기능의 설정 |
+| 인증·인가 설정 담당자 | [Security 5.8](security-5.md) 4 (1) | [Security 6.5](security-6.md) 4 (1) | 인증 경로별 정책과 적용한 변환기·매처 |
+| 합계 | **31 (7)** | **38 (9)** | **독립 검토 기록 필요 69건** |
+
+저장소 루트에서 Python 3.12 이상으로 실행한다. 네트워크 연결 없이 현재 원장과 표를 검사하고 `build/` 아래에 조회용 CSV를 만든다.
+
+```sh
+python3 -m tools.review_coverage --output build/phase10/23/coverage.csv
+```
+
+1. `history_problem`이 있으면 그 사유부터 확인한다. 공개 목록을 함께 대조했다면 `recheck`도 본다. 이번에는 [이전 수집본](../advisories/evidence.md)을 다시 사용한 결과 69건 모두 `same`, 재확인 사유 0건이었다. 새 원격 조회 결과는 아니다.
+2. `role`과 `line`을 고른다. 현재 `state=pending` 중 `severity=HIGH`인 **16건**부터 배정하고 나머지 53건도 같은 방식으로 진행한다. `role`은 추천 역할이지 배정 기록이 아니다. `condition`과 `check`를 실제 배포 명세에 대조하고 `remaining`에 필요한 근거를 준비한다.
+3. `fix_evidence`는 위 표 중 해당 권고의 행(`파일#L줄번호`)이다. `advisory`의 버전 표에서 `range`와 `fixes`를 확인하고, `oss_fixes`는 별도로 대조한다. 예를 들어 [CVE-2026-59331](https://spring.io/security/cve-2026-59331/)은 4.3.2에서 `5.8.29`, Beta-2에서 `6.5.13`이 구독 수정판이다. `7.1.3 / 7.0.9`는 OSS 전환 검토용이지 현재 BOM에 넣을 버전이 아니다.
+4. `independent_review=pending`이면 담당자와 다른 검토자가 [같은 계열의 근거와 PR](README.md#담당자와-독립-검토자의-이력)을 확인해야 한다. 상태가 `reviewed`여도 담당자 이력만으로는 바뀌지 않는다. `recorded`는 현재 상태·근거 해시와 맞는 독립 승인 이력이 있다는 뜻일 뿐이다. PR의 실제 승인이나 배포 판단은 별도다.
+
+도구는 조건표와 여섯 표의 후보 행이 `(cve, line)`마다 하나씩인지, 첫 열의 Spring 링크와 마지막 세 열의 구독 수정판·OSS 수정판·정상 업무 확인 자료를 검사한다. 확인 자료는 기재 여부만 본다. [잠금 명세](../artifacts/evidence-lock.json)와 태그·관리 좌표·POM 등 저장소 안의 원장도 대조한다. 표와 원장이 일치해도 원문을 직접 읽은 독립 검토를 대신하지 않는다.
+
 ## 바뀐 근거부터 찾기
 
 - **14:40** [Spring 공개 목록](https://spring.io/page-data/security/page-data.json)을 다시 받아 [이전 대조](../advisories/evidence.md)의 정규화본과 비교했다. 두 입력의 SHA-256은 `d8ff425f24fe1aaa97c5513f6a947dc54a4cbbf7a43e736f8be3eea01d239d6c`로 같았다. 기존 38건 중 정정된 구조화 항목은 0건이었다. 4.3.2 **31/31**, Beta-2 **38/38**이 원장과 일치했고 차이·제한·누락, 검토 이력 불일치도 각각 0건이었다. 두 입력 사이에 개별 권고 본문까지 같았다는 뜻은 아니다.
@@ -18,13 +42,13 @@
 새로 수집할 때는 `tools.sync --online`에 **새 경로**를 지정한다. 이미 받은 정규화 JSON이 있으면 첫 명령을 생략한다. `--previous`는 이전 파일을 보관한 경우에만 지정한다. 나머지 명령은 오프라인이다.
 
 ```sh
-python3 -m tools.sync --online --output build/phase9/38/public-spring.json
-python3 -m tools.review_coverage --input build/phase9/38/public-spring.json \
-  --previous build/phase8/13/public-spring.json --output build/phase9/38/coverage.csv
+python3 -m tools.sync --online --output build/phase10/23/public-spring.json
+python3 -m tools.review_coverage --input build/phase10/23/public-spring.json \
+  --previous build/phase9/38/public-spring.json --output build/phase10/23/refresh.csv
 python3 -m tools.reviews check
 ```
 
-`--input`을 지정하면 기존 열 뒤에 아래 정보가 붙는다. 먼저 **`recheck`가 비어 있지 않은 행**을 골라 같은 `(cve, line)`의 `advisory`·`check`와 대조한다. 사유가 여러 개면 모두 확인한다. 현재는 0건이므로 위 표의 대기 69건을 [담당 범위별로 배정](README.md#담당자별로-나눠-보기)한다.
+`--input`을 지정하면 기본 이력 검사에 공개 목록 대조가 추가된다. 먼저 **`recheck`가 비어 있지 않은 행**을 골라 같은 `(cve, line)`의 `advisory`·`check`와 대조한다. 사유가 여러 개면 모두 확인한다. 9차 대조를 그대로 재현할 때는 첫 명령을 생략하고 `--input build/phase9/38/public-spring.json --previous build/phase8/13/public-spring.json`을 쓴다.
 
 | 열 | 읽는 방법 |
 | --- | --- |
@@ -38,13 +62,7 @@ python3 -m tools.reviews check
 
 ## 한 건의 근거를 따라가기
 
-저장소 루트에서 Python 3.12 이상으로 실행한다. 네트워크 연결은 필요 없다.
-
-```sh
-python3 -m tools.review_coverage --output build/phase7/coverage.csv
-```
-
-[검토 대기열](README.md)은 담당 범위·등급·버전 범위·수정판을 찾을 때 쓴다. `coverage.csv`는 **같은 `(cve, line)`에서 어떤 문서까지 연결되고 무엇이 더 필요한지** 보여 준다. 화면에는 계열별·전체 상태 수를 표시한다. 미완료는 전체에서 `reviewed`만 뺀 수로, 보류를 포함하되 대기와 따로 센다.
+`coverage.csv`는 **같은 `(cve, line)`에서 어떤 문서까지 연결되고 무엇이 더 필요한지** [검토 대기열](README.md)과 같은 순서로 보여 준다. 화면의 미완료는 전체에서 `reviewed`만 뺀 수로, 보류를 포함하되 대기와 따로 센다. 독립 검토가 남은 건수와는 다를 수 있다.
 
 1. `advisory`에서 공개 원문을, `runtime_source`에서 [해당 태그의 관리 버전](../compatibility/runtime.csv)을 찾는다. `coordinates`는 모듈마다 버전을 붙인 Maven 좌표다. [권고 원장](../advisories/egov.3.csv)의 계열별 버전 출처가 각 좌표의 [BOM 원문](../compatibility/bom.csv)과 일치해야 `bom_source`로 표시한다. 이는 저장소 안의 값 비교이며 원격 문서의 최신성 검사가 아니다.
 2. `check`는 [Framework](framework.csv)·[Security](security.csv)·[Integration](integration.csv) 조건표의 해당 계열 질문이다. 담당자는 필요한 설정 문서·배포 명세에서 확인한 사실과 미확인 사항을 나눈다. `reason`과 `decision_source`는 같은 계열의 상태 기록에서만 가져온다. 빈 출처를 권고나 BOM 주소로 채우지 않는다.

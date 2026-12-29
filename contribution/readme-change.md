@@ -12,23 +12,41 @@
 | `refs/heads/contribution` | 공식 원격 조회에 해당 행이 없었습니다. [기준 커밋의 CI](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/.github/workflows/ci.yml#L4-L8)는 `contribution` 푸시와 이 브랜치 대상 PR을 지정합니다. 포크에 같은 이름의 브랜치가 있어도 공식 제출 대상으로 삼지 않으며 `main`의 CI 통과로 해석하지 않습니다. |
 | `5.1.x` · `v5.1.0-Beta-2` | 둘 다 [617153f5854ed707b93a3783f2b95743035460b1](https://github.com/eGovFramework/egovframe-runtime/commit/617153f5854ed707b93a3783f2b95743035460b1)입니다. `main`과 [파일 트리](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/trees/e243504ce9e6cde056ee5866a3275cf84ab685c1?recursive=1)는 같지만 커밋은 다릅니다. 태그는 본문에 인용한 POM의 기준이지 분기점이 아닙니다. |
 
-**제출 준비 직전에 공식 원격을 다시 조회합니다.** 보관본에는 일부 브랜치만 있어 `contribution` 유무를 판정할 수 없습니다. 아래 명령은 저장소 루트에서 공개 참조를 조회하고, 이번 시험에 쓴 [cmarkgfm](https://pypi.org/project/cmarkgfm/2025.10.22/)을 별도 경로에 설치한 뒤 임시 작업 트리에서 패치와 렌더링 결과를 대조합니다. 원문이나 패치를 렌더링 서비스에 보내지 않습니다.
+2026-12-29 [공식 `main`의 README](https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/main/README.md)를 따로 받아 아래 원문 SHA-256과 일치하는지 확인했습니다. [#503 공개 기록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)은 열린 상태이고 댓글은 0건이었습니다. **제출 보류:** 소스 위치 예시를 넣을지, 어느 브랜치와 시험 기준을 적용할지 아직 합의되지 않았습니다.
+
+## 원격과 커밋 전 변경을 함께 확인하기
+
+보관본에는 일부 브랜치만 있어 `contribution` 유무를 판정할 수 없습니다. `--preflight`는 로컬 적용·렌더링 검사 후 [공식 원격](https://github.com/eGovFramework/egovframe-runtime)에 `git ls-remote --symref`로 직접 질의합니다. 원문이나 패치를 렌더링 서비스에 보내지 않습니다. `--staged`를 함께 쓰면 **지정한 사본의 실제 인덱스**도 대조합니다.
+
+아래는 제출 작업 사본이 없어도 시험할 수 있는 절차입니다. 비공개 저장소 루트에서 Python 3.12와 아래 보관본을 사용합니다. [cmarkgfm](https://pypi.org/project/cmarkgfm/2025.10.22/)은 별도 경로에 설치합니다. 빈 임시 저장소에 보관본을 읽기 전용 객체 공급원으로 연결하고, 원격 연결이나 커밋 없이 분기점과 패치 적용 상태만 재현합니다.
 
 ```sh
 (
   set -eu
-  mkdir -p build/phase9/31
-  out=$(mktemp -d build/phase9/31/check-XXXXXXXX)
-  git ls-remote --symref https://github.com/eGovFramework/egovframe-runtime.git \
-    HEAD refs/heads/main refs/heads/contribution refs/heads/5.1.x \
-    refs/tags/v5.1.0-Beta-2 'refs/tags/v5.1.0-Beta-2^{}' > "$out/refs"
-  python3 -m pip install --only-binary=:all: --target "$out/renderer" cmarkgfm==2025.10.22
-  TMPDIR="$PWD/$out" PYTHONPATH="$out/renderer" python3 -m tools.readme_trial \
-    --git-dir build/phase5/runtime/objects.git --remote-refs "$out/refs" --render
+  mkdir -p build/phase10/37
+  out=$(mktemp -d "$PWD/build/phase10/37/check-XXXXXXXX")
+  export TMPDIR="$out" PYTHONPATH="$out/renderer"
+  python3 -m pip install --no-cache-dir --only-binary=:all: --target "$PYTHONPATH" cmarkgfm==2025.10.22
+  archive="$PWD/build/phase5/runtime/objects.git"
+  base=89b47b26edfc57d2033fe04412ddd9e45960fd31
+  copy="$out/trial"
+  export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_LAZY_FETCH=1
+  export GIT_NO_REPLACE_OBJECTS=1 GIT_ALLOW_PROTOCOL=''
+  git init --quiet --template= --object-format=sha1 -b docs/503-maven-sources "$copy"
+  printf '%s\n' "$archive/objects" > "$copy/.git/objects/info/alternates"
+  git -C "$copy" update-ref refs/remotes/upstream/main "$base"
+  git -C "$copy" update-ref HEAD "$base"
+  git -C "$copy" read-tree -mu "$base"
+  git -C "$copy" apply --index --whitespace=error "$PWD/contribution/runtime-readme.patch"
+  python3 -m tools.readme_trial --git-dir "$archive" --preflight --staged "$copy"
+  printf '시험 경로: %s\n' "$out"
 )
 ```
 
-`--remote-refs`는 조회 결과의 다섯 행을 순서와 관계없이 대조합니다. 기본 브랜치 변경, 같은 트리의 다른 커밋, `contribution` 등장, 행 누락·중복도 불일치입니다. 파일만으로는 조회 시점이나 출처를 보증할 수 없습니다. 조회에 실패하거나 결과가 다르면 제출 준비를 멈추고 [새 원문을 별도 경로에 받아](../upstream/runtime.md#별도-디렉터리에-원문-받기) 대상과 기여 안내, 예시 중복 여부, 삽입 위치와 링크를 재검토합니다.
+**2026-12-29 재현 결과:** 공식 원격 참조는 기준표와 같았고 임시 사본의 커밋 전 인덱스에는 검토한 README 변경만 있었습니다. 아래 적용 후 트리와 렌더링된 링크 검사도 통과했습니다. 실제 제출용 커밋이나 공개 브랜치를 만들지 않았습니다.
+
+- 원격에서 `HEAD`의 대상과 커밋, `main`, `5.1.x`, `v5.1.0-Beta-2`의 다섯 행을 순서와 관계없이 대조합니다. 기본 브랜치 변경, 같은 트리의 다른 커밋, `contribution` 등장, 태그의 별도 역참조 행, 누락·중복도 불일치입니다.
+- 조회에 실패하거나 결과가 다르면 제출 준비를 멈추고 [새 원문을 별도 경로에 받아](../upstream/runtime.md#별도-디렉터리에-원문-받기) 대상과 기여 안내, 예시 중복 여부, 삽입 위치와 링크를 재검토합니다. `--remote-refs 파일`은 과거 조회 결과를 오프라인에서 대조하는 용도입니다. 시점과 출처를 보증하지 않으므로 `--preflight`와 함께 쓰거나 실시간 조회 대신 쓸 수 없습니다.
 
 ## 오프라인 적용 시험
 
@@ -50,7 +68,7 @@ python3 -m tools.readme_trial --git-dir "$dir/objects.git"
 
 보관본의 `refs/heads/main`과 고정 커밋, 적용 전 트리 ID와 두 입력 해시를 대조합니다. 전체 파일 객체의 크기를 확인한 뒤 빈 임시 저장소에서 `git read-tree -m -u`로 기준 트리 전체를 꺼냅니다. `git apply --index --whitespace=error`로 파일과 인덱스에 함께 적용했습니다. **`git diff --cached --check`를 통과했고 `git diff-files`에 남은 차이는 없었습니다.** `git diff-tree -r`로 적용 전후 전체를 비교하고, 작업 트리의 README가 예시 7줄만 삽입한 원문과 바이트 단위로 같은지 확인합니다. 누락된 객체, 문맥 불일치, 예상 밖의 경로·모드·내용 변경이 있으면 실패합니다.
 
-새 객체와 인덱스, 작업 사본은 임시 저장소와 함께 삭제합니다. 위 트리 ID는 파일 상태의 비교값이지 공개 커밋이 아닙니다. `tools.readme_trial`은 보관본·기존 인덱스·작업 트리를 바꾸거나 네트워크에 접속하지 않습니다. 기본 실행만으로는 원격 참조나 렌더링을 확인하지 않습니다.
+도구가 만든 임시 저장소는 실행 후 삭제됩니다. 별도로 만든 `trial` 사본은 남습니다. 위 트리 ID는 파일 상태의 비교값이지 공개 커밋이 아닙니다. `tools.readme_trial`은 보관본·기존 인덱스·작업 트리를 변경하지 않습니다. 기본 실행은 오프라인이며 원격 참조나 렌더링을 확인하지 않습니다.
 
 ## 렌더링과 링크 확인 · 2026-12-29 KST
 
@@ -63,9 +81,9 @@ python3 -m tools.readme_trial --git-dir "$dir/objects.git"
 ```sh
 (
   set -eu
-  mkdir -p build/phase9/31
-  out=$(mktemp -d build/phase9/31/preview-XXXXXXXX)
-  python3 -m tools.readme_trial --git-dir "$dir/objects.git" --preview > "$out/after.md"
+  mkdir -p build/phase10/37
+  out=$(mktemp -d "$PWD/build/phase10/37/preview-XXXXXXXX")
+  TMPDIR="$out" python3 -m tools.readme_trial --git-dir "$dir/objects.git" --preview > "$out/after.md"
   GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= GIT_NO_REPLACE_OBJECTS=1 \
     git -C "$dir/objects.git" cat-file blob 89b47b26edfc57d2033fe04412ddd9e45960fd31:README.md > "$out/before.md"
   echo "$out"
@@ -85,4 +103,22 @@ python3 -m tools.readme_trial --git-dir "$dir/objects.git"
 
 [공식 기여 안내](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#L472-L479)에 따라 [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)에서 소스 위치 예시의 범위·대상·시험 요건을 먼저 협의합니다. 변경 이력 공개까지 해결한 것이 아니므로 `Refs #503`으로만 연결합니다. 문서 변경에 시험 면제가 명시돼 있지 않습니다. [PR 양식](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/.github/pull_request_template.md)에 맞춰 실제 수행한 시험과 브라우저·화면 자료, 미실행 사유를 구분합니다.
 
-`main`으로 합의한 경우 [포크 작업 절차](fork.md)에 따라 `upstream/main`에서 새로 분기한 `docs/503-maven-sources`에 **패치 한 건만** 적용합니다. 별도 사본에서 `git diff --cached --check`를 통과하고 `git write-tree`가 위 적용 후 ID와 일치해야 합니다. 다르면 원인을 확인할 때까지 중단합니다. 비공개 이력·검토 ZIP·로그는 옮기지 않으며 [공개 승인](approval.md) 전에는 댓글·포크 게시·PR·첨부물 공개를 진행하지 않습니다.
+`main`으로 합의한 경우 [포크 작업 절차](fork.md)에 따라 `upstream/main`에서 새로 분기한 `docs/503-maven-sources`에 **패치 한 건만** 적용합니다. 위 임시 `trial`이 아니라 실제 제출용 사본을 지정합니다. 아래 명령은 비공개 저장소 루트에서 `out`을 위 시험 경로로, `copy`를 제출용 사본의 절대 경로로 설정한 뒤 **각 단계에서 해당 명령만** 실행합니다.
+
+```sh
+# 커밋 전: git diff --cached --check와 변경 내용 검토 후
+TMPDIR="$out" PYTHONPATH="$out/renderer" python3 -m tools.readme_trial \
+  --git-dir build/phase5/runtime/objects.git --preflight --staged "$copy"
+
+# 별도로 한 커밋을 준비한 후: 공개 여부를 결정하기 직전
+TMPDIR="$out" PYTHONPATH="$out/renderer" python3 -m tools.readme_trial \
+  --git-dir build/phase5/runtime/objects.git --preflight --committed "$copy"
+```
+
+| 시점 | 중단 조건 |
+| --- | --- |
+| 공통 | 공식 원격 조회 불일치·실패, 사본의 `upstream/main` 또는 작업 브랜치 이름 불일치, 작업 트리에 추가 변경이나 Git이 보고한 미추적 파일이 있음 |
+| 커밋 전 | `HEAD`가 고정한 `main`이 아님, 인덱스에 루트 `README.md` 외 변경이나 모드 변경이 있음, README 내용이 적용 시험 결과와 한 바이트라도 다름 |
+| 커밋 후 | `HEAD`의 부모가 정확히 하나가 아니거나 그 부모가 고정한 `main`이 아님, 전체 트리가 위 적용 후 ID와 다름, 인덱스에 추가 변경이 있음. 최종 파일이 같아도 중간 커밋·병합은 허용하지 않음 |
+
+검사를 통과해도 **공개 허가가 아닙니다.** 출력한 `HEAD`와 실제 제출할 커밋, 작성자·커밋 문구, 포크 주소와 브랜치 이름 사용 여부, 이슈의 최신 답변은 [포크 절차](fork.md)에 따라 별도 확인합니다. 비공개 이력·검토 ZIP·로그는 옮기지 않으며 [공개 승인](approval.md) 전에는 댓글·포크 게시·PR·첨부물 공개를 진행하지 않습니다.

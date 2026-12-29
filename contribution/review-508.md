@@ -1,6 +1,6 @@
 # 실행환경 PR #508 검토 — JDK 25와 Windows 호환성
 
-**2026-12-29 14:31–14:34 KST 재조회 — [공식 #508](https://github.com/eGovFramework/egovframe-runtime/pull/508)은 리뷰 대기 중이며 [HEAD `c1b442d8`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/ref/pull/508/head)에 공식 검사는 없습니다.** [같은 SHA의 포크 실행](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs?head_sha=c1b442d853d5cbb67055bed00a5016a3fe84798e)은 1건이고 세 시도 모두 `failure`입니다. **실행 단계에서 실패한 작업은 Ubuntu의 BOM 조회 1건**입니다. macOS 16건은 러너 배정 전에 취소됐고 Windows 시험은 세 JDK 모두 통과했습니다. 두 문제를 구분해 확인하되 제출 코드를 바꾸거나 시험을 줄일 근거는 없습니다.
+**2026-12-29 15:38–15:41 KST 재조회 — [공식 #508](https://github.com/eGovFramework/egovframe-runtime/pull/508)은 리뷰 대기 중이며 [HEAD `c1b442d8`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/ref/pull/508/head)에 공식 검사는 없습니다.** [같은 SHA의 포크 실행](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs?head_sha=c1b442d853d5cbb67055bed00a5016a3fe84798e)은 1건이고 세 시도 모두 `failure`입니다. **실행 단계에서 실패한 작업은 Ubuntu의 BOM 조회 1건**입니다. macOS 16건은 러너 배정 전에 취소됐고 Windows 시험은 세 JDK 모두 통과했습니다. 제출 코드를 바꾸거나 시험을 줄이지 않고 [미확인 패키징 4건만 분리해 확인하는 안](ci-508.md)을 제안합니다. 14:31–14:34 KST에 확인한 결과와 달라진 판정은 없습니다.
 
 - 공식 `main` [89b47b26](https://github.com/eGovFramework/egovframe-runtime/commit/89b47b26edfc57d2033fe04412ddd9e45960fd31) ← `leejongyoung:upstream-submit-19` [c1b442d8](https://github.com/eGovFramework/egovframe-runtime/pull/508/commits/c1b442d853d5cbb67055bed00a5016a3fe84798e). 열림·초안 아님·충돌 없음(`MERGEABLE`)이지만 리뷰가 필요해 병합 차단 중입니다(`REVIEW_REQUIRED`, `BLOCKED`).
 - [제출 리뷰](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/508/reviews), [코드 댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/508/comments), [지정 검토자](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/508/requested_reviewers)는 각각 0건입니다. [대화 댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/508/comments) 5건 모두 작성자 글이며 [마지막 댓글](https://github.com/eGovFramework/egovframe-runtime/pull/508#issuecomment-8170936721)은 10:50 KST입니다.
@@ -17,6 +17,8 @@
 
 공식 저장소에서 HEAD의 [검사](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/c1b442d853d5cbb67055bed00a5016a3fe84798e/check-runs)·[커밋 상태](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/c1b442d853d5cbb67055bed00a5016a3fe84798e/status)·[실행](https://api.github.com/repos/eGovFramework/egovframe-runtime/actions/runs?head_sha=c1b442d853d5cbb67055bed00a5016a3fe84798e)과 [임시 병합 SHA](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/508) `d27a442d`의 [검사](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/d27a442d732e5ae239667e14182576e965f515d7/check-runs)·[커밋 상태](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/d27a442d732e5ae239667e14182576e965f515d7/status)·[실행](https://api.github.com/repos/eGovFramework/egovframe-runtime/actions/runs?head_sha=d27a442d732e5ae239667e14182576e965f515d7)은 모두 0건입니다. [기준 CI](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/.github/workflows/ci.yml#L4-L8)의 자동 실행 대상은 `main`이 아니라 `contribution`입니다. 검사 부재를 성공이나 차단 사유로 단정하지 않습니다.
 
+[임시 병합 커밋](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/commits/d27a442d732e5ae239667e14182576e965f515d7)의 두 부모는 위 기준과 제출 HEAD이며, [제출본](https://api.github.com/repos/leejongyoung/egovframe-runtime/git/commits/c1b442d853d5cbb67055bed00a5016a3fe84798e)과 트리가 같습니다(`37081cd78930d817ac2c0c6b36914e4d46ab0ea5`). [제출 CI](https://github.com/leejongyoung/egovframe-runtime/blob/c1b442d853d5cbb67055bed00a5016a3fe84798e/.github/workflows/ci.yml#L4-L9)도 수동 실행만 추가하고 `pull_request.branches`는 그대로입니다. [GitHub의 대상 브랜치 조건](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#using-filters-to-target-specific-branches-for-pull-request-events)상 `main` 대상인 이 PR은 자동 실행 범위 밖입니다. 소스가 같아도 포크의 수동 실행은 공식 검사로 등록되지 않습니다.
+
 [포크 실행 52410445962](https://github.com/leejongyoung/egovframe-runtime/actions/runs/52410445962)는 `ci/33-matrix-report`에서 [같은 SHA로 수동 실행](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs/52410445962)했습니다. 아래는 시도별 작업 API에 표시된 57개 작업의 **성공 / 실패 / 취소** 수입니다. [패키징](https://github.com/leejongyoung/egovframe-runtime/blob/c1b442d853d5cbb67055bed00a5016a3fe84798e/.github/workflows/ci.yml#L24-L43)은 3개 OS × JDK 17·21·25 × 5개 배포판, [시험](https://github.com/leejongyoung/egovframe-runtime/blob/c1b442d853d5cbb67055bed00a5016a3fe84798e/.github/workflows/ci.yml#L120-L138)은 같은 OS·JDK에서 Temurin만 사용합니다.
 
 | 시도 · 시작 시각(12월 29일 KST) | 패키징 45 | Temurin 시험 9 | CodeQL·보고서 2개 |
@@ -32,6 +34,7 @@
 ### 실패와 취소의 구분
 
 - **Ubuntu Corretto 21 패키징 실패 1건.** [1차 로그](https://github.com/leejongyoung/egovframe-runtime/actions/runs/52410445962/job/162120911907)에서 `maven cache is not found` 이후 [루트 POM](https://github.com/leejongyoung/egovframe-runtime/blob/c1b442d853d5cbb67055bed00a5016a3fe84798e/pom.xml#L508-L542)의 Spring Framework `6.2.19-egov.2`·Security `6.5.11-egov.2`·Batch `5.2.6-egov.2`·Integration `6.5.10-egov.2` BOM 4개 모두 `maven.egovframe.go.kr:443` 연결 시간 초과로 해석하지 못했습니다. 컴파일·시험 전 오류입니다. [2차 로그](https://github.com/leejongyoung/egovframe-runtime/actions/runs/52410445962/job/162147142928)는 같은 Corretto `21.0.13+1.2`와 명령에서 `Cache restored successfully` 후 `BUILD SUCCESS`입니다. 빈 캐시에서 다운로드가 복구됐다는 근거는 아닙니다.
+  - 두 로그의 이미지도 `ubuntu-26.04` / `20261214.36.1`로 같습니다. 1차 08:42:14 KST `Scanning for projects...` → 08:42:55 `Non-resolvable import POM`·`Connect timed out`·종료 코드 1, 2차 09:36:25 캐시 복원 → 09:37:16 프로젝트 34개 성공입니다. 캐시 미적중은 빈 로컬 저장소를 보증하지 않고 `-U`를 사용한 2차도 네 BOM의 재전송을 입증하지 않습니다.
 - **같은 시각의 Ubuntu 대조군.** 1차 [Corretto 17](https://github.com/leejongyoung/egovframe-runtime/actions/runs/52410445962/job/162120911821)·[Corretto 25](https://github.com/leejongyoung/egovframe-runtime/actions/runs/52410445962/job/162120911818)·[Temurin 21](https://github.com/leejongyoung/egovframe-runtime/actions/runs/52410445962/job/162120912003)도 Maven 캐시를 찾지 못했지만 같은 명령으로 성공했습니다. `setup-java`가 전송 로그를 생략해(`-ntp`) 네 파일의 다운로드 경로까지는 확인할 수 없습니다. 센터 전체 장애나 Corretto 21 자체 결함으로 단정하지 않습니다.
 - **macOS 취소 16건(패키징 14·시험 2).** 모두 `runner_id=0`, 러너 이름 없음, 실행 단계 0개입니다. 16건 각각의 검사 주석에 호스팅 러너가 여러 시도 후에도 작업을 받지 못했다는 오류와 macOS arm64 용량 제약으로 대기가 길어질 수 있다는 안내가 함께 있습니다([1차](https://api.github.com/repos/leejongyoung/egovframe-runtime/check-runs/162120911974/annotations)·[2차](https://api.github.com/repos/leejongyoung/egovframe-runtime/check-runs/162155818993/annotations)·[3차](https://api.github.com/repos/leejongyoung/egovframe-runtime/check-runs/162164835640/annotations) 예시). 주석의 `failure`는 작업 결론 `cancelled`와 구별합니다. JDK 설치나 Maven 실행까지 진행된 작업이 아닙니다.
 
@@ -62,17 +65,6 @@
 
 ### 검증 요청이 있을 때의 최소 CI 계획
 
-제출 워크플로에는 조합 선택 입력이 없습니다. 별도 검증이 승인되면 [포크](fork.md)의 진단용 워크플로에서 **검증 설정 커밋과 체크아웃할 제출 SHA를 따로 기록**하고 `c1b442d853d5cbb67055bed00a5016a3fe84798e`를 고정합니다. 아래 네 작업은 제출 CI 전체를 다시 돌린 결과가 아닙니다.
-
-1. **Ubuntu Corretto 21 한 건.** `ubuntu-latest`에서 Corretto `21.0.13+1.2`와 [CI 설정](https://github.com/leejongyoung/egovframe-runtime/blob/c1b442d853d5cbb67055bed00a5016a3fe84798e/.github/maven-settings.xml#L4-L22)을 유지합니다. `setup-java` 캐시를 사용하지 않고 `show-download-progress: true`로 전송을 기록합니다. 아래처럼 비어 있는 전용 저장소를 지정해 네 BOM을 `egovframe`에서 실제로 받고 `verify`까지 성공하는지 따로 판정합니다. 시간 초과가 반복되면 시각·저장소 ID·좌표를 남겨 접근 문제로 분리합니다. BOM 교체나 무조건 재시도로 가리지 않습니다.
-
-   ```sh
-   repo=$(mktemp -d "$RUNNER_TEMP/m2-508.XXXXXXXX") || exit 1
-   mvn -B -s .github/maven-settings.xml -Dfile.encoding=UTF-8 \
-     -Duser.timezone=Asia/Seoul -Dmaven.repo.local="$repo" \
-     -U -Dmaven.test.skip=true verify
-   ```
-
-2. **호스팅 macOS arm64 세 건.** 대기 상황이 나아지면 `macos-latest`에서 Zulu 17·Corretto 21·Temurin 21만 `matrix.include`로 지정하고 `max-parallel: 1`로 순차 실행합니다. [제출 패키징 명령](https://github.com/leejongyoung/egovframe-runtime/blob/c1b442d853d5cbb67055bed00a5016a3fe84798e/.github/workflows/ci.yml#L34-L43)을 그대로 사용해 러너 아키텍처·JDK 버전과 34개 프로젝트의 `verify` 결과를 남깁니다. 다시 미배정이면 미확인으로 두고 로컬 결과로 채우지 않습니다. 3차에만 빠진 Temurin 17 시험은 이미 두 번 통과해 이 범위에서 제외합니다.
+제출 워크플로에는 조합 선택 입력이 없습니다. [포크 전용 실행안과 판정 기준](ci-508.md)에 따라 Ubuntu Corretto 21은 빈 저장소에서 네 BOM 전송과 패키징을, 호스팅 macOS arm64는 성공 기록이 없는 세 조합의 러너 배정과 패키징을 확인합니다. **정규 CI나 공식 검사 대신 쓰지 않습니다.** 공식 `main` 검사까지 필요하다면 유지관리자에게 대상 브랜치와 허용된 실행 방법부터 확인하고, 제출 브랜치·PR 대상·권한은 변경하지 않습니다.
 
 **한 시도 전체 성공이 요구되면** 위 진단과 별도로 제출 SHA의 정규 CI에서 패키징 45개·시험 9개가 해당 시도 시작 후 모두 실행돼 통과하고 보고서 두 개·CodeQL도 성공해야 합니다. 이전 성공을 물려받은 집계로 대신하지 않습니다.

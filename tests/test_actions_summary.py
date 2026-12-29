@@ -120,6 +120,19 @@ class ActionsSummaryTests(unittest.TestCase):
         self.assertIn('모두 성공: 1/2', text)
         self.assertIn('실패(failure)', text)
 
+    def test_native_attempt_cannot_use_a_passing_consumer_matrix_or_hide_a_red_reactor(self):
+        key = ('native.yml', 'push')
+        self.runs = [run(6, *key)]
+        names = [f'Original / {system} / {line}' for system in ('linux', 'macos', 'windows')
+                 for line in ('line43', 'line51')]
+        self.jobs['6'] = jobs(self.runs[0], *names)
+        self.assertIn('6/6', self.check(key, ok=True))
+        self.jobs['6']['jobs'][2]['conclusion'] = 'failure'
+        self.jobs['6']['jobs'][4]['name'] = 'windows / line43 / Temurin 8'
+        text = self.check(key)
+        self.assertIn('`Original / windows / line43` 누락', text)
+        self.assertIn('4/6', text)
+
     def test_partial_service_matrix_is_not_full_verification(self):
         services = ('services.yml', 'workflow_dispatch')
         self.runs = [run(9, *services)]

@@ -1,4 +1,4 @@
-"""보관한 공식 main 전체를 임시 작업 트리에 펼쳐 README 패치를 시험한다 (오프라인)."""
+"""공식 main 보관본에서 README 패치를 시험한다. --preflight만 공식 원격을 조회한다."""
 
 import argparse
 import hashlib
@@ -16,6 +16,9 @@ from .runtime_watch import BETA, BETA_COMMIT, MAIN, TREE
 
 README_SHA256 = '1f25609aa863bc4afd5a4f7dd173c4cb45b4f0dda236595a22b1d17510714235'
 PATCHED_TREE = 'e1549fcd07d7e90aa1b3e9eb149c6c56cd3a0d32'
+UPSTREAM = 'https://github.com/eGovFramework/egovframe-runtime.git'
+TOPIC = 'docs/503-maven-sources'
+README_ONLY = re.compile(rb':100644 100644 [0-9a-f]{40} [0-9a-f]{40} M\0README\.md\0')
 REQUIREMENTS = '## 요구사항\n'.encode()
 SETUP = (b'<repositories>', b'<repository>', b'<url>https://maven.egovframe.go.kr/maven/</url>')
 
@@ -27,7 +30,13 @@ def git(*args, cwd=None, data=None):
                GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL='')
     if cwd:
         env['GIT_CEILING_DIRECTORIES'] = str(Path(cwd).resolve().parent)
-    result = subprocess.run(['git', *args], cwd=cwd, env=env, input=data, capture_output=True)
+    if args[0] == 'ls-remote':
+        env.update(GIT_ALLOW_PROTOCOL='https', GIT_TERMINAL_PROMPT='0')
+    try:
+        result = subprocess.run(['git', '--no-optional-locks', *args], cwd=cwd, env=env, input=data,
+                                capture_output=True, timeout=20 if args[0] == 'ls-remote' else None)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError('공식 원격 참조 조회 시간 초과') from exc
     if result.returncode:
         raise ValueError(result.stderr.decode(errors='replace').strip())
     return result.stdout
@@ -44,6 +53,42 @@ def check_remote(refs):
     ]
     if sorted(refs.splitlines()) != sorted(expected):
         raise ValueError('공식 원격 참조가 기준과 다릅니다. HEAD·main·contribution·5.1.x·태그를 재검토하세요.')
+
+
+def check_upstream():
+    # 저장된 조회 파일과 달리 매번 공식 주소에 직접 질의한다. 현재 저장소의 URL 치환도 적용하지 않는다.
+    with TemporaryDirectory() as folder:
+        refs = git('ls-remote', '--symref', UPSTREAM, 'HEAD', 'refs/heads/main', 'refs/heads/contribution',
+                   'refs/heads/5.1.x', f'refs/tags/{BETA}', f'refs/tags/{BETA}^{{}}', cwd=folder)
+    check_remote(refs.decode('ascii'))
+
+
+def check_candidate(folder, readme, *, committed, base=MAIN, tree=PATCHED_TREE):
+    def run(*args):
+        return git('-c', 'core.fsmonitor=false', '-c', 'core.fileMode=true', *args, cwd=folder)
+
+    if run('symbolic-ref', 'HEAD').strip() != f'refs/heads/{TOPIC}'.encode():
+        raise ValueError(f'작업 브랜치가 {TOPIC}이 아닙니다.')
+    if run('rev-parse', '--verify', 'refs/remotes/upstream/main').strip() != base.encode():
+        raise ValueError('작업 사본의 upstream/main이 기준 커밋과 다릅니다.')
+    head = run('rev-parse', '--verify', 'HEAD').strip()
+    if committed:
+        # 트리만 같으면 다른 분기점이나 중간 커밋·병합도 통과한다. 실제 커밋의 부모를 전부 본다.
+        header = run('cat-file', 'commit', head).partition(b'\n\n')[0].splitlines()
+        if [line for line in header if line.startswith(b'parent ')] != [b'parent ' + base.encode()]:
+            raise ValueError('공식 main에서 직접 분기한 단일 커밋이 아닙니다.')
+        if header[0] != b'tree ' + tree.encode():
+            raise ValueError('제출할 커밋의 전체 트리가 검토한 결과와 다릅니다.')
+    else:
+        if head != base.encode():
+            raise ValueError('패치를 적용한 HEAD가 기준 커밋과 다릅니다.')
+        delta = run('diff-index', '--cached', '--raw', '-z', '--no-renames', '--no-abbrev', head, '--')
+        if not README_ONLY.fullmatch(delta) or run('cat-file', 'blob', ':README.md') != readme:
+            raise ValueError('준비한 인덱스가 검토한 README 단독 변경과 다릅니다.')
+    status = run('status', '--porcelain=v1', '-z', '--untracked-files=all')
+    if status != (b'' if committed else b'M  README.md\0'):
+        raise ValueError('작업 사본에 추가 변경이나 미추적 파일이 있습니다.')
+    return head.decode('ascii')
 
 
 def check_base(commit, readme):
@@ -110,7 +155,7 @@ def apply_tree(git_dir, base, patch):
             raise ValueError('작업 트리와 적용 후 인덱스가 다릅니다.')
         tree = git('write-tree', cwd=folder).decode('ascii').strip()
         delta = git('diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-abbrev', base, tree, cwd=folder)
-        if not re.fullmatch(rb':100644 100644 [0-9a-f]{40} [0-9a-f]{40} M\0README\.md\0', delta):
+        if not README_ONLY.fullmatch(delta):
             raise ValueError('루트 README.md 내용 외에 경로나 파일 모드가 변경되었습니다.')
         return (Path(folder) / 'README.md').read_bytes(), sizes.count(b'\n'), tree
 
@@ -141,23 +186,44 @@ def main():
     parser.add_argument('--git-dir', required=True, type=Path, help='공식 실행환경 Git 객체 보관본 경로')
     parser.add_argument('--preview', action='store_true', help='요약 대신 변경본을 표준 출력에 기록')
     parser.add_argument('--render', action='store_true', help='cmarkgfm으로 변경 전후 HTML과 예시 링크 대조')
-    parser.add_argument('--remote-refs', type=Path, help='공식 git ls-remote --symref 조회 결과 파일')
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--remote-refs', type=Path, help='공식 git ls-remote --symref 조회 결과 파일')
+    source.add_argument('--preflight', action='store_true', help='렌더링 후 공식 GitHub 원격 참조 직접 조회')
+    candidate = parser.add_mutually_exclusive_group()
+    candidate.add_argument('--staged', type=Path, help='--preflight에서 커밋 전 작업 사본의 인덱스 대조')
+    candidate.add_argument('--committed', type=Path, help='--preflight에서 커밋 후 작업 사본의 부모와 트리 대조')
     args = parser.parse_args()
+    folder = args.staged or args.committed
+    if folder and not args.preflight:
+        parser.error('--staged 또는 --committed에는 --preflight가 필요합니다.')
+    render = args.render or args.preflight
     try:
         if args.remote_refs is not None:
             check_remote(args.remote_refs.read_text(encoding='ascii'))
-        result, count, tree = trial(args.git_dir, render=args.render)
+        result, count, tree = trial(args.git_dir, render=render)
+        if folder:
+            head = check_candidate(folder, result, committed=bool(args.committed))
+        if args.preflight:
+            check_upstream()
     except (OSError, ValueError) as exc:
         parser.exit(1, f'README 적용 시험 실패: {exc}\n')
     if args.preview:
         sys.stdout.buffer.write(result)
     else:
-        print('원격 참조 파일 일치' if args.remote_refs is not None else '원격 참조 미확인')
+        if args.preflight:
+            print('공식 원격 직접 조회 일치 · 공개 승인 아님')
+            if folder:
+                stage = '단일 커밋' if args.committed else '커밋 전 인덱스'
+                print(f'{TOPIC} · {stage} 일치 · HEAD {head}')
+            else:
+                print('제출 작업 사본 미확인')
+        else:
+            print('원격 참조 파일 일치' if args.remote_refs is not None else '원격 참조 미확인')
         print(f'보관본 main {MAIN} · README.md +7/-0 · Maven 저장소 설정 1건')
         print(f'변경본 SHA-256: {hashlib.sha256(result).hexdigest()}')
         print(f'전체 파일 {count}개 · 나머지 {count - 1}개 동일 · 파일 모드 변경 0건')
         print(f'적용 후 Git 트리: {tree}')
-        print('GFM 렌더링: 예시 외 동일 · 두 단계 HTTPS 링크 3+2개 일치' if args.render else '렌더링 미확인')
+        print('GFM 렌더링: 예시 외 동일 · 두 단계 HTTPS 링크 3+2개 일치' if render else '렌더링 미확인')
 
 
 if __name__ == '__main__':

@@ -101,6 +101,16 @@ class RepeatBuildTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '추출 파일 불일치'):
             repeat_build.extract(archive, self.root / 'source', {source.name: (False, original)})
 
+    def test_executable_mode_loss_is_rejected_even_with_matching_blob(self):
+        archive = self.root / 'source.tar'
+        with tarfile.open(archive, 'w') as output:
+            entry = tarfile.TarInfo('run.sh')
+            entry.mode = 0o644
+            output.addfile(entry)
+        empty = hashlib.sha1(b'blob 0\0').hexdigest()
+        with self.assertRaisesRegex(ValueError, '아카이브 실행 권한 불일치'):
+            repeat_build.extract(archive, self.root / 'source', {'run.sh': (True, empty)})
+
     def test_cache_writes_are_private_and_seed_changes_are_visible(self):
         seed = self.root / 'seed'
         seed.mkdir()

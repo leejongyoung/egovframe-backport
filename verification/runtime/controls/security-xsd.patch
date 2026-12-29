@@ -1,0 +1,7 @@
+--- a/Foundation/org.egovframe.rte.fdl.security/src/test/resources/META-INF/spring/config-context.xml
++++ b/Foundation/org.egovframe.rte.fdl.security/src/test/resources/META-INF/spring/config-context.xml
+@@ -8,3 +8,3 @@
+-	   http://maven.egovframe.go.kr/schema/egov-security http://maven.egovframe.go.kr/schema/egov-security/egov-security-4.3.0.xsd">
++	   http://maven.egovframe.go.kr/schema/egov-security http://maven.egovframe.go.kr/schema/egov-security/egov-security-4.3.2.xsd">
+
+     <security:http pattern="/css/**" security="none"/>

@@ -15,6 +15,20 @@
 | 이전 권고가 다른 계열에서만 조치됐나? | [이전 권고 재검토](advisories/prior.csv) | 별도로 선별한 28건입니다. 공식 목록에 없다는 이유만으로 미조치로 판정하지 않습니다. |
 | 어떤 버전과 모듈을 비교했나? | [실행환경 기준](compatibility/runtime.csv) · [BOM 모듈](compatibility/bom.csv) | 릴리스 태그의 관리 버전과 실제 애플리케이션에 포함된 라이브러리는 다를 수 있습니다. |
 
+## Phase 10 · 원본 시험과 서비스 연동 대조
+
+[종합 판단과 다음 기여](contribution/phase10.md) · [후보 현황판](contribution/candidate-board.md) · [외부 전달 전 확인](contribution/approval.md)
+
+**원본 태그, validation만 복원한 사본, 시험 설정까지 바꾼 사본을 따로 판정합니다.** 서버를 연결해 통과하더라도 원본 빌드 상태나 독립 검토·재배포 승인은 바뀌지 않습니다.
+
+| 확인할 내용 | 근거와 재현 방법 |
+| --- | --- |
+| 01–08 · 4.3.2에서 어떤 시험이 다시 실행됐나? | [validation 빌드 근거](verification/runtime/validation/README.md) · [컴파일 옵션](verification/runtime/validation/options.md) · [시험 입력과 결과](verification/runtime/tests43.md) · [Excel](verification/runtime/excel.md) |
+| 09–16 · 실제 서버에서 어떤 동작을 검증했나? | [격리한 서비스 실행](verification/runtime/services/README.md) · [PostgreSQL](verification/database/postgresql/README.md) · [MariaDB](verification/database/mariadb/README.md) · [R2DBC](verification/services/r2dbc/README.md) |
+| 17–24 · 두 계열의 유지보수 범위가 어떻게 다른가? | [검토 단위별 근거](reviews/coverage.md) · [업데이트 호환성](compatibility/upgrade.md) |
+| 25–32 · 원본과 같은 산출물인가? | [JAR 차이](artifacts/jar-delta.md) · [Gradle](verification/gradle/README.md) · [Maven](verification/maven/README.md) · [JDK](verification/jdk-vendors.md) · [라이선스](upstream/permissions.md) · [고지](upstream/notice-audit.md) · [SBOM](sbom/pair.md) · [출처와 서명](artifacts/attestation.md) |
+| 33–44 · 공식 기여 전에 무엇을 확인해야 하나? | [#497](contribution/review-497.md) · [#508](contribution/review-508.md) · [소스 조회](contribution/source-review.md) · [Boot 정책](contribution/boot-review.md) · [README 제안](contribution/readme-change.md) · [센터 문의](contribution/supplier.md) · [3개 운영체제 원본 시험](verification/runtime/native/README.md) |
+
 ## Phase 9 · 원본 복원과 독립 검증
 
 [종합 판단](contribution/phase9.md) · [후보 검토](contribution/candidate.md) · [제출 전 확인](contribution/approval.md)

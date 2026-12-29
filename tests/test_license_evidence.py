@@ -1,3 +1,4 @@
+import csv
 import hashlib
 import unittest
 from pathlib import Path
@@ -24,6 +25,8 @@ class LicenseEvidenceTest(unittest.TestCase):
         self.assertEqual(row['binary_apache_text'], 'absent')
         self.assertIn('sources-license:absent', row['evidence_gaps'])
         self.assertIn('manual-review', row['review_reasons'])
+        self.assertEqual(row['license_pair'], 'both-missing')
+        self.assertEqual(row['triage'], 'both-copies')
 
     def test_parent_and_jpa_title_mismatch_stay_visible(self):
         digest, chain = next(iter(attribution.PARENTS.items()))
@@ -38,16 +41,23 @@ class LicenseEvidenceTest(unittest.TestCase):
         self.assertIn('parent-chain', row['review_routes'])
         self.assertIn('supplier-notice', row['review_routes'])
         self.assertIn('binary-notice:check-jpa-2.7-M2', row['evidence_gaps'])
+        self.assertEqual(row['notice_pair'], 'same')
+        self.assertEqual(row['triage'], 'conflict')
 
     def test_license_phrases_cannot_resolve_ambiguous_or_conflicting_pom(self):
         license_entry = ('present', 'LICENSE', 'e' * 64, 'Apache-2.0', 1, ';'.join(attribution.APACHE))
         url = 'https://www.apache.org/licenses/LICENSE-2.0'
-        for name, link in [('Apache 2.0;MIT', url), ('Apache 2.0', url + '-other'), ('', url)]:
+        for name, link, issue in [('Apache 2.0;MIT', url, 'multiple'),
+                                  ('Apache 2.0', url + '-other', 'name-url-mismatch'),
+                                  ('MIT', url, 'name-url-mismatch'), ('', url, 'incomplete'),
+                                  ('MIT', 'https://example.org/MIT', 'unrecognized')]:
             with self.subTest(name=name, link=link):
                 row = self.assess(('a' * 64, 'direct', name, link, '', ''), license_entry, self.notice)
                 self.assertEqual(row['binary_apache_text'], 'phrases')
                 self.assertEqual(row['declared_spdx'], 'NOASSERTION')
                 self.assertIn('unresolved-declaration', row['review_reasons'])
+                self.assertEqual(row['declaration_issue'], issue)
+                self.assertEqual(row['triage'], 'conflict' if issue == 'name-url-mismatch' else 'declaration')
 
     def test_supplemental_terms_and_unreadable_files_are_not_license_copies(self):
         pom = ('a' * 64, 'unknown', '', '', '', '')
@@ -62,6 +72,8 @@ class LicenseEvidenceTest(unittest.TestCase):
         self.assertIn('binary-license:unknown:unreadable', row['evidence_gaps'])
         self.assertIn('recover-cache', row['review_routes'])
         self.assertNotIn('binary-copy', row['review_routes'])
+        self.assertEqual(row['license_pair'], 'unknown')
+        self.assertEqual(row['triage'], 'recover-cache')
 
     def test_supplement_does_not_hide_source_copy_gap_or_imply_binary_gap(self):
         main = ('license', 'present', 'LICENSE', 'e' * 64, 'Apache-2.0', 1, ';'.join(attribution.APACHE))
@@ -71,8 +83,59 @@ class LicenseEvidenceTest(unittest.TestCase):
         archives = [('binary', 'b' * 64, [main, supplement, notice]), ('sources', 'c' * 64, [supplement, notice])]
         evidence = attribution.attribution(('org.example', 'module', '1'), pom, archives)
         row = license_evidence.assess(dict(zip(attribution.HEADER, evidence, strict=True)))
-        self.assertEqual(set(row['review_routes'].split(';')), {'sources-copy', 'unidentified-license', 'third-party'})
+        self.assertEqual(set(row['review_routes'].split(';')),
+                         {'compare-texts', 'sources-copy', 'unidentified-license', 'third-party'})
+        self.assertEqual(row['license_pair'], 'overlap')
+        self.assertEqual(row['triage'], 'compare-texts')
         self.assertIn('추천·홍보 제한', row['follow_up'])
+
+    def test_same_identifier_different_bytes_require_comparison_without_a_missing_file(self):
+        pom = ('a' * 64, 'direct', 'Apache 2.0', rights.APACHE, '', '')
+        archives = []
+        for label, digest in (('binary', 'b'), ('sources', 'c')):
+            entries = [('license', 'present', 'LICENSE', digest * 64, 'Apache-2.0', 1, ';'.join(attribution.APACHE)),
+                       ('notice', *self.notice)]
+            archives.append((label, digest * 64, entries))
+        evidence = attribution.attribution(('org.example', 'module', '1'), pom, archives)
+        row = license_evidence.assess(dict(zip(attribution.HEADER, evidence, strict=True)))
+        self.assertEqual(row['evidence_gaps'], '')
+        self.assertEqual(row['license_pair'], 'different')
+        self.assertEqual(row['triage'], 'compare-texts')
+        self.assertIn('manual-review', row['review_reasons'])
+
+    def test_index_counts_paths_and_roles_but_not_unknown_or_duplicate_modules(self):
+        index = {}
+        pom = ('a' * 64, 'absent', '', '', '', '')
+        entries = [('license', 'present', 'LICENSE', *self.notice[2:]),
+                   ('license', 'present', 'other/LICENSE', *self.notice[2:]),
+                   ('notice', *self.notice)]
+        unknown = ('notice', 'unknown', 'other/NOTICE', 'e' * 64, '', '', 'unreadable')
+        archives = [('binary', 'b' * 64, entries), ('sources', 'c' * 64, [*entries, unknown])]
+        for version in ('1', '2'):
+            evidence = attribution.attribution(('org.example', 'module', version), pom, archives)
+            row = license_evidence.assess(dict(zip(attribution.HEADER, evidence, strict=True)), index=index)
+            self.assertEqual(row['notice_pair'], 'unknown')
+            self.assertEqual(row['declaration_issue'], 'absent')
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'index.csv'
+            license_evidence.write_index(index, path)
+            with path.open(encoding='utf-8', newline='') as stream:
+                text, = csv.DictReader(stream)
+        self.assertEqual(text['text_sha256'], 'd' * 64)
+        self.assertEqual((text['modules'], text['occurrences']), ('2', '12'))
+        self.assertEqual((text['binary_notice'], text['sources_license']), ('2', '4'))
+        self.assertEqual((text['example_gav'], text['example_jar_sha256']), ('org.example:module:1', 'b' * 64))
+
+    def test_index_cannot_replace_module_report(self):
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(license_evidence, 'OUTPUT_ROOTS', (root,)))
+        repository = root / 'cache'
+        repository.mkdir()
+        report = root / 'modules.csv'
+        report.write_bytes(b'previous report')
+        with self.assertRaisesRegex(ValueError, '별도 CSV'):
+            license_evidence.export(repository, report, text_index=report)
+        self.assertEqual(report.read_bytes(), b'previous report')
 
 
 class ParentChainTest(unittest.TestCase):

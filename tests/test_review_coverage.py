@@ -1,5 +1,6 @@
 import csv
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,19 +13,23 @@ class ReviewCoverageTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        for folder in ('advisories', 'history'):
+        for folder in ('advisories', 'history', 'artifacts', 'upstream'):
             (self.root / folder).symlink_to(catalog.ROOT / folder, target_is_directory=True)
         for folder in ('compatibility', 'reviews'):
             (self.root / folder).mkdir()
         for product in reviews.PRODUCTS.values():
             path = f'reviews/{product}.csv'
             (self.root / path).symlink_to(catalog.ROOT / path)
-        runtime = 'compatibility/runtime.csv'
-        (self.root / runtime).symlink_to(catalog.ROOT / runtime)
+        for names in review_coverage.SUMMARIES.values():
+            for name in names.values():
+                path = f'reviews/{name}.md'
+                shutil.copyfile(catalog.ROOT / path, self.root / path)
+        self.runtime = self.root / 'compatibility/runtime.csv'
+        shutil.copyfile(catalog.ROOT / 'compatibility/runtime.csv', self.runtime)
         self.bom = self.root / 'compatibility/bom.csv'
         self.bom.write_bytes((catalog.ROOT / 'compatibility/bom.csv').read_bytes())
         self.decisions = self.root / 'reviews/decisions.csv'
-        self.output = self.root / 'build/phase7/coverage.csv'
+        self.output = self.root / 'build/phase10/23/coverage.csv'
         self.write_decisions()
         with (self.root / reviews.HISTORY).open('w', encoding='utf-8', newline='') as stream:
             csv.writer(stream).writerow(reviews.EVENT_FIELDS)
@@ -58,6 +63,63 @@ class ReviewCoverageTests(unittest.TestCase):
             self.assertEqual(row['check'], notes[cve, line]['check'])
             self.assertEqual(row['bom_source'], entry[f'source_{suffix}'])
             self.assertEqual((row['source_relation'], row['decision_source']), ('absent', ''))
+
+    def test_line_specific_fixes_and_roles_do_not_count_as_independent_review(self):
+        rows, _ = self.export()
+        units = {r['line']: r for r in rows if r['cve'] == 'CVE-2026-59331'}
+        for line, series, upper, fix in (('4.3.2', '5', '5.8.28', '5.8.29'),
+                                         ('5.1.0-Beta-2', '6', '6.5.12', '6.5.13')):
+            row = units[line]
+            self.assertEqual(row['role'], '인증·인가 설정 담당자')
+            self.assertEqual(row['range'].split(' ~ ')[1], upper)
+            self.assertEqual(row['fixes'], f'{fix} (enterprise)')
+            self.assertEqual(row['oss_fixes'], '7.1.3 / 7.0.9')
+            path, index = row['fix_evidence'].split('#L')
+            self.assertEqual(path, f'reviews/security-{series}.md')
+            text = (self.root / path).read_text(encoding='utf-8').splitlines()[int(index) - 1]
+            self.assertIn(row['advisory'], text)
+            self.assertIn(fix, text)
+            self.assertEqual((row['independent_review'], row['history_problem']), ('pending', ''))
+
+    def test_wrong_or_missing_fix_evidence_does_not_replace_good_queue(self):
+        self.export()
+        original = self.output.read_bytes()
+        path = self.root / 'reviews/security-5.md'
+        text = path.read_text(encoding='utf-8')
+        row = next(line for line in text.splitlines(keepends=True) if line.startswith('| [CVE-2026-59331]'))
+        for replacement, error in (
+                ('', '수정판 근거 .*누락'),
+                (row + row, '수정판 근거 중복'),
+                (row.replace('cve-2026-59331/', 'cve-2026-59329/'), '공식 권고 URL'),
+                (row.replace('5.8.28', '5.8.27'), '대상 범위'),
+                (row.replace('5.8.29', '6.5.13'), 'Enterprise 수정판'),
+                (row.replace('7.1.3 / 7.0.9', '7.0.9'), 'OSS 수정판')):
+            with self.subTest(error=error):
+                path.write_text(text.replace(row, replacement), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, error):
+                    self.export()
+                self.assertEqual(self.output.read_bytes(), original)
+
+    def test_runtime_link_to_other_release_is_not_evidence(self):
+        text = self.runtime.read_text(encoding='utf-8')
+        self.runtime.write_text(text.replace('/v4.3.2-Final/', '/v5.1.0-Beta-2/'), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'runtime.csv'):
+            self.export()
+        self.assertFalse(self.output.exists())
+
+    def test_owner_review_alone_leaves_independent_gap_without_snapshot(self):
+        key = 'CVE-2026-59331', '4.3.2'
+        self.write_decisions((*key, 'reviewed', '원문 대조 완료', 'https://spring.io/security/cve-2026-59331/'))
+        _, current, _ = catalog.load(self.root)
+        notes = reviews.load_reviews(current, self.root)
+        revision = reviews.revisions(current, notes, reviews.load_decisions(notes, self.root), self.root)
+        reviews.record(self.root, key, 'reviewed', revision[key], 'owner', '1', '원문 대조 완료')
+        rows, _ = self.export()
+        units = {r['line']: r for r in rows if r['cve'] == key[0]}
+        owner = units[key[1]]
+        self.assertEqual((owner['state'], owner['independent_review']), ('reviewed', 'pending'))
+        self.assertIn('독립 승인 필요', owner['history_problem'])
+        self.assertEqual(units['5.1.0-Beta-2']['history_problem'], '')
 
     def test_hold_never_supplies_other_lines_missing_assessment(self):
         cve = 'CVE-2026-59331'

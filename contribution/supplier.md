@@ -2,6 +2,37 @@
 
 2026-12-29 기준 내부 검토용입니다. **1순위는 원본 반입·재빌드 전에, 2순위는 조치 이력·지원 범위를 안내하기 전에, 3순위는 배포 감시 범위를 넓히기 전에** 확인할 질문입니다. 위험 등급이나 발송 순서가 아닙니다. [센터 문의 초안](center-letter.md)은 이 중 MVC 한 사례만 다룹니다.
 
+## 센터 문의문 사전 점검 · 2026-12-29 KST
+
+**보류(HOLD) · 미승인·미발송.** 검토 대상은 [문의문](center-letter.md) 한 건입니다. SHA-256은 `ee09d71d4aa3c33be8f4f6f82c2a80e80c465c3da114055247e5ca9fc518569b`입니다. [#503 의견](issue-503.md)과 겹치므로 별도 문의를 진행하지 않습니다. 이 표와 아래의 다른 질문은 첨부물이 아닙니다.
+
+### 이미 안내된 것과 남은 두 질문
+
+[실행환경 #503](https://github.com/eGovFramework/egovframe-runtime/issues/503)의 [상태](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)는 열림·잠금 없음, [댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/comments)은 0건이었습니다. [현재 README](https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/main/README.md)에 [저장소 설정](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#L202-L215)이 있으므로 주소를 다시 묻지 않습니다. [공지 1972](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)와 [FAQ 0944](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944)는 두 권고에 관한 계열별 발표입니다. 이 자료와 [관련 FAQ 0942](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000942)에서 아래 한 좌표의 빌드 기록이나 문서 제안에 대한 답은 확인하지 못했습니다. 모든 채널을 조사한 결과는 아닙니다.
+
+1. **출처:** 게시 소스가 실제 컴파일 입력에 해당하나요? 기준 태그와 수정 커밋·패치 목록의 공개 주소가 있나요? 없다면 어디까지 인용할 수 있나요? 파일 위치만 안내받으면 출처는 계속 미확인입니다.
+2. **문서 제안:** [버전 표](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#L127-L154) 아래에 관리 버전에서 소스 JAR까지 찾는 예시만 제안해도 되나요? 제안이 가능해도 [기여 절차](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#기여하기)에 따라 대상 브랜치와 문서 확인 방법부터 논의합니다.
+
+### 문의문 링크 7개와 대조할 파일
+
+문의문의 GitHub 링크는 위 #503, [루트 POM의 BOM 가져오기](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L508-L514), 위 저장소 설정입니다. 세 주소 모두 HTTP 200이었고 행 번호는 고정 커밋의 원문에서 확인했습니다. `v5.1.0-Beta-2`의 [버전 속성](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L73)은 추가 근거입니다. 아래 네 파일은 `org.springframework:spring-webmvc:6.2.19-egov.2`의 관리 버전과 배포본을 확인하는 순서입니다.
+
+| 문의문 링크 | 파일 전체 SHA-256 |
+| --- | --- |
+| [Spring Framework BOM](https://maven.egovframe.go.kr/maven/org/springframework/spring-framework-bom/6.2.19-egov.2/spring-framework-bom-6.2.19-egov.2.pom) | `693bb56729633747ea306f7e14bdd86596257c3dcfd02f018e37b9787b8a8195` |
+| [모듈 POM](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2.pom) | `8d332953b7ab32b6e86079474d1d484bb8dfb70d9120fb0a19152350a51ee209` |
+| [소스 JAR](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2-sources.jar) | `e183b8fb7f70c0f74bd93e85c30401c7237053503c88d681f1301ecc6fd6d068` |
+| [바이너리 JAR](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2.jar) | `9cc5a6646ba8d25bdf2f96c85e21c9c59cc5d7ebe0ac8a52ec912412f98bbc76` |
+
+Python `http.client`의 비로그인 HTTPS GET에서 네 파일은 모두 리디렉션 없이 200이었고 위 해시와 일치했습니다. 기본 `curl`에서는 네 주소 모두 400이었습니다. [저장소 루트](https://maven.egovframe.go.kr/maven/)는 전자에서 200이어도 저장소 이름만 표시했고 [이전 대조](packet.md)에서는 403이었습니다. 루트를 목록이나 파일 존재의 근거로 쓰지 않습니다. BOM의 관리 항목, 모듈 POM의 Spring 원본 SCM 주소(`scm/tag` 없음), 두 JAR의 [DispatcherServlet 경로](source-review.md)는 확인했지만 어느 커밋으로 만들었는지는 알 수 없습니다.
+
+### 재검토할 때의 중단 기준
+
+- [ ] **중복:** [공지](https://egovframe.go.kr/home/ntt/nttList.do?menuNo=74&bbsId=6)·[FAQ](https://www.egovframe.go.kr/home/sub.do?menuNo=68)·[묻고 답하기](https://www.egovframe.go.kr/home/sub.do?menuNo=69), #503 답변과 최신 README를 다시 확인합니다. 해결됐거나 이미 답변을 기다리는 질문을 제외합니다. 남은 질문이 없으면 중단하고, 하나만 남아도 기존 두 질문 문안을 사용하지 않습니다.
+- [ ] **경로:** [적용지원 안내](https://www.egovframe.go.kr/home/content/contentRead.do?menuNo=67&contentId=25)의 1차 지원은 FAQ와 묻고 답하기입니다. 세 페이지의 제목과 200 응답을 확인했습니다. FAQ는 조회용이고 대표문의메일은 비공개 보장 경로가 아닙니다. [문의 절차](proposal.md)에 따라 기존 #503과 별도 문의 중 한 곳만 검토합니다.
+- [ ] **증빙:** `python3 -m tools.letter_review`로 문의문·보고서 원문과 위 표·[제안서](proposal.md)의 파일별 주소·해시를 오프라인 대조합니다. 별도로 일시·조회 환경·최종 주소·응답 상태와 [네 파일의 재조회 결과](source-review.md)를 기록합니다. 링크 오류·해시 변경·답변 범위 불명확 시 중단합니다.
+- [ ] **결정:** `python3 -m tools.document_reviews check contribution/center-letter.md --require-approved`로 해당 판본의 [내부 결정](reviews.md)을 확인합니다. 미승인·철회·대상 변경 또는 [최종 승인](approval.md) 부재 시 중단합니다. 수신처·공개 범위와 최종 문안의 경로·해시를 다시 확인하고 PDF·ZIP·JAR·로그는 첨부하지 않습니다. 두 명령 모두 승인하거나 발송하지 않습니다.
+
 ## 1순위 — 어떤 소스로 만들었고 무엇을 다시 배포할 수 있나?
 
 [센터 문의문](center-letter.md)의 MVC는 **센터가 배포한 Spring 모듈 `org.springframework:spring-webmvc:6.2.19-egov.2`**입니다. 실행환경의 `org.egovframe.rte:egovframe-rte-ptl-mvc:5.1.0`과 4.3.2의 검증 모듈은 별도 조사 대상입니다. 아래 질문을 한꺼번에 보내지 않습니다.
