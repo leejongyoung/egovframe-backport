@@ -21,7 +21,7 @@
 - [DB](../verification/database/README.md) 4종 × 두 계열 × 한글 CRUD·중복키 롤백·커밋 가시성 = 24/24. 메모리 DB 12건은 위 211건에 포함되며 PostgreSQL·MariaDB 12건은 별도입니다. 운영 DB나 상시 서비스를 사용하지 않았습니다.
 - [Chrome](../verification/web-sample/board43.md)에서 4.3.2 기준본·[Servlet API 두 JAR을 제외한 실험본](../verification/web-sample/servlet.md)·5.1.0 개발본이 모두 등록·조회·수정·재조회·삭제를 통과했습니다. 로컬 화면 15장의 SHA-256을 대조했습니다. [목록 응답 비교](../verification/web-sample/timings.md)는 성능 우열의 근거가 아닙니다.
 - [비공개 Actions 실행](../verification/web-sample/hosted.md)은 기존 `main` 커밋 `bd7b8c6`의 5.1 수동 검증입니다. 원본 시험 39/39와 CRUD, 5개 화면을 확인했습니다. 새 분기 선택기나 주간 예약 실행의 성공으로 치지 않습니다.
-- [JDK 배포판](../verification/vendors.md) 4조합에서 각각 같은 27개 시험을 통과했습니다. [운영체제 대조](../verification/platform.md)는 **2/4**입니다. Linux 두 계열은 통과했으나 Windows 두 계열은 미실행입니다. 새 수동 워크플로가 기본 브랜치에 반영된 뒤 같은 시도의 네 결과를 대조해야 합니다.
+- [JDK 배포판](../verification/vendors.md) 4조합에서 각각 같은 27개 시험을 통과했습니다. 병합 전 로컬에서는 Linux 두 계열만 확인했습니다. 병합 후 [같은 실행의 Windows·Linux 결과](https://github.com/leejongyoung/egovframe-backport/actions/runs/52443783513)로 네 조합 모두 통과한 것을 확인했습니다. [대조 절차](../verification/platform.md)는 로컬 관측과 구분합니다.
 - [WAR 영수증](../sbom/trace.md) 세 건의 SHA-256이 브라우저 시험의 WAR 기록과 각각 일치했습니다. 제거한 두 라이브러리는 관리 목록에도 검증 클래스 경로에도 없어 두 목록만으로는 변경을 확인할 수 없습니다.
 - [주간 점검](../verification/health.md) 대상 네 작업이 모두 12월 29일에 등록됐습니다. 12월 28일은 등록 전입니다. 첫 예약 실행과 알림 수신은 **2027-01-04** 이후 별도로 확인합니다.
 

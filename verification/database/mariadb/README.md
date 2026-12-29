@@ -20,11 +20,25 @@ bash verification/database/mariadb/run.sh \
 
 각 실행에서 MariaDB와 Connector/J 버전, `ServerDatabaseIT` **3건, 실패·오류·건너뜀 각 0건**을 확인한다. 이 수치는 기대값이다. 두 명령은 같은 Maven 출력 경로를 쓰므로 순서대로 실행한다.
 
+## 5.1 개발본 게시판 검증
+
+앞의 `line51,mariadb` 명령으로 [Connector/J 3.5.11](../pom.xml)을 기본 Maven 저장소(`~/.m2/repository`)에 준비한다. [웹 게시판 실행 절차](../README.md#웹-게시판에서-서버-db-검증)에 따라 JDK 17·Tomcat 10.1·Chrome·Playwright와 개발본 WAR를 준비한 뒤 실행한다.
+
+```sh
+bash verification/database/mariadb/web.sh python3 -m tools.board_ci \
+  --database mariadb --home "$home" --war "$war" --screenshots build/phase8/22/screens
+```
+
+- [웹 실행기](web.sh)는 아래와 같은 임시 서버에서 [초기화 SQL](web.sql)을 실행한다. 개발본의 [MariaDB 스키마와 채번 시작값](https://github.com/eGovFramework/egovframe-web-sample/tree/6e2493d4854118c4e36887424a53c361cc6a77f5/DATABASE/maria)을 사용하되 목록이 비면 JSP가 표를 렌더링하지 않으므로 트리거 생성 전에 초기 글 한 건을 둔다. `IDS`의 `SAMPLE` 행은 115부터 시작한다.
+- [검색 매퍼](https://github.com/eGovFramework/egovframe-web-sample/blob/6e2493d4854118c4e36887424a53c361cc6a77f5/src/main/resources/egovframework/sqlmap/example/mappers/EgovSample_Sample_SQL.xml)가 `||`로 문자열을 연결하므로 이 임시 서버의 새 연결에만 기본 SQL 모드에 [`PIPES_AS_CONCAT`](https://mariadb.com/docs/server/server-management/variables-and-modes/sql-mode#pipes_as_concat)을 추가한다. 매퍼와 JDBC URL은 변경하지 않는다.
+- `visit` 권한 대신 `SAMPLE` 조회·등록·수정·삭제와 `IDS` 조회·수정만 허용한다. 명령에는 `WEB_DB_URL`, `WEB_DB_USER`, `WEB_DB_PASSWORD`, `WEB_DB_DRIVER`, `WEB_DB_JAR`를 전달한다. [배포 사본 생성 시](../../../tools/board_database.py) 드라이버 SHA-256을 대조한다.
+- 명령이 성공하면 관리 소켓으로 InnoDB 트리거 이력을 읽는다. 시험 글 `SAMPLE-00115`의 등록 → 제목 변경 → 삭제가 각 한 번이어야 한다. 초기 글 `SAMPLE-00001`만 남고 채번 블록은 115에서 125로 이동해야 한다. 웹 계정은 이력 테이블에 직접 쓸 수 없다. 브라우저만 성공하거나 DB 변경을 롤백했다면 실행기는 실패한다.
+
 ## 격리와 정리
 
 - 매번 `/tmp/egov-mariadb-*` 아래에 소유자 전용 디렉터리를 만들고 [시스템 테이블](https://mariadb.com/docs/server/clients-and-utilities/deployment-tools/mariadb-install-db)만 초기화한다. 데이터, 소켓, PID 파일, 서버 임시 파일은 이 디렉터리 안에 둔다. 초기화 도구·서버·관리 클라이언트 모두 `--no-defaults`와 별도 환경을 사용한다.
-- 서버는 `127.0.0.1`의 임시 포트만 사용한다. 현재 OS 사용자가 전용 유닉스 소켓으로 포트·InnoDB를 확인하고 `utf8mb4` DB와 임의의 시험 계정을 만든다. 포트 충돌 시 기존 서버로 전환하지 않는다. TCP 계정은 `127.0.0.1`에서만 접속하며 [권한](https://mariadb.com/docs/server/reference/sql-statements/account-management-sql-statements/grant)은 해당 DB의 `visit` 테이블에 대한 `CREATE`, `DROP`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`뿐이다.
-- 인자로 받은 명령은 셸에서 다시 해석하지 않는다. 명령과 그 자식에만 `EGOV_DB_URL`(`jdbc:mariadb://127.0.0.1:<포트>/<DB>`), `EGOV_DB_USER`, `EGOV_DB_PASSWORD`(매회 난수 32바이트의 16진 표기)를 전달한다. 같은 OS 사용자의 프로세스를 격리하는 샌드박스가 아니다. 신뢰하는 명령만 사용하고 환경 변수·디버그 로그·원본 시험 XML은 공유하지 않는다.
+- 서버는 `127.0.0.1`의 임시 포트만 사용한다. 현재 OS 사용자가 전용 유닉스 소켓으로 포트·InnoDB를 확인하고 `utf8mb4` DB와 임의의 시험 계정을 만든다. 포트 충돌 시 기존 서버로 전환하지 않는다. TCP 계정은 `127.0.0.1`에서만 접속하며 JDBC 전용 시험의 [권한](https://mariadb.com/docs/server/reference/sql-statements/account-management-sql-statements/grant)은 해당 DB의 `visit` 테이블에 대한 `CREATE`, `DROP`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`뿐이다.
+- 인자로 받은 명령은 셸에서 다시 해석하지 않는다. JDBC 전용 시험에서는 명령과 그 자식에만 `EGOV_DB_URL`(`jdbc:mariadb://127.0.0.1:<포트>/<DB>`), `EGOV_DB_USER`, `EGOV_DB_PASSWORD`(매회 난수 32바이트의 16진 표기)를 전달한다. 같은 OS 사용자의 프로세스를 격리하는 샌드박스가 아니다. 신뢰하는 명령만 사용하고 환경 변수·디버그 로그·원본 시험 XML은 공유하지 않는다.
 - 명령의 종료 코드를 반환하며 실패나 `HUP`·`INT`·`TERM`에도 직접 시작한 프로세스를 종료한 뒤 임시 디렉터리를 삭제한다. `SIGKILL`이나 전원 중단 시에는 자동 정리가 불가능하다. 잔여물이 있다면 소유자와 프로세스의 `--datadir`을 대조해 해당 임시 인스턴스만 종료하고 그 디렉터리만 삭제한다.
 
 ## 트랜잭션 해석

@@ -1,0 +1,89 @@
+{
+  "evidence": {
+    "artifacts": {
+      "platform-1-linux-line43": {
+        "id": 18112955513,
+        "receipt": {
+          "arch": "amd64",
+          "clean": true,
+          "errors": 0,
+          "failures": 0,
+          "inventory": true,
+          "jdk": "1.8.0_514",
+          "maven": "success",
+          "observed": "linux",
+          "os": "linux",
+          "profile": "line43",
+          "skipped": 0,
+          "temurin": true,
+          "tests": 27
+        },
+        "zip_sha256": "7d00c9cbb17d11ff4a69b7f33b1fef937bbec7b2553e162333229a8243f5b14d"
+      },
+      "platform-1-linux-line51": {
+        "id": 18111208794,
+        "receipt": {
+          "arch": "amd64",
+          "clean": true,
+          "errors": 0,
+          "failures": 0,
+          "inventory": true,
+          "jdk": "17.0.21.1",
+          "maven": "success",
+          "observed": "linux",
+          "os": "linux",
+          "profile": "line51",
+          "skipped": 0,
+          "temurin": true,
+          "tests": 27
+        },
+        "zip_sha256": "73e1792766bf33fffa073e31c8cb63518df7083f9ef12558a48b57f745811aa6"
+      },
+      "platform-1-windows-line43": {
+        "id": 18112631854,
+        "receipt": {
+          "arch": "amd64",
+          "clean": true,
+          "errors": 0,
+          "failures": 0,
+          "inventory": true,
+          "jdk": "1.8.0_514",
+          "maven": "success",
+          "observed": "windows",
+          "os": "windows",
+          "profile": "line43",
+          "skipped": 0,
+          "temurin": true,
+          "tests": 27
+        },
+        "zip_sha256": "ea504654311b3dedd0dcabe6a52a69c7e4fbeea7ce2ed352b531c5db35d258dc"
+      },
+      "platform-1-windows-line51": {
+        "id": 18110444836,
+        "receipt": {
+          "arch": "amd64",
+          "clean": true,
+          "errors": 0,
+          "failures": 0,
+          "inventory": true,
+          "jdk": "17.0.21.1",
+          "maven": "success",
+          "observed": "windows",
+          "os": "windows",
+          "profile": "line51",
+          "skipped": 0,
+          "temurin": true,
+          "tests": 27
+        },
+        "zip_sha256": "a3e5f6511e94e5a0ea23882f7d7c3bc8cf1daa26e596262271f43236e0956e41"
+      }
+    },
+    "inputs_sha256": "03cb9aa0b1b34e27ed0053b107fcdf390f634efe1fe41e468b5a26da396380b0",
+    "run": {
+      "head_sha": "5d7e178afc925a7a7532c92c48e9d017b301a79b",
+      "run_attempt": 1,
+      "run_id": 52443783513
+    }
+  },
+  "sha256": "dbe2a36ccfd12a1675f42242e840fe19f45bd9444f0dea393e6285d88e2a4701"
+}

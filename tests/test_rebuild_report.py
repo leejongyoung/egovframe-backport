@@ -1,11 +1,13 @@
 import hashlib
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from zipfile import ZipFile
 
-from tools import cache, phase2, rebuild_report
+from tools import cache, jar_compare, phase2, rebuild_report
 
 
 GROUP = 'org.egovframe.rte'
@@ -31,6 +33,8 @@ class RebuildReportTest(unittest.TestCase):
         self.line51 = self.root / 'source51'
         self.pins = []
         self.digests = {}
+        self.markdown = self.root / 'build/report.md'
+        self.data = self.root / 'build/report.json'
         self.reactor(self.line43, '4.3.2', 'v4.3.2-Final', ['Presentation/mvc'])
         self.reactor(self.line51, '5.1.0', 'v5.1.0-Beta-2', ['Boot/starter'])
         self.mvc = self.line43 / 'Presentation/mvc'
@@ -57,14 +61,66 @@ class RebuildReportTest(unittest.TestCase):
                           'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'metadata_only': metadata_only})
         return path
 
-    def render(self):
+    def ledgers(self):
         (self.artifacts / 'build-inputs.json').write_text(json.dumps({'runtime_comparisons': self.pins}),
                                                           encoding='utf-8')
         rows = ['tag,commit,sha256']
-        for tag in ('v4.3.1-Final', 'v4.3.2-Final', 'v5.1.0-Beta', 'v5.1.0-Beta-2'):
-            rows.append(f'{tag},{"1" * 40},{self.digests.get(tag, "0" * 64)}')
+        for n, tag in enumerate(('v4.3.1-Final', 'v4.3.2-Final', 'v5.1.0-Beta', 'v5.1.0-Beta-2')):
+            rows.append(f'{tag},{str(n) * 40},{self.digests.get(tag, "0" * 64)}')
         (self.artifacts / 'releases.csv').write_text('\n'.join(rows), encoding='utf-8')
+
+    def render(self):
+        self.ledgers()
         return rebuild_report.report(self.line43, self.line51, self.repo, self.root)
+
+    def export(self):
+        self.ledgers()
+        rebuild_report.main(['--line43', str(self.line43), '--line51', str(self.line51),
+                             '--repository', str(self.repo), '--output', str(self.markdown),
+                             '--json-output', str(self.data)], root=self.root)
+        return json.loads(self.data.read_text(encoding='utf-8'))['lines']
+
+    def test_beta_reference_and_observed_pom_are_separate_from_jar_evidence(self):
+        gav = ('org.egovframe.boot', 'boot-starter', '5.1.0')
+        files = {'A.class': b'a', 'B.class': b'b', 'META-INF/MANIFEST.MF': b'Created-By: official\n'}
+        official = self.pin(files, gav)
+        target = jar(self.starter / 'target/boot-starter-5.1.0.jar',
+                     {**files, 'META-INF/MANIFEST.MF': b'Created-By: local\n'})
+        _, beta = self.export()
+        self.assertEqual(beta['reference_commit'], '3' * 40)
+        self.assertEqual(beta['root_pom_sha256'], self.digests['v5.1.0-Beta-2'])
+        row = beta['modules'][1]
+        self.assertEqual(row['gav'], ':'.join(gav))
+        self.assertEqual(row['path'], 'Boot/starter')
+        self.assertEqual(row['pom_sha256'], hashlib.sha256((self.starter / 'pom.xml').read_bytes()).hexdigest())
+        self.assertEqual(row['binary'], jar_compare.compare(official, target))
+        self.assertEqual(row['official']['url'], self.pins[0]['url'])
+        self.assertEqual(row['target']['sha256'], hashlib.sha256(target.read_bytes()).hexdigest())
+        self.assertEqual(beta['summary']['matched_class_files'], 2)
+        self.assertEqual(beta['summary']['identical'], 0)
+        self.assertNotIn(str(self.root), self.data.read_text(encoding='utf-8'))
+        self.assertEqual(self.markdown.read_text(encoding='utf-8'), self.render())
+
+    def test_failed_second_line_does_not_publish_partial_comparisons(self):
+        self.pin({'A.class': b'a'})
+        self.export()
+        previous = self.data.read_bytes(), self.markdown.read_bytes()
+        jar(self.mvc / 'target/mvc-4.3.2.jar', {'A.class': b'b'})
+        with (self.line51 / 'pom.xml').open('ab') as stream:
+            stream.write(b'<!-- changed -->')
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            self.export()
+        self.assertEqual(error.exception.code, 1)
+        self.assertEqual((self.data.read_bytes(), self.markdown.read_bytes()), previous)
+
+    def test_json_cannot_replace_a_comparison_input(self):
+        self.pin({'A.class': b'a'})
+        self.data = self.artifacts / 'build-inputs.json'
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            self.export()
+        self.assertEqual(error.exception.code, 2)
+        self.assertEqual(json.loads(self.data.read_text(encoding='utf-8'))['runtime_comparisons'], self.pins)
+        self.assertFalse(self.markdown.exists())
 
     def test_missing_target_still_compares_git_and_pinned_sources(self):
         self.pin({'A.class': b'a'})
@@ -74,7 +130,12 @@ class RebuildReportTest(unittest.TestCase):
         java.mkdir(parents=True)
         for name in ('A', 'B', 'E'):
             (java / f'{name}.java').write_bytes(b'a')
-        report = self.render()
+        row = self.export()[0]['modules'][1]
+        self.assertIsNone(row['binary'])
+        self.assertIsNone(row['target'])
+        self.assertEqual(row['sources']['sha256'], self.pins[1]['sha256'])
+        self.assertEqual(row['source_counts'], {'equal': 1, 'changed': 1, 'missing': 1, 'extra': 2})
+        report = self.markdown.read_text(encoding='utf-8')
         self.assertIn('`org.egovframe.rte:mvc:4.3.2` | jar | 확인 | 없음 | — | — | — | — | — | 1/1/1/2 |', report)
         self.assertIn('| v4.3.2-Final | 2 | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |', report)
 
@@ -120,9 +181,17 @@ class RebuildReportTest(unittest.TestCase):
         files = {'A.class': b'a'}
         self.pin(files, (GROUP, 'mvc', '4.3.1'))
         jar(self.repo / cache.Pin((GROUP, 'mvc', '4.3.2'), '.jar', '').relative, files)
-        jar(self.mvc / 'target/mvc-4.3.2.jar', files)
+        target = jar(self.mvc / 'target/mvc-4.3.2.jar', files)
         self.pin(files, ('org.egovframe.boot', 'boot-starter', '5.1.0')).unlink()
-        report = self.render()
+        line43, line51 = self.export()
+        mvc, starter = line43['modules'][1], line51['modules'][1]
+        self.assertEqual(mvc['official'], {'status': 'unpinned'})
+        self.assertEqual(mvc['target']['sha256'], hashlib.sha256(target.read_bytes()).hexdigest())
+        self.assertEqual(starter['official']['status'], 'cache-missing')
+        self.assertEqual(starter['official']['sha256'], self.pins[1]['sha256'])
+        self.assertIsNone(mvc['binary'])
+        self.assertIsNone(starter['binary'])
+        report = self.markdown.read_text(encoding='utf-8')
         self.assertIn('`org.egovframe.rte:mvc:4.3.2` | jar | 원장 없음 | 있음 | —', report)
         self.assertIn('`org.egovframe.boot:boot-starter:5.1.0` | jar | 캐시 없음 | 없음 | —', report)
 

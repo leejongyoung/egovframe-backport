@@ -26,7 +26,8 @@ class WeeklyHealthTests(unittest.TestCase):
             'line43 / JDK 21 / gradle', 'line43 / JDK 25 / gradle', 'line51 / JDK 17 / maven',
             'line51 / JDK 21 / gradle', 'line51 / JDK 25 / gradle', 'matrix-report')
         runs['web-sample.yml'], jobs['4'] = scheduled(4, '2027-01-04T10:01:00+09:00', 'board')
-        self.fixture = {'now': '2027-01-04T04:17:00Z', 'runs': runs, 'jobs': jobs}
+        self.fixture = {'now': '2027-01-04T04:17:00Z', 'runs': runs, 'jobs': jobs,
+                        'state': dict.fromkeys(runs, 'active')}
         self.upstream = runs['upstream.yml']
         self.web = runs['web-sample.yml']['workflow_runs'][0]
         self.java = jobs['3']
@@ -41,6 +42,30 @@ class WeeklyHealthTests(unittest.TestCase):
         self.assertIn('2027-01-04 07:17', text)
         self.assertIn('01-04 10:01', text)
         self.assertIn('작업 8개 완료', text)
+
+    def test_disabled_after_success_fails_without_changing_previous_results(self):
+        self.fixture['state']['upstream.yml'] = 'disabled_manually'
+        text = self.check()
+        self.assertIn('활성 워크플로: 3/4', text)
+        self.assertIn('upstream.yml) 비활성(disabled_manually)', text)
+        self.assertIn('확인 필요: 0/4', text)
+        self.assertNotIn('예약 누락', text)
+
+    def test_missing_or_unknown_state_does_not_pass_or_expose_api_text(self):
+        del self.fixture['state']['upstream.yml']
+        self.fixture['state']['verification.yml'] = 'untrusted\n::notice::'
+        text = self.check()
+        self.assertEqual(text.count('상태 미확인'), 2)
+        self.assertNotIn('untrusted', text)
+        self.assertIn('작업 8개 완료', text)
+
+    def test_unreadable_registration_does_not_turn_an_empty_page_into_a_missed_run(self):
+        self.fixture['created_at'] = {'upstream.yml': 'not-a-date'}
+        self.upstream.update(total_count=0, workflow_runs=[])
+        text = self.check()
+        self.assertIn('등록 시각 미확인', text)
+        self.assertNotIn('예약 누락', text)
+        self.assertIn('/runs/4)', text)
 
     def test_dispatch_push_other_branches_and_previous_week_cannot_cover_missing_schedule(self):
         run = self.upstream['workflow_runs'][0]
@@ -99,7 +124,7 @@ class WeeklyHealthTests(unittest.TestCase):
         self.java['jobs'][-1]['conclusion'] = 'skipped'
         text = self.check()
         self.assertIn('실행 미완료', text)
-        self.assertIn('`line43 / JDK 8 / maven` 미완료', text)
+        self.assertIn('`line43 / JDK 8 / maven` 미완료(queued): 러너 배정·승인 대기 확인', text)
         self.assertIn('실패(cancelled)', text)
         self.assertIn('`matrix-report` 실패(skipped)', text)
 
@@ -114,10 +139,20 @@ class WeeklyHealthTests(unittest.TestCase):
     def test_successful_rerun_cannot_substitute_for_scheduled_attempt(self):
         self.web['run_attempt'] = 2
         text = self.check()
-        self.assertIn('최초 시도 확인', text)
+        self.assertIn('[최초 시도 확인]', text)
+        self.assertIn('/runs/4/attempts/1)', text)
         self.assertIn('작업 목록 미확인', text)
         self.fixture['jobs']['4']['jobs'][0]['run_attempt'] = 2
         self.assertIn('재실행', self.check())
+
+    def test_job_must_identify_the_exact_run_and_attempt(self):
+        job = self.fixture['jobs']['1']['jobs'][0]
+        del job['run_attempt']
+        self.assertIn('작업 목록 미확인', self.check())
+        job['run_attempt'] = True
+        self.assertIn('작업 목록 미확인', self.check())
+        job.update(run_attempt=1, run_id=True)
+        self.assertIn('작업 목록 미확인', self.check())
 
     def test_incomplete_pages_are_unknown_not_missing_or_successful(self):
         self.upstream['total_count'] = 2

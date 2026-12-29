@@ -63,6 +63,53 @@ class JarCompareTests(unittest.TestCase):
         self.assertTrue(layout['central_order_changed'])
         self.assertEqual(layout['changed_counts']['date_time'], 2)
         self.assertEqual(layout['changed_counts']['compress_type'], 2)
+        self.assertEqual(layout['changed_counts']['compressed_bytes'], 2)
+        self.assertEqual(layout['recompressed'], [])
+
+    def test_local_header_and_central_attributes_are_independent_of_payload(self):
+        for path, year, mode in ((self.official, 2020, 0o644), (self.rebuilt, 2026, 0o600)):
+            with ZipFile(path, 'w') as archive:
+                entry = ZipInfo('A.class', (year, 1, 1, 0, 0, 0))
+                entry.external_attr = (stat.S_IFREG | mode) << 16
+                entry.extra = b'\xfe\xca\x00\x00' if year == 2020 else b''
+                archive.writestr(entry, b'code', compress_type=ZIP_DEFLATED)
+                # 중앙 디렉터리만 같은 시각과 빈 추가 필드로 기록한다.
+                entry.date_time = (2021, 1, 1, 0, 0, 0)
+                entry.extra = b''
+        layout = compare(self.official, self.rebuilt)['zip']
+        self.assertEqual(layout['common_entries'], 1)
+        self.assertCountEqual(layout['changed_entries']['A.class'],
+                              ['external_attr', 'local_date_time', 'local_extra'])
+        self.assertEqual(layout['changed_counts']['date_time'], 0)
+        self.assertEqual(layout['changed_counts']['compressed_bytes'], 0)
+
+    def test_same_method_and_size_do_not_imply_identical_deflate_streams(self):
+        for path, level in ((self.official, 1), (self.rebuilt, 9)):
+            with ZipFile(path, 'w') as archive:
+                archive.writestr(ZipInfo('A.class'), b'abcd' * 99,
+                                 compress_type=ZIP_DEFLATED, compresslevel=level)
+        result = compare(self.official, self.rebuilt)
+        self.assertTrue(result['bytecode_match'])
+        self.assertEqual(result['zip']['changed_entries'], {'A.class': ['compressed_bytes']})
+        self.assertEqual(result['zip']['recompressed'], ['A.class'])
+
+    def test_manifest_digest_is_independent_of_maven_files_and_main_attributes(self):
+        manifest = 'Manifest-Version: 1.0\r\n'
+        jar(self.official, [(MANIFEST, manifest), (POM + 'xml', '<project/>')])
+        jar(self.rebuilt, [(MANIFEST, manifest)])
+        result = compare(self.official, self.rebuilt)
+        self.assertTrue(result['manifest_equal'])
+        self.assertFalse(result['metadata_equal'])
+        jar(self.rebuilt, [(MANIFEST, 'Manifest-Version: 1.0\n')])
+        result = compare(self.official, self.rebuilt)
+        self.assertFalse(result['manifest_equal'])
+        self.assertEqual(result['manifest_main_changes'], [])
+        self.assertEqual(result['zip']['recompressed'], [])
+        jar(self.rebuilt, [('A.class', b'code')])
+        result = compare(self.official, self.rebuilt)
+        self.assertFalse(result['manifest_equal'])
+        self.assertIsNone(result['manifest_sha256']['rebuilt'])
+        self.assertEqual(result['manifest_sha256']['official'], hashlib.sha256(manifest.encode()).hexdigest())
 
     def test_same_size_versioned_class_delta_and_directional_renames(self):
         versioned = 'META-INF/versions/17/p/Example.class'

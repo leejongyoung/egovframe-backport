@@ -23,8 +23,11 @@ jobs:
       - run: python3 tools/catalog.py check
       - run: python3 -m tools.phase2 check
       - run: python3 -m tools.provenance check
+      - run: python3 -m tools.module_manifest --output build/phase8/10/modules.json
       - run: python3 -m tools.reconcile --check
       - run: python3 -m tools.reviews check
+      - name: Verify the retained Linux and Windows run against the current test inputs
+        run: python3 -m tools.platform_results check
       - name: Prepare the reviewer queue and check the local draft archive
         run: |
           python3 -m tools.review_queue --output build/phase4/review-queue.csv --scope-output build/phase6/review-scope.csv
@@ -52,6 +55,7 @@ jobs:
             build/phase4/review-queue.csv
             build/phase6/review-scope.csv
             build/phase7/coverage.csv
+            build/phase8/10/modules.json
             build/sbom/managed-*.cdx.json
             build/sbom/lines.md
           if-no-files-found: error

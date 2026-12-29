@@ -1,4 +1,4 @@
-"""고정 웹 예제를 임시 Tomcat과 내장 HSQLDB에서 실행하고 Chrome으로 게시판을 검증한다."""
+"""임시 Tomcat과 내장 HSQLDB 또는 격리된 서버 DB에서 Chrome으로 게시판을 검증한다."""
 
 import argparse
 import json
@@ -16,7 +16,8 @@ from pathlib import Path
 from secrets import token_hex
 from zipfile import BadZipFile, ZipFile
 
-from . import jdks, servlet_trial, web43, web_compatibility, web_container, web_sample
+from . import (board_database, jdks, servlet_trial, tomcat9_check, tomcat10_check, web43,
+               web_compatibility, web_container, web_response, web_sample)
 from .phase2 import ROOT
 from .sbom import sha256
 
@@ -31,8 +32,7 @@ SCREENS = ('list.png', 'create.png', 'detail.png', 'updated.png', 'deleted.png')
 SOURCE_FILES = {
     web_compatibility.POM: 'pom.xml',
     'WEB-INF/web.xml': 'src/main/webapp/WEB-INF/web.xml',
-    'WEB-INF/classes/egovframework/spring/context-datasource.xml':
-        'src/main/resources/egovframework/spring/context-datasource.xml',
+    board_database.DATASOURCE: 'src/main/resources/egovframework/spring/context-datasource.xml',
     'WEB-INF/classes/db/hsql/all_sample_ddl_hsql.sql': 'DATABASE/hsql/all_sample_ddl_hsql.sql',
     'WEB-INF/classes/db/hsql/all_sample_data_hsql.sql': 'DATABASE/hsql/all_sample_data_hsql.sql',
 }
@@ -69,7 +69,7 @@ def check_sample(war, source, line='line51', *, variant=False):
             required.update(servlet_trial.REMOVED)
     else:
         files = SOURCE_FILES
-        required = {'WEB-INF/lib/hsqldb-2.7.4.jar'}
+        required = {board_database.HSQL}
     for name, original in files.items():
         if name not in names or war.read(name) != source.read(prefix + original):
             raise ValueError(f'{line} 원본과 WAR 불일치: {name}')
@@ -115,9 +115,7 @@ def wait_ready(server, server_id, check, line):
             with closing(HTTPConnection(*web_container.ADDRESS, timeout=min(remaining, 2))) as client:
                 client.request('GET', '/sample/')
                 with client.getresponse() as response:
-                    if response.getheader('Server') != server_id or response.status != 200:
-                        raise ValueError(f'기동한 예제의 응답이 아닙니다 (HTTP {response.status}).')
-                    page = response.read(256 * 1024)
+                    page = web_response.check_response(response, server_id)
         except (ConnectionError, TimeoutError):
             time.sleep(0.25)
             continue
@@ -127,23 +125,35 @@ def wait_ready(server, server_id, check, line):
     raise TimeoutError('Tomcat 게시판 기동 시간 초과')
 
 
-def exercise(home, war, base, stage, check, line, baseline_war):
+def exercise(home, war, base, stage, check, line, baseline_war, database):
     server_id = token_hex(16)
     web_container.prepare(home, war, base, server_id=server_id, line=line)
     # 입력 경로가 아니라 실제 배포할 복사본을 대조하고 해시한다.
     deployed = base / 'webapps/sample.war'
     check_deployed(deployed, line, baseline_war)
+    database_env = browser_env = None
+    if database:
+        database_env = board_database.configure(deployed, database, os.environ)
+        browser_env = {k: v for k, v in os.environ.items()
+                       if not k.startswith(('WEB_DB_', 'EGOV_DB_', 'PG', 'MYSQL'))}
     digest = sha256(deployed)
     check()
     check_port(web_container.ADDRESS)
-    with web_container.managed(web_container.launch(home, base)) as server:
+    with web_container.managed(web_container.launch(home, base, database_env=database_env)) as server:
         wait_ready(server, server_id, check, line)
+        if not database:
+            # 두 HTTP 검사는 내장 DB의 초기 자료를 확인한다. 외부 DB는 별도 SQL로 검증한다.
+            probe = tomcat9_check.probe if line == 'line43' else tomcat10_check.probe
+            probe(server_id)
         check_running(server, check)
         board = BOARD.with_name('board43.py') if line == 'line43' else BOARD
         command = [sys.executable, board, '--screenshots', stage]
         if line == 'line43':
             command.extend(['--server-id', server_id])
-        with web_container.managed(subprocess.Popen(command, start_new_session=True), signal.SIGINT) as browser:
+        elif database:
+            command.append('--crud-only')
+        child = subprocess.Popen(command, env=browser_env, start_new_session=True)
+        with web_container.managed(child, signal.SIGINT) as browser:
             deadline = time.monotonic() + 180
             while browser.poll() is None:
                 check_running(server, check)
@@ -167,7 +177,7 @@ def reset_output(directory):
         (directory / name).unlink(missing_ok=True)
 
 
-def write_result(stage, digest, line='line51', *, variant=False):
+def write_result(stage, digest, line='line51', *, variant=False, database=None):
     if {p.name for p in stage.iterdir()} != set(SCREENS):
         raise ValueError('이번 실행의 화면 5개가 필요합니다.')
     screens = {}
@@ -186,10 +196,14 @@ def write_result(stage, digest, line='line51', *, variant=False):
     result = {'schema': 1, 'sample': SAMPLES[line].commit, 'war_sha256': digest, 'screens': screens}
     if line == 'line43':
         result['servlet_api_removed'] = variant
+    elif database:
+        result.update(schema=2, database=database, driver_sha256=board_database.DRIVERS[database][2])
     (stage / 'result.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
 
 
-def run(home, war, screenshots, line='line51', baseline_war=None):
+def run(home, war, screenshots, line='line51', baseline_war=None, database=None):
+    if database and line != 'line51':
+        raise ValueError('--database는 line51의 검증용 WAR에서만 사용할 수 있습니다.')
     reset_output(screenshots)
     if baseline_war is not None and line != 'line43':
         raise ValueError('--baseline-war는 line43의 Servlet API 제외 실험에만 사용하세요.')
@@ -201,8 +215,8 @@ def run(home, war, screenshots, line='line51', baseline_war=None):
     with web_container.cancellation() as check, tempfile.TemporaryDirectory(dir=screenshots.parent) as work:
         stage = Path(work) / 'screens'
         with tempfile.TemporaryDirectory(dir=work) as base:
-            digest = exercise(home.resolve(), war, Path(base), stage, check, line, baseline_war)
-        write_result(stage, digest, line, variant=baseline_war is not None)
+            digest = exercise(home.resolve(), war, Path(base), stage, check, line, baseline_war, database)
+        write_result(stage, digest, line, variant=baseline_war is not None, database=database)
         check()
         stage.replace(screenshots)
 
@@ -214,9 +228,10 @@ def main():
     parser.add_argument('--war', type=Path, required=True, help='4.3.2 파생본 또는 개발본 5.1.0 WAR')
     parser.add_argument('--baseline-war', type=Path, help='line43 Servlet API 제외 실험의 비교 기준 WAR')
     parser.add_argument('--screenshots', type=Path, required=True, help='화면 5개와 결과를 저장할 전용 폴더')
+    parser.add_argument('--database', choices=board_database.DRIVERS, help='line51: DB별 web.sh 안에서만 지정')
     args = parser.parse_args()
     try:
-        run(args.home, args.war, args.screenshots, args.line, args.baseline_war)
+        run(args.home, args.war, args.screenshots, args.line, args.baseline_war, args.database)
     except KeyboardInterrupt:
         parser.exit(130, '게시판 검증 중단\n')
     except (OSError, ValueError, KeyError, BadZipFile, HTTPException) as exc:

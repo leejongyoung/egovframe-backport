@@ -1,10 +1,14 @@
+import hashlib
 import io
 import json
+import os
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from contextlib import redirect_stderr
 from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZipFile
 
 from tools import matrix, platform_results as platform, verification_summary
 
@@ -110,6 +114,86 @@ class PlatformResultsTests(unittest.TestCase):
         self.assertIn('Temurin·JDK 불일치', text)
         self.assertIn('XML 집계', text)
         self.assertNotIn('private', text)
+
+    def test_hosted_report_rejects_other_runs_attempts_revisions_and_local_receipts(self):
+        env = {'GITHUB_REPOSITORY': platform.weekly_health.REPO, 'GITHUB_RUN_ID': '11',
+               'GITHUB_RUN_ATTEMPT': '2', 'GITHUB_SHA': 'a' * 40}
+        with patch.dict(os.environ, env):
+            for system in platform.SYSTEMS:
+                for profile in self.plan:
+                    self.write_suites(system, profile)
+                    self.assertEqual(platform.main(['collect', '--actions', '--os', system, '--profile', profile,
+                                                    '--maven', 'success', '--input', str(self.inputs),
+                                                    '--output', str(self.results)]), 0)
+            output = self.root / 'summary.md'
+            args = ['report', '--actions', '--input', str(self.results), '--output', str(output)]
+            self.assertEqual(platform.main(args), 0)
+            for key, value in [('GITHUB_RUN_ID', '12'), ('GITHUB_RUN_ATTEMPT', '3'), ('GITHUB_SHA', 'b' * 40)]:
+                with patch.dict(os.environ, {key: value}):
+                    self.assertEqual(platform.main(args), 1)
+                    self.assertIn('통과 0/4', output.read_text(encoding='utf-8'))
+            (self.results / 'windows-line43.json').unlink()
+            self.write_suites('windows')
+            self.assertEqual(self.collect('windows'), 0)
+            self.assertEqual(platform.main(args), 1)
+            self.assertIn('통과 3/4', output.read_text(encoding='utf-8'))
+
+    def archive(self, filename, data):
+        buffer = io.BytesIO()
+        with ZipFile(buffer, 'w') as archive:
+            archive.writestr(filename, json.dumps(data))
+        raw = buffer.getvalue()
+        return raw, {'digest': 'sha256:' + hashlib.sha256(raw).hexdigest(), 'size_in_bytes': len(raw)}
+
+    def test_archive_requires_the_exact_download_digest_and_single_expected_member(self):
+        raw, item = self.archive('linux-line43.json', {})
+        with self.assertRaisesRegex(ValueError, '해시'):
+            platform.unpack(raw, dict(item, digest='sha256:' + '0' * 64), 'linux-line43.json')
+        with self.assertRaisesRegex(ValueError, '구성'):
+            platform.unpack(raw, item, 'windows-line43.json')
+
+    def test_offline_holds_cover_content_drift_mixed_groups_and_per_line_failures(self):
+        artifacts = {}
+        for system in platform.SYSTEMS:
+            for profile, baseline in self.plan.items():
+                self.write_suites(system, profile)
+                receipt = platform.collect(self.inputs, system, baseline, 'success', self.expected)
+                name = f'{system}-{profile}.json'
+                raw, item = self.archive(name, receipt)
+                artifacts[f'platform-1-{system}-{profile}'] = platform.unpack(raw, dict(item, id=len(artifacts) + 1), name)
+        evidence = {'run': platform.identity(123, 1, 'a' * 40), 'inputs_sha256': platform.inputs_digest(),
+                    'artifacts': artifacts}
+        path = self.root / 'snapshot.json'
+
+        def store():
+            digest = hashlib.sha256(platform.provenance.encode(evidence)).hexdigest()
+            path.write_text(json.dumps({'evidence': evidence, 'sha256': digest}))
+
+        with patch.object(platform, 'SNAPSHOT', path):
+            self.assertTrue(platform.platform_hold('line43'))
+            store()
+            self.assertIsNone(platform.platform_hold('line43'))
+            self.assertIsNone(platform.platform_hold('line51'))
+            path.write_text(path.read_text().replace('amd64', 'x86_64'))
+            self.assertTrue(platform.platform_hold('line43'))
+            cell = artifacts['platform-1-windows-line43']
+            cell['receipt']['skipped'] = 1
+            store()
+            self.assertIn('건너뜀', platform.platform_hold('line43'))
+            self.assertIsNone(platform.platform_hold('line51'))
+            cell['receipt']['skipped'] = 0
+            with patch.dict(cell['receipt'], run=evidence['run']):
+                store()
+                self.assertTrue(platform.platform_hold('line43'))
+            with patch.dict(evidence['run'], run_attempt=2):
+                store()
+                self.assertTrue(platform.platform_hold('line43'))
+            with patch.dict(cell, id=artifacts['platform-1-linux-line43']['id']):
+                store()
+                self.assertTrue(platform.platform_hold('line43'))
+            with patch.dict(evidence, inputs_sha256='0' * 64):
+                store()
+                self.assertTrue(platform.platform_hold('line43'))
 
     def test_no_xml_is_not_execution_and_green_xml_does_not_override_build_failure(self):
         self.assertEqual(self.collect(maven='skipped'), 1)

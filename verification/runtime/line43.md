@@ -10,6 +10,8 @@
 | B. validation만 제외하고 `clean package` | 30개 모두 성공 | MVC 포함. 센터에서 validation 0.9 POM과 JAR을 받았다. |
 | B에서 별도로 MVC 선택 시험 | 4개 프로젝트 성공, 시험 4건 통과 | 실패·오류·건너뜀 모두 0건. 앞의 두 패키징에서는 시험 컴파일과 실행을 생략했다. |
 
+2026-12-29 12:58 KST에 A만 다시 실행했다. 같은 커밋을 수정 없이 새로 풀고 기존 A의 Maven 캐시를 복사해 `-o -fae -Dmaven.test.skip=true clean package`로 빌드했다. [로그 대조](#두-로그의-기계-판정) 결과 루트와 validation은 성공했고 MVC만 같은 `FieldChecks` 오류로 실패했다(30/31). B는 앞선 대조군 기록이며 이번에 다시 빌드하지 않았다.
+
 ## 두 빌드의 입력 분리
 
 이 저장소 루트에서 Bash, Git, Python 3.12, JDK 8, Maven 3.9.16을 사용한다. [저장소 설정](../web-sample/settings.xml)을 사용자·전역 설정 양쪽에 절대 경로로 지정한다. 처음에는 GitHub, [Maven Central](https://repo.maven.apache.org/maven2/), [센터 저장소](https://maven.egovframe.go.kr/maven/)에 HTTPS 접속이 필요하다.
@@ -78,6 +80,20 @@ jar tf "$jarfile" | grep -Fx 'org/springmodules/validation/commons/FieldChecks.c
 ```
 
 관측한 Maven 저장소 ID는 [POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.pom)과 [JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.jar) 모두 `egovframe`이었다. JAR에 위 클래스가 있었다. 해시나 출처가 다르면 같은 대조군으로 판정하지 않는다.
+
+## 두 로그의 기계 판정
+
+저장소 루트에서 아래 명령으로 [검사기](../../tools/reactor43.py)를 실행한다. A만 검사할 때는 `--control`을 생략한다.
+
+```bash
+test "$status" -eq 1
+python3 -m tools.reactor43 --pom "$run/source43/pom.xml" \
+  --source "$run/source43.log" --control "$run/control43.log"
+```
+
+- [태그 원장](../../artifacts/releases.csv)의 SHA-256으로 루트 POM을 확인한 뒤 선언 목록을 Maven 3.9.16 영문 배치 로그의 계획·실행·요약과 대조한다. `clean`, 성공한 JAR 모듈의 시험 컴파일·실행 생략과 패키징, MVC 실패 뒤 다른 프로젝트의 실행을 확인한다. 로그만으로 실제 명령행이나 캐시 출처를 증명할 수는 없다.
+- JSON의 `source`는 루트 `SUCCESS`, validation `SUCCESS`, MVC만 `FAILURE`, 전체 `BUILD FAILURE`다. MVC 컴파일러의 21행 패키지 누락과 43행 `class FieldChecks` 오류가 모두 필요하다. `control`은 validation 없이 루트와 MVC를 포함한 30개 모두 `SUCCESS`여야 한다. 두 로그를 따로 대조했을 때 성공 수는 각각 30/31과 30/30이었다.
+- 검사기 종료 코드 0은 **기록한 결과와 일치**한다는 뜻이지 원본 빌드 성공이 아니다. 프로젝트 누락·중복, 다른 실패, 원본 빌드 성공 등 결과가 바뀌면 새 로그를 확인한다. B의 출처와 JAR 해시는 위 절차로 별도 확인한다.
 
 ## B의 MVC 선택 시험
 

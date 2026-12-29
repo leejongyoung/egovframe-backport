@@ -1,18 +1,27 @@
 # 실행환경 #505 댓글 대조 근거
 
-**2026-12-29 · 미게시** — 12월 22일 등록된 [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)는 [이슈 정보](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505)상 열려 있고 [공개 댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/comments)은 0건입니다. 이슈 본문은 두 권고의 반영 여부, 백포트 일정과 Boot 4 지원 계획을 묻는 **제안**이지 센터의 답변이 아닙니다. [#408의 9월 20일 답변](https://github.com/eGovFramework/egovframe-runtime/issues/408#issuecomment-5748071038)도 3.5.16 상향 제안을 차기 버전에 반영할 수 있도록 검토하겠다는 내용입니다.
+**2026-12-29 · 초안 유지, 미게시** — 12월 22일 등록된 [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)는 [열린 상태](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505)이며 [공개 댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/comments)은 0건입니다. [#408 본문](https://github.com/eGovFramework/egovframe-runtime/issues/408)의 Boot 4 전환 검토는 제안자의 의견입니다. [9월 20일 센터 답변](https://github.com/eGovFramework/egovframe-runtime/issues/408#issuecomment-5748071038)은 차기 버전 반영을 검토하겠다는 내용이지 Boot 4 지원 확약이 아닙니다.
+
+## 원문과 [댓글 초안](issue-505.md)의 차이
+
+| #505에서 이미 물은 내용 | 초안에서 추가로 확인할 센터 지원 기준 |
+| --- | --- |
+| ① 두 권고 반영 여부, ② 3.5.18에 해당하는 백포트 계획·일정 | **3.5.x 유지:** 센터 스타터 기준으로 권고별 적용 조건과 반영 버전 또는 임시 대응 지침을 어디서 확인할 수 있는지 묻습니다. 배포 일정을 다시 묻지 않습니다. |
+| ③ 실행환경 5.x의 Boot 4.0.10 이상 지원 여부 또는 4.x 대응 계획 | **4.x 전환:** OSS 지원이 남은 [4.1.x](https://docs.spring.io/spring-boot/4.1/system-requirements.html)·[4.2.x](https://docs.spring.io/spring-boot/4.2/system-requirements.html)는 외부 배포에 Servlet 6.1 이상이 필요합니다. 이 요건과 별개로 센터가 지원하는 실행환경·스타터·Boot·외부 WAS 버전 조합을 묻습니다. |
+
+두 권고에 대한 답변을 [다른 Boot 권고](../reviews/boot.md)의 조치 근거로 확대하지 않습니다. 자체 빌드의 소스 위치는 [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)에서 다룹니다.
 
 ## 센터가 안내한 범위
 
 - [11월 9일 서비스 지원 종료 공지](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1971)는 **표준프레임워크 5.x**의 종료 시점을 2032년 6월로 명시합니다. 이후 오류 개선·보안패치·백포팅 제공·적용 점검·호환성 확인은 종료하고 기술 문의 대응과 전환 안내는 계속합니다. Spring Boot 3.5.x의 Enterprise 종료 월과 같아도 지원 주체와 대상이 다릅니다.
 - [11월 17일 배포 공지](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)와 [11월 26일 베타 안내](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1975)는 실행환경 5.1 베타의 Boot **3.5.16** 지원을 명시합니다. [FAQ 0944](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944)는 5.1의 Boot 부모 POM 적용 예를 제공합니다.
-- 위 공지와 FAQ 본문에서 11월 19일 공개된 두 권고의 조치 내역이나 Boot 4 지원 조합은 확인하지 못했습니다. 미조치로 단정하지 않습니다. [댓글 문안](issue-505.md)은 원문의 일정 질문을 반복하지 않고 권고별 적용 지침과 외부 WAS를 포함한 지원 조합을 묻습니다.
+- FAQ는 새 패치가 나오면 백포팅으로 실행환경 패치 버전을 제공할 예정이라고 설명합니다. 위 공지와 FAQ에서 **11월 19일 공개된 두 권고**의 반영 버전·제공 일정이나 Boot 4 지원 조합은 확인하지 못했습니다. 일반 방침을 개별 권고의 조치 약속으로 해석하거나 미조치로 단정하지 않습니다.
 
 ## POM에서 확인한 범위
 
 - [v5.1.0-Beta-2](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)에서 [루트의 Maven 버전](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L5-L8)은 `5.1.0`입니다. 이 문자열을 정식 릴리스의 근거로 쓰지 않습니다. [Boot 전용 속성](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L92-L93)과 [같은 태그의 스타터 부모](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Parent/org.egovframe.boot.starter.parent/pom.xml#L5-L25)는 모두 `3.5.16`을 지정합니다.
 - [조회 당시 main의 README](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#L152)는 루트에서 스타터용 아티팩트만 개별 관리한다고 설명합니다. 한편 [센터의 스타터 부모](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/Parent/org.egovframe.boot.starter.parent/pom.xml#L5-L25)가 상속하는 [Spring의 배포 POM](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-starter-parent/3.5.16/spring-boot-starter-parent-3.5.16.pom)은 다시 `spring-boot-dependencies:3.5.16`을 상속합니다. 루트 속성과 앱의 부모 상속 경로를 구분합니다.
-- [센터 저장소의 부모 POM](https://maven.egovframe.go.kr/maven/org/egovframe/boot/egovframe-boot-starter-parent/5.1.0/egovframe-boot-starter-parent-5.1.0.pom)은 처음 웹 조회에서 HTTP 400을 반환했지만, 별도 HTTPS GET에서 받은 17,307바이트는 위 스타터 부모 원문과 일치했습니다(SHA-256 `2da57d81e234c8ce1de1def3970299d71d5d49712bcd3fb6bb02d52052c46c34`). 앱별 버전과 적용 조건은 실제 의존성·구성에서 확인해야 합니다.
+- [센터 Maven의 `org.egovframe.boot:egovframe-boot-starter-parent:5.1.0`](https://maven.egovframe.go.kr/maven/org/egovframe/boot/egovframe-boot-starter-parent/5.1.0/egovframe-boot-starter-parent-5.1.0.pom)은 위 Beta 2 태그와 `main`의 스타터 부모 POM 양쪽과 일치했습니다(17,307바이트, SHA-256 `2da57d81e234c8ce1de1def3970299d71d5d49712bcd3fb6bb02d52052c46c34`). 앱별 버전과 적용 조건은 실제 의존성·구성에서 확인해야 합니다.
 
 ## 수정판과 지원 계열의 차이
 

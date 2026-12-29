@@ -11,9 +11,10 @@ from tempfile import TemporaryDirectory
 
 from . import briefs, catalog, publication, submission
 from .document_reviews import regular_file
-from .runtime_watch import MAIN
+from .runtime_watch import BETA, BETA_COMMIT, MAIN, TREE
 
 README_SHA256 = '1f25609aa863bc4afd5a4f7dd173c4cb45b4f0dda236595a22b1d17510714235'
+PATCHED_TREE = 'e1549fcd07d7e90aa1b3e9eb149c6c56cd3a0d32'
 REQUIREMENTS = '## 요구사항\n'.encode()
 SETUP = (b'<repositories>', b'<repository>', b'<url>https://maven.egovframe.go.kr/maven/</url>')
 
@@ -29,6 +30,19 @@ def git(*args, cwd=None, data=None):
     if result.returncode:
         raise ValueError(result.stderr.decode(errors='replace').strip())
     return result.stdout
+
+
+def check_remote(refs):
+    # 같은 트리라도 분기점은 다르다. contribution 등장이나 기본 브랜치 변경도 재검토한다.
+    expected = [
+        'ref: refs/heads/main\tHEAD',
+        f'{MAIN}\tHEAD',
+        f'{MAIN}\trefs/heads/main',
+        f'{BETA_COMMIT}\trefs/heads/5.1.x',
+        f'{BETA_COMMIT}\trefs/tags/{BETA}',
+    ]
+    if sorted(refs.splitlines()) != sorted(expected):
+        raise ValueError('공식 원격 참조가 기준과 다릅니다. HEAD·main·contribution·5.1.x·태그를 재검토하세요.')
 
 
 def check_base(commit, readme):
@@ -66,6 +80,7 @@ def apply_tree(git_dir, base, patch):
             raise ValueError(f'기준 트리의 파일 객체 확인 실패: {exc}') from exc
         git('read-tree', base, cwd=folder)
         git('apply', '--cached', '--whitespace=error', '-', cwd=folder, data=patch)
+        git('diff', '--cached', '--check', base, '--', cwd=folder)
         tree = git('write-tree', cwd=folder).decode('ascii').strip()
         delta = git('diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-abbrev', base, tree, cwd=folder)
         if not re.fullmatch(rb':100644 100644 [0-9a-f]{40} [0-9a-f]{40} M\0README\.md\0', delta):
@@ -76,12 +91,14 @@ def apply_tree(git_dir, base, patch):
 def trial(git_dir):
     repo = f'--git-dir={git_dir}'
     commit = git(repo, 'rev-parse', '--verify', 'refs/heads/main').decode('ascii').strip()
-    readme = git(repo, 'cat-file', 'blob', f'{commit}:README.md')
+    readme = git(repo, 'cat-file', 'blob', f'{MAIN}:README.md')
     check_base(commit, readme)
+    if git(repo, 'rev-parse', '--verify', f'{MAIN}^{{tree}}').decode().strip() != TREE:
+        raise ValueError('기준 커밋의 전체 트리가 다릅니다.')
     patch = regular_file(catalog.ROOT, publication.PATCH).read_bytes()
     expected = expected_example(readme, patch)
-    result, count, tree = apply_tree(git_dir, commit, patch)
-    if result != expected:
+    result, count, tree = apply_tree(git_dir, TREE, patch)
+    if result != expected or tree != PATCHED_TREE:
         raise ValueError('요구사항 직전의 예시 추가 외에 변경이 있습니다.')
     return result, count, tree
 
@@ -90,14 +107,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--git-dir', required=True, type=Path, help='공식 실행환경 Git 객체 보관본 경로')
     parser.add_argument('--preview', action='store_true', help='요약 대신 변경본을 표준 출력에 기록')
+    parser.add_argument('--remote-refs', type=Path, help='공식 git ls-remote --symref 조회 결과 파일')
     args = parser.parse_args()
     try:
+        if args.remote_refs is not None:
+            check_remote(args.remote_refs.read_text(encoding='ascii'))
         result, count, tree = trial(args.git_dir)
     except (OSError, ValueError) as exc:
         parser.exit(1, f'README 적용 시험 실패: {exc}\n')
     if args.preview:
         sys.stdout.buffer.write(result)
     else:
+        print('원격 참조 파일 일치' if args.remote_refs is not None else '원격 참조 미확인')
         print(f'보관본 main {MAIN} · README.md +7/-0 · Maven 저장소 설정 1건')
         print(f'변경본 SHA-256: {hashlib.sha256(result).hexdigest()}')
         print(f'전체 파일 {count}개 · 나머지 {count - 1}개 동일 · 파일 모드 변경 0건')

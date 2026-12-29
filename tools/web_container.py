@@ -49,8 +49,10 @@ def prepare(home, war, base, *, server_id=None, line='line51'):
     shutil.copyfile(war, base / 'webapps/sample.war')
 
 
-def launch(home, base):
+def launch(home, base, *, database_env=None):
     env = {key: os.environ[key] for key in ('JAVA_HOME', 'PATH', 'LANG') if key in os.environ}
+    if database_env:
+        env.update(database_env)
     env.update(CATALINA_HOME=str(home), CATALINA_BASE=str(base),
                CATALINA_OPTS='-Dorg.apache.catalina.startup.EXIT_ON_INIT_FAILURE=true')
     print(f'CATALINA_BASE={base}\n접속 주소: http://{ADDRESS[0]}:{ADDRESS[1]}/sample/', flush=True)

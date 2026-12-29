@@ -58,7 +58,7 @@ def check_compatibility(root, pins, poms):
         seen.add((line, key))
 
 
-def snapshot(root, inputs, recorded=None):
+def _snapshot_tables(root, inputs, recorded):
     files = {name: fingerprint((root / name).read_bytes()) for name in LEDGERS}
     if recorded is not None:
         for name, observed in files.items():
@@ -87,16 +87,27 @@ def snapshot(root, inputs, recorded=None):
                          'sha256': tags[tag], 'bytes': size}
     lock = {'version': 1, 'files': files, 'releases': releases}
     lock['snapshot_sha256'] = hashlib.sha256(encode(lock)).hexdigest()
+    return lock, pins, tables
+
+
+def snapshot(root, inputs, recorded=None):
+    lock, pins, tables = _snapshot_tables(root, inputs, recorded)
     return lock, pins, tables['.jar']
 
 
-def check(root, inputs=None):
+def checked_tables(root, inputs=None):
+    """Return the checked POM, source and binary ledgers keyed by file suffix."""
     raw = (root / LOCK).read_bytes()
     recorded = json.loads(raw, object_pairs_hook=unique_object)
-    lock, pins, jars = snapshot(root, inputs, recorded)
+    lock, pins, tables = _snapshot_tables(root, inputs, recorded)
     if encode(lock) != raw:
         raise ValueError(f'{LOCK}: 잠금 명세와 배포 근거 불일치')
-    return lock, pins, jars
+    return lock, pins, tables
+
+
+def check(root, inputs=None):
+    lock, pins, tables = checked_tables(root, inputs)
+    return lock, pins, tables['.jar']
 
 
 def component_key(component):

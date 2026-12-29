@@ -91,18 +91,29 @@ def assess(pair, evidence, reviews, directory, today):
     return result
 
 
-def export(repository, output, reviews=None):
+def assessments(repository, reviews=None):
+    """모든 좌표를 끝까지 순회해야 원장 밖의 검토 기록도 검사한다."""
     # pairs.observe compares each resolved file with this same absolute cache root.
     repository = repository.resolve()
-    target = output.resolve()
     if not repository.is_dir():
         raise ValueError('기존 로컬 Maven 저장소를 지정하세요.')
-    if (output.is_symlink() or not target.is_relative_to(OUTPUT.parent) or target.suffix != '.csv'
-            or target.is_relative_to(repository) or (reviews and target == reviews.resolve())):
-        raise ValueError('캐시·검토 입력과 분리된 build/phase7/ 아래의 CSV를 지정하세요.')
     records = read_reviews(reviews)
     directory = reviews.parent if reviews else None
     today = datetime.now(UTC).date()
+    total = 0
+    for pair, evidence in zip(pairs.pairs(repository), attribution.records(repository), strict=True):
+        yield assess(dict(zip(pairs.HEADER, pair, strict=True)),
+                     dict(zip(attribution.HEADER, evidence, strict=True)), records, directory, today)
+        total += 1
+    if not total or records:
+        raise ValueError('검토 대상 없음 또는 원장 범위 밖의 검토 기록')
+
+
+def export(repository, output, reviews=None):
+    target = output.resolve()
+    if (output.is_symlink() or not target.is_relative_to(OUTPUT.parent) or target.suffix != '.csv'
+            or target.is_relative_to(repository.resolve()) or (reviews and target == reviews.resolve())):
+        raise ValueError('캐시·검토 입력과 분리된 build/phase7/ 아래의 CSV를 지정하세요.')
     total = held = 0
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent) as tmp:
@@ -110,14 +121,10 @@ def export(repository, output, reviews=None):
         with pending.open('w', encoding='utf-8', newline='') as stream:
             writer = csv.DictWriter(stream, HEADER, lineterminator='\n')
             writer.writeheader()
-            for pair, evidence in zip(pairs.pairs(repository), attribution.records(repository), strict=True):
-                row = assess(dict(zip(pairs.HEADER, pair, strict=True)),
-                             dict(zip(attribution.HEADER, evidence, strict=True)), records, directory, today)
+            for row in assessments(repository, reviews):
                 writer.writerow(row)
                 total += 1
                 held += row['status'] == 'hold'
-        if not total or records:
-            raise ValueError('검토 대상 없음 또는 원장 범위 밖의 검토 기록')
         pending.replace(target)
     return total, held
 

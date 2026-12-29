@@ -1,0 +1,31 @@
+# 한 커밋의 GitHub Actions 결과 대조
+
+2026-12-29에 비공개 저장소 `leejongyoung/egovframe-backport`의 [main 병합 커밋 `5d7e178a`](https://github.com/leejongyoung/egovframe-backport/commit/5d7e178afc925a7a7532c92c48e9d017b301a79b)을 조회했다. **푸시 검증 2건과 별도 수동 검증 1건**에서 필수 작업 14개가 모두 성공했다. 같은 입력을 오프라인에서 다시 집계한 결과도 일치했다. 이 커밋 이후의 변경이나 예약 실행에 대한 결과는 아니다.
+
+| 워크플로 | 이벤트 | 실행 ID · 시도 | 성공/필수 | 작업 근거 |
+| --- | --- | --- | --- | --- |
+| [Catalog](../.github/workflows/catalog.yml) | `push` | [52443739611 · 1](https://github.com/leejongyoung/egovframe-backport/actions/runs/52443739611/attempts/1) | 1/1 | [validate](https://github.com/leejongyoung/egovframe-backport/actions/runs/52443739611/job/162232876116) |
+| [Java verification](../.github/workflows/verification.yml) | `push` | [52443739509 · 1](https://github.com/leejongyoung/egovframe-backport/actions/runs/52443739509/attempts/1) | 8/8 | [JDK 조합](jdks.csv) 중 제외 항목을 뺀 7개와 [matrix-report](https://github.com/leejongyoung/egovframe-backport/actions/runs/52443739509/job/162233784862) |
+| [Platform regression](../.github/workflows/platform.yml) | `workflow_dispatch` | [52443783513 · 1](https://github.com/leejongyoung/egovframe-backport/actions/runs/52443783513/attempts/1) | 5/5 | Linux·Windows 각각 `line43`/Temurin 8, `line51`/Temurin 17과 [report](https://github.com/leejongyoung/egovframe-backport/actions/runs/52443783513/job/162233453196) |
+
+## 조회와 재현
+
+저장소 루트에서 Python 3.12로 실행한다. [집계 도구](../tools/actions_summary.py)는 `--online`일 때만 인증된 `gh api`로 [커밋별 실행 목록](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository)과 [선택한 시도의 작업 목록](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)을 GET 한다. Actions 읽기 권한이 필요하다. 실행 요청·재시도·로그 다운로드는 하지 않는다.
+
+```sh
+set -- --commit 5d7e178afc925a7a7532c92c48e9d017b301a79b --branch main \
+  --expect catalog.yml:push --expect verification.yml:push \
+  --expect platform.yml:workflow_dispatch
+python3 -m tools.actions_summary "$@" --online --save-input build/phase8/31/actions.json
+python3 -m tools.actions_summary "$@" --input build/phase8/31/actions.json
+```
+
+`--save-input`은 선택 사항이다. `runs`에는 해당 SHA의 실행 목록, `jobs`에는 선택한 실행 ID별 해당 시도의 작업 목록을 저장한다. 두 목록 모두 `total_count`와 판정에 필요한 필드만 담는다. `--input`은 네트워크 조회 없이 같은 검증 계획과 인수로 재현할 때 쓴다. 로컬 JSON은 GitHub의 원본 증명이 아니다.
+
+## 결과 읽기
+
+- `--expect 파일명:이벤트`를 필요한 만큼 지정한다. Java의 경로 필터처럼 자동 실행 조건이 있으므로 기대 목록을 실제 조회 결과에서 추측하지 않는다. 지정하지 않은 조합은 판정하지 않는다. 허용 조합은 `--help`에서 확인한다.
+- 저장소와 원본 저장소, 전체 `head_sha`, `head_branch`, 워크플로 경로와 이벤트를 대조한다. 같은 조합에서는 생성 시각이 최신인 실행을 선택하고 동률이면 큰 실행 ID, 같은 실행이면 높은 시도 번호를 쓴다. 이전 성공이나 다른 이벤트로 실패·누락을 채우지 않는다. 재실행에서 일부 작업만 다시 돌았다면 이전 시도와 합치지 않는다.
+- **종료 코드 0**은 모든 대상 실행과 해당 시도의 필수 작업이 각각 `completed`·`success`인 경우다. **1**이면 실행·작업 링크에서 실패·취소·미완료·누락·중복·예상 외 작업 또는 작업 목록 미확인을 확인한다. 누락만으로 미실행과 기록 삭제를 구별할 수 없다. **2**이면 인수·입출력 파일·권한과 실행 목록의 완전성을 확인한다. GitHub 검색 한도 1,000건을 넘는 실행 목록이나 `total_count`와 맞지 않는 목록은 통과시키지 않는다.
+
+작업 수는 시험 건수가 아니다. 단계별 조건, 수동 입력값과 산출물 내용은 별도로 [Java 시험 집계](summary.md)와 [운영체제별 영수증](platform.md)에서 확인한다. 예약 시각별 누락은 [주간 점검](health.md)에서 다룬다.

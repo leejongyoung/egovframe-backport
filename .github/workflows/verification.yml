@@ -171,27 +171,32 @@ jobs:
           merge-multiple: true
       - name: Check test JVMs, independent suites and classpath receipts
         run: |
-          python3 -m tools.verification_summary --input build/verification --output build/verification/summary.md
+          python3 -m tools.verification_summary --input build/verification --output build/verification/verification-reports/summary.md
       - name: Add the verification report to the job summary
-        if: always() && hashFiles('build/verification/summary.md') != ''
-        run: cat build/verification/summary.md >> "$GITHUB_STEP_SUMMARY"
+        if: always() && hashFiles('build/verification/verification-reports/summary.md') != ''
+        run: cat build/verification/verification-reports/summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Compare the resolved Maven and Gradle dependencies by line
         run: python3 -m tools.classpath_parity --input build/verification >> "$GITHUB_STEP_SUMMARY"
       - name: Compare test inventories
         run: |
           python3 -m tools.sbom_diff build/verification/sbom/verification-resolved-4.3.2.cdx.json \
-            build/verification/sbom/verification-resolved-5.1.0-Beta-2.cdx.json --output build/verification/resolved-diff.md
+            build/verification/sbom/verification-resolved-5.1.0-Beta-2.cdx.json --output build/verification/verification-reports/resolved-diff.md
           snapshot=$(python3 -m tools.sbom_history snapshot --history build/verification/history --input build/verification/sbom)
-          printf '검증 커밋 `%s` · SBOM 시점 `%s`\n' "$GITHUB_SHA" "$snapshot" > build/verification/snapshot.md
-          cat build/verification/snapshot.md >> "$GITHUB_STEP_SUMMARY"
+          printf '검증 커밋 `%s` · SBOM 시점 `%s`\n' "$GITHUB_SHA" "$snapshot" > build/verification/verification-reports/snapshot.md
+          cat build/verification/verification-reports/snapshot.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Bind the seven classpath records to both resolved SBOMs and the run snapshot
+        run: |
+          python3 -m tools.sbom_receipt --parity-input build/verification --output build/sbom-receipt.json >> "$GITHUB_STEP_SUMMARY"
+          mv build/sbom-receipt.json build/verification/verification-reports/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: verification-reports
           path: |
-            build/verification/summary.md
-            build/verification/resolved-diff.md
-            build/verification/snapshot.md
+            build/verification/verification-reports/summary.md
+            build/verification/verification-reports/resolved-diff.md
+            build/verification/verification-reports/snapshot.md
+            build/verification/verification-reports/sbom-receipt.json
           if-no-files-found: error
           retention-days: 14
       - name: Stage only verified compatibility data from a successful scheduled matrix

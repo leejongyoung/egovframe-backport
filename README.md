@@ -15,6 +15,19 @@
 | 이전 권고가 다른 계열에서만 조치됐나? | [이전 권고 재검토](advisories/prior.csv) | 별도로 선별한 28건입니다. 공식 목록에 없다는 이유만으로 미조치로 판정하지 않습니다. |
 | 어떤 버전과 모듈을 비교했나? | [실행환경 기준](compatibility/runtime.csv) · [BOM 모듈](compatibility/bom.csv) | 릴리스 태그의 관리 버전과 실제 애플리케이션에 포함된 라이브러리는 다를 수 있습니다. |
 
+## Phase 8 · 재빌드와 기여 준비도
+
+[종합 판단](contribution/phase8.md) · [내부 후보 검토](contribution/candidate.md) · [제출 전 확인](contribution/approval.md)
+
+| 확인할 내용 | 근거와 실행 방법 |
+| --- | --- |
+| 01–06 · 원본을 어디까지 빌드했나? | [Windows·Linux](verification/platform.md) · [FieldChecks 출처](artifacts/fieldchecks.md) · [0.9 독립 빌드](artifacts/validation-inputs.md) · [4.3.2 전체 모듈](verification/runtime/line43.md) · [5.1 Beta-2 원본 시험](verification/runtime/line51.md) · [JAR 차이](artifacts/jar-comparison.md) |
+| 07–12 · 어느 소스와 파일을 대조했나? | [Framework](upstream/framework.md) · [Security](upstream/security.md) · [Integration](upstream/integration.md) · [모듈 명세](artifacts/module-manifest.md) · [고지와 권리](upstream/permissions.md) · [재현성 보고서](artifacts/rebuild-report.md) |
+| 13–18 · 담당자 검토가 필요한 내용은? | [센터 공지](history/reconciliation.md) · [공급자 근거](advisories/evidence.md) · [4.3.2](reviews/line43.md) · [5.1.0 Beta-2](reviews/line51.md) · [Boot](reviews/boot.md) · [지원 종료 일정](compatibility/support.md) · [독립 검토](reviews/README.md) |
+| 19–24 · 어떤 조합에서 웹 요청을 보냈나? | [Tomcat 9](verification/web-sample/tomcat9.md) · [Tomcat 10.1](verification/web-sample/tomcat10.md) · [서버 DB 연동](verification/database/README.md#웹-게시판에서-서버-db-검증) · [브라우저 동작](verification/web-sample/journeys.md) · [측정 범위](verification/web-sample/timings.md) |
+| 25–30 · 어떤 기여를 제안할 수 있나? | [#497](contribution/review-497.md) · [#508](contribution/review-508.md) · [#503](contribution/source-review.md) · [#505](contribution/boot-review.md) · [README 적용](contribution/readme-change.md) · [센터 문의](contribution/packet.md) |
+| 31–36 · 같은 실행의 검증 결과인가? | [Actions 집계](verification/actions.md) · [SBOM 영수증](sbom/receipts.md) · [의존성 전후 비교](compatibility/dependency-review.md) · [주간 점검](verification/health.md) · [후보별 보류 사유](contribution/candidate.md) |
+
 ## Phase 7 · 공식 프로젝트 기여와 소스 재현
 
 [종합 기술보고서](contribution/phase7.md)에서 실제로 실행한 범위와 확인하지 못한 항목을 구분합니다. **테스트 통과는 센터 포크의 소스 재현이나 재배포 승인이 아닙니다.**

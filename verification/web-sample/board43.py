@@ -7,6 +7,8 @@ from secrets import token_hex
 
 from playwright.sync_api import Locator, Page, Response, expect, sync_playwright
 
+from journeys import discard_edit
+
 
 ROOT = 'http://127.0.0.1:18085/sample/'
 LIST = ROOT + 'egovSampleList.do'
@@ -62,8 +64,8 @@ class Board:
         self.check(listing.value)
         expect(self.table).to_be_visible()
 
-    def detail(self, title: str, body: str, use: str, record_id: str | None = None) -> str:
-        self.search(self.marker, count=1)
+    def detail(self, title: str, body: str, use: str, record_id: str | None = None, *, by_title: bool = False) -> str:
+        self.search(title if by_title else self.marker, count=1)
         cells = self.rows.locator('td')
         if record_id is None:
             record_id = cells.nth(1).inner_text().strip()
@@ -103,10 +105,21 @@ class Board:
 
         record_id = self.detail(title, body, 'Y')
         self.capture('detail')
+        form = self.page.locator('#detailForm')
+        discard_edit(form.locator('a[href="javascript:fn_egov_save();"]'),
+                     form.locator('a[href="javascript:document.detailForm.reset();"]'), title, body)
+        # 4.3에는 수정 확인창이 없다. 이름을 바꾸고 저장하지 않은 채 목록으로 나간다.
+        form.locator('#name').fill(revised)
+        self.follow(form.locator('a[href="javascript:fn_egov_selectList();"]'), LIST)
+        expect(self.page.locator('#listForm #searchCondition')).to_have_value('0')
+        expect(self.page.locator('#listForm #searchKeyword')).to_have_value(record_id)
+        expect(self.rows.locator('td').nth(2)).to_have_text(title)
+        self.detail(title, body, 'Y', record_id, by_title=True)
         self.page.locator('#name').fill(revised)
         self.page.locator('#description').fill(edited)
         self.page.locator('#useYn').select_option('N')
         self.submit('update')
+        self.search(title, count=0)
 
         self.detail(revised, edited, 'N', record_id)
         self.capture('updated')
@@ -114,6 +127,7 @@ class Board:
         self.search(self.marker, count=0)
         self.search(record_id, by_id=True, count=0)
         self.capture('deleted')
+        print('카테고리명 필수 입력·재설정·저장 없이 목록 복귀·한글 이름 검색(수정 전 1건 → 수정 후 0건) 통과')
         print(f'카테고리 {record_id}: 등록·조회·수정·재조회·삭제 통과, 삭제 후 Name 0건 / ID 0건')
 
 

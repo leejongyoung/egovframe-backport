@@ -1,6 +1,6 @@
 # 핵심 권고 38건의 Spring 수정판 근거
 
-**2026-12-29 대조:** [Spring 공개 목록](https://spring.io/security/)의 [구조화 자료](https://spring.io/page-data/security/page-data.json)에서 [검토 원장](egov.3.csv)의 기존 핵심 후보 38건을 모두 찾았다. 공개일·제품·등급·대표 좌표와 두 계열의 대조 구간·좌표, 수정판 버전·지원 형태, 공개 수정판 목록에서 원장과 다른 값은 없었다. 이전 시점의 Spring 원문 전체가 같았다는 뜻은 아니다.
+**2026-12-29 13:06 KST 재대조:** [Spring 공개 목록](https://spring.io/security/)의 [구조화 자료](https://spring.io/page-data/security/page-data.json)를 다시 정규화해 [검토 원장](egov.3.csv)의 기존 핵심 후보만 대조했다. 38건 모두 일치했고 차이·근거 제한·누락은 각각 0건이었다. 공개일·제품·등급·대표 좌표와 두 계열의 대조 구간·좌표, 수정판 버전·지원 형태, 공개 수정판 목록을 확인했다.
 
 - 공개일별로 2026-11-19 **29건**, 2026-12-17 **9건**이다. Framework 19건, Integration 15건, Security 4건이다.
 - `4.3.2`의 후보 31건과 `5.1.0-Beta-2`의 후보 38건, 총 **69개 검토 단위**에 대해 해당 관리 버전 구간의 수정판 표기는 모두 `enterprise`였다. 나머지 7개 대조 행은 `4.3.2`의 기존 범위 밖 기록이다.
@@ -26,11 +26,11 @@
 
 ## 오프라인에서 다시 대조하기
 
-저장소 루트에서 Python 3.12 이상으로 실행한다. 입력은 [동기화](sync.md)한 **전체 정규화 JSON**이다. 위 집계에 쓴 파일의 SHA-256은 `d8ff425f24fe1aaa97c5513f6a947dc54a4cbbf7a43e736f8be3eea01d239d6c`다. 이는 입력 파일 식별값이지 공급자 서명이 아니다.
+저장소 루트에서 Python 3.12 이상으로 실행한다. 입력은 [동기화](sync.md)한 **전체 정규화 JSON**이다. 이전 입력과 이번 입력의 SHA-256은 모두 `d8ff425f24fe1aaa97c5513f6a947dc54a4cbbf7a43e736f8be3eea01d239d6c`였으며, 핵심 38건 중 `revisions`에 변경이 기록된 건은 없었다. 해시는 정규화 파일의 식별값이지 공급자 서명이나 개별 권고 본문이 같다는 증거는 아니다.
 
 ```sh
-python3 -m tools.advisory_evidence --input build/phase7/public-spring.json \
-  --output build/phase7/advisory-evidence.json
+python3 -m tools.advisory_evidence --previous build/phase7/public-spring.json \
+  --input build/phase8/13/public-spring.json --output build/phase8/13/evidence.json
 ```
 
 [대기열](triage.md)의 `comparison`만으로는 수정판 차이를 알 수 없다. 날짜 하한으로 정정된 행을 놓치지 않도록 `review.csv`가 아닌 JSON에서 원장에 이미 있는 핵심 ID만 찾아 대조한다. 미등록 ID는 결과에 넣지 않는다. 기존 `decision`과 버전 출처는 `lines`에 그대로 남긴다. 양 끝을 포함해 해당 버전 구간의 `artifacts`가 있으면 대표 좌표 대신 쓰며, 공개 수정판은 모든 구간의 `availability=oss`에서 모은다.
@@ -45,8 +45,8 @@ python3 -m tools.advisory_evidence --input build/phase7/public-spring.json \
 다음 수집분은 **다른 파일**로 보관한다. 이전 정규화 JSON이 있을 때만 `--previous`를 지정하면 `revisions`에 두 입력의 공개일·제품·등급·대표 좌표 및 전체 구간별 경계·좌표·수정판·지원 형태 차이(`before`, `after`)가 추가된다. 배열 순서만 바뀐 경우는 제외한다. 한쪽에만 있는 ID는 `present`로 표시한다. 원장에 없는 다른 버전 구간의 변경 때문에 `same`에도 `revisions`가 있을 수 있다. 최초 대조에서 이 필드가 없는 것은 변경 이력이 없다는 뜻이 아니다.
 
 ```sh
-python3 -m tools.advisory_evidence --previous build/phase7/public-spring.json \
-  --input build/phase7/public-spring-next.json --output build/phase7/advisory-evidence-next.json
+python3 -m tools.advisory_evidence --previous build/phase8/13/public-spring.json \
+  --input build/phase8/13/public-spring-next.json --output build/phase8/13/evidence-next.json
 ```
 
 출력은 `build/` 아래 별도 JSON으로 제한한다. 충돌하는 중복·원문 주소 불일치·잘못된 입력으로 명령이 실패하면 이전 결과를 최신으로 사용하지 않는다. 차이·누락·근거 제한은 명령 오류가 아니라 사람이 [원문과 기존 근거를 다시 확인할 항목](../reviews/README.md#다시-검토할-때)이다. 원장과 승인 상태를 자동으로 바꾸지 않는다.

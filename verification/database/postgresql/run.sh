@@ -67,10 +67,17 @@ SQL
 
 export PGHOST=127.0.0.1 PGPORT="$port" PGDATABASE="$database" PGUSER="$user" PGPASSWORD="$EGOV_DB_PASSWORD"
 export EGOV_DB_URL="jdbc:postgresql://$PGHOST:$PGPORT/$PGDATABASE" EGOV_DB_USER="$PGUSER"
-# wait를 사용해 명령 실행 중에도 래퍼에 도착한 종료 신호를 처리한다.
-"$@" <&0 &
-child=$!
-status=0
-wait "$child" || status=$?
-child=
-exit "$status"
+# web.sh도 같은 임시 서버와 신호 처리를 쓰되 명령 전후에 SQL을 실행한다.
+run_command() {
+    local status=0
+    # 비대화형 Bash가 백그라운드 명령의 표준 입력을 닫기 전에 별도로 보존한다.
+    "$@" <&3 3<&- &
+    child=$!
+    wait "$child" || status=$?
+    child=
+    return "$status"
+} 3<&0
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    run_command "$@"
+fi

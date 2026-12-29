@@ -31,11 +31,18 @@ python3 -m tools.reconcile --input build/faq.txt --emit-csv > build/faq.csv
 
 ## 센터 본문이 바뀌었는지 확인하기
 
-2026-12-29 KST에 [공지 1972](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)와 [FAQ 0944](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944)의 상세 목록을 각각 원장과 대조했다. 공지 97행(이전 조치 포함)과 FAQ 75행이 각 CSV와 일치했고, 위 Micrometer 차이는 그대로였다.
+**2026-12-29 13:06 KST 재대조:** 센터 직접 조회와 별도 저장한 HTML 대조에서 모두 공지·FAQ는 각 원장과 일치했다(`unchanged`). 5.1.0-Beta-2의 Micrometer 한 행은 여전히 FAQ에만 있었다(`retained`). 공지 누락인지 FAQ 오기인지는 두 목록만으로 판단할 수 없다.
+
+| 센터 자료 | 원장과 일치한 행 | 오프라인 입력 HTML의 SHA-256 |
+| --- | ---: | --- |
+| [공지 1972](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972) | 97 (이전 조치 포함) | `01bfd70eb4f4b9204530d8a2fda5afd7fc42ac7d1813badf9a7df93f495eeb2c` |
+| [FAQ 0944](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944) | 75 | `e3a51e680b356e109e61a4a9a5241ed9a99b33116a05b42d86ee2fcf567395eb` |
+
+해시는 저장한 응답 전체를 식별한다. 조회수 등으로 달라질 수 있으므로 조치 변경은 해시가 아니라 상세 행으로 판단한다.
 
 ```sh
-python3 -m tools.notice_drift --online
-python3 -m tools.notice_drift --html build/notice.html build/faq.html --strict
+python3 -m tools.notice_drift --online --strict
+python3 -m tools.notice_drift --html build/phase8/13/notice.html build/phase8/13/faq.html --strict
 ```
 
 `--online`만 센터에 접속한다. `--html`은 공지와 FAQ 순으로 저장한 UTF-8 HTML 두 개를 읽는다. 두 방식 모두 원문이나 원장을 쓰지 않고 JSON을 표준 출력으로 보낸다. 문서 제목·조회수·설명 문구가 아니라 실행환경별 CVE의 추가·삭제와 차수·제품·등급 변경을 찾는다. 두 문서가 똑같이 바뀌어도 각 원장과의 차이가 남는다.

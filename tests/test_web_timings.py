@@ -4,8 +4,9 @@ import unittest
 from contextlib import closing
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest.mock import patch
 
-from tools import web_timings
+from tools import web_response, web_timings
 
 
 def listing(numbers=range(114, 104, -1)):
@@ -48,6 +49,11 @@ class WebTimingsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '전송 중단'):
             self.exchange(listing(), extra=1)
 
+    def test_oversized_html_cannot_hide_behind_valid_table(self):
+        page = listing()
+        with patch.object(web_response, 'LIMIT', len(page) - 1), self.assertRaisesRegex(ValueError, '초과'):
+            self.exchange(page)
+
     def test_markers_without_full_page_do_not_count(self):
         for numbers in ([], range(114, 105, -1), range(114, 103, -1)):
             with self.subTest(numbers=numbers), self.assertRaisesRegex(ValueError, '행 수'):
@@ -62,10 +68,26 @@ class WebTimingsTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '값 또는 순서'):
                 web_timings.check_list(changed)
 
+    def test_launch_time_counts_against_first_response_deadline(self):
+        elapsed = (web_timings.STARTUP_SECONDS + 1) * 1_000_000_000
+        with patch('time.perf_counter_ns', return_value=elapsed), self.assertRaisesRegex(TimeoutError, '기동'):
+            web_timings.warmup(None, 'this-run', None, 0)
+
+    def test_rss_is_one_positive_kib_value_not_a_total_or_placeholder(self):
+        for raw in (b'', b'0', b'-1', b'2.5', b'12000\n30000\n', b'RSS\n12000'):
+            with self.subTest(raw=raw), patch('subprocess.check_output', return_value=raw):
+                with self.assertRaisesRegex(ValueError, 'RSS'):
+                    web_timings.process_rss_kib(123)
+        with patch('subprocess.check_output', return_value=b'  12456\n'):
+            self.assertEqual(web_timings.process_rss_kib(123), 12456)
+
     def test_report_keeps_observation_order_and_uses_median_not_mean(self):
         report = web_timings.render('1.8.0', '9.0.125', [
-            ('기준', 'a' * 64, [3, 1, 150, 2, 4]), ('제외', 'b' * 64, [2, 6, 3, 8, 7]),
+            ('기준', 'a' * 64, web_timings.Measurement(3020.25, 100000, [3, 1, 150, 2, 4], 110000)),
+            ('제외', 'b' * 64, web_timings.Measurement(4000, 105000, [2, 6, 3, 8, 7], 102000)),
         ])
+        self.assertIn('| 기준 | 3020.250 | 100000 | 110000 |', report)
+        self.assertIn('| 제외 | 4000.000 | 105000 | 102000 |', report)
         self.assertIn('3.000, 1.000, 150.000, 2.000, 4.000 | 1.000 | 3.000 | 150.000 | `' + 'a' * 64, report)
         self.assertIn('| 2.000 | 6.000 | 8.000 | `' + 'b' * 64, report)
 
