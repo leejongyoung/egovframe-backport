@@ -1,8 +1,14 @@
-# 원본 실행환경 시험 · GitHub 호스팅 러너
+# 원본과 시험 전용 대조군 · GitHub 호스팅 러너
 
 [워크플로](../../../.github/workflows/native.yml)는 Ubuntu 24.04, Windows 2025, macOS 15 Intel에서 `line43`(4.3.2 / JDK 8)과 `line51`(5.1.0-Beta-2 / JDK 17)을 따로 실행한다. **원본의 실패도 그대로 남기는 진단**이다. 성공은 해당 OS에서 원본 기본 시험을 실행했다는 뜻이며, 서버 연동 검증이나 제출·배포 승인으로 해석하지 않는다. 기존 보류 판정은 유지한다.
 
 [2026-12-29 원본 시험 결과](../../../contribution/phase10.md): 6개 모두 격리와 시험 집계를 완료했으나 Maven이 종료 코드 1을 반환했다. 4.3.2는 공통 MVC 컴파일 실패, Beta-2는 공통 파일 처리 시험 오류가 있었다. 프로젝트 생략과 시험 건너뜀을 구분한 OS별 수치는 보고서에 있다.
+
+## 원본과 대조군의 경계
+
+- `verify/phase11-runtime-controls`에서만 `Control` 작업을 실행한다. 원본 Git 트리에서 캐시를 준비한 **뒤** 새 시험 사본에만 수정안을 적용한다. 4.3.2는 [XSD](../controls/security-xsd.md)·[홈](../controls/file-home.md)·[스트림](../controls/offline-io.md), Beta-2는 [스트림](../controls/beta-offline-io.md) 하나다. 원본 POM과 제품 코드를 유지하고, validation 클래스나 DB는 추가하지 않는다. 이 대조군은 `tools.runtime43_tests --kind native`이며 기존 `control`(validation 프로젝트 제외)이나 `services`(클래스 보충·서버 연동)와 다르다.
+- 다른 브랜치에서 수동 실행하거나 `verify/phase10-native-runners`에 푸시하면 `Original`이다. 기존 원본 시험에는 아래 명령을 그대로 쓰고, 대조군만 `--variant control`을 추가한다. 두 작업 모두 원본 준비 실패, 격리 실패, 시험 실패를 구분한다.
+- 대조군의 `work/cases.json`에는 LF 기준 수정안 SHA-256과 실패·오류·건너뜀 식별자, Windows 조건부 4건의 상태를 별도로 남긴다. XML 원문·예외 메시지·스택·로컬 경로는 올리지 않는다. [OS별 전후 대조](comparison.md)는 동일한 태그·커밋끼리만 하며, 한 OS의 통과로 다른 실행의 건너뜀을 지우지 않는다.
 
 ## 실행 조건과 순서
 
@@ -27,7 +33,7 @@ python -m verification.runtime.native.run --line "$LINE" --source "$BASE/src" \
 | 1 | `maven-failure` | Maven 시험 종료 1, 실패한 프로젝트와 실제 시험 근거 확인. 원본 4.3.2의 알려진 실패도 성공으로 바꾸지 않음 |
 | 2 | `runner-failure` | 준비·격리 오류, 캐시 누락, 판독 불일치, 실행 사례 없음 등. 제품 실패나 통과로 판정하지 않음 |
 
-작업 경로를 준비한 뒤에는 실패해도 `work/result.json`을 남긴다. `line`, `status`, `stage`(`setup`, `package`, `provider`, `test`, `report`), `diagnostics`와 함께 준비 단계의 `package_exit`, `provider_exit`, 실제 시험의 `exit_code`를 구분한다. 종료 코드를 받지 못한 단계는 `null`이다. `build`는 전체 Maven 결과, `projects`는 프로젝트명별 `reactor`와 시험 근거 `classification`, `totals`는 전체 집계다. 판독 전에는 `build`가 `null`, 집계와 프로젝트가 빈 객체다.
+작업 경로를 준비한 뒤에는 실패해도 `work/result.json`을 남긴다. `line`, `status`, `stage`(`setup`, `package`, `provider`, 대조군만 `controls`, `test`, `report`), `diagnostics`와 함께 준비 단계의 `package_exit`, `provider_exit`, 실제 시험의 `exit_code`를 구분한다. 종료 코드를 받지 못한 단계는 `null`이다. `build`는 전체 Maven 결과, `projects`는 프로젝트명별 `reactor`와 시험 근거 `classification`, `totals`는 전체 집계다. 판독 전에는 `build`가 `null`, 집계와 프로젝트가 빈 객체다.
 
 - 프로젝트와 전체의 `tests`는 XML 사례 수다. `passed`는 여기에서 `failures`, `errors`, `skipped`를 뺀 값이고 `xml`은 보고서 수다. [4.3.2 판독기](../../../tools/runtime43_tests.py)와 [5.1 판독기](../../../tools/reactor51.py)가 Maven 로그와 실제 XML을 대조한다.
 - `reactor=SKIPPED`는 선행 실패 등으로 빌드하지 못한 프로젝트다. [5.1 원본 POM](../line51.md)의 서비스 모듈 네 곳은 `tests-skipped`, Boot starter 세 곳은 `no-tests`다. 모두 XML 사례의 `skipped`와 구분한다. [4.3.2 기존 기록](../tests43.md)의 `fieldchecks-compile`과 `test-issues`도 각각 컴파일 실패와 시험 실패·오류로 구분한다.

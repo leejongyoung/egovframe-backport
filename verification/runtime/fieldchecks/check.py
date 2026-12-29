@@ -1,11 +1,11 @@
 """센터·조립본·단독 컴파일의 FieldChecks 선언과 참조 심벌을 대조하고 원본 MVC를 컴파일한다."""
 
 import argparse
-import hashlib
 import json
 import os
 import re
 import subprocess
+from http.client import HTTPException
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NamedTuple
@@ -14,13 +14,16 @@ from zipfile import BadZipFile, ZipFile
 
 from tools import cache, checksums, jdks, validation_inputs as inputs
 from tools.phase2 import ROOT
-from tools.recovery43 import CONSUMER_CLASS, check_assembly
+from tools.recovery43 import COMMIT, MVC_SOURCE, check_assembly
 from tools.reproducibility import manifest
 from tools.sync import NoRedirect
 from tools.validation_inputs import BINARY, CONSUMER, CONSUMER_SHA256, FIELD, SOURCES
+from verification.runtime.validation import build as assembly_build
 
 CENTRAL = 'https://repo.maven.apache.org/maven2/'
-WORK = ROOT / 'build/phase10/03'
+JAVAC = '1.8.0_514'
+# recovery/module-results.json의 -g 조립본. 자체 영수증을 다시 쓴 클래스 교체도 거부한다.
+ASSEMBLY_SHA256 = 'b3c06ac97846a959057ab1ae196ee5f534ff9f7acb5a3f2373a351b4bc9f50a8'
 COMMONS = Path(FIELD).parent
 SOURCES_09 = ('FieldChecks', 'MessageUtils', 'validwhen/ValidWhenLexer',
               'validwhen/ValidWhenParser', 'validwhen/ValidWhenParserTokenTypes')
@@ -162,10 +165,17 @@ def compare(label, center, candidate):
 
 
 def compare_mvc(bin_dir, work, mvc, cp, center, rebuilt, classes):
+    expected = {path.relative_to(MVC_SOURCE).with_suffix('.class').as_posix() for path in MVC}
+    outputs = {}
+
     def compile_mvc(label, path):
         output = work / ('mvc-' + label)
         compile_java(bin_dir, work, output, mvc, [path, *cp])
-        return inspect(bin_dir, output, [CONSUMER_CLASS.removesuffix('.class')])
+        files = {p.relative_to(output).as_posix(): inputs.fingerprint(p.read_bytes())
+                 for p in output.rglob('*.class')}
+        require_same(f'MVC {label} 클래스', expected, set(files))
+        outputs[label] = files
+        return inspect(bin_dir, output, sorted(name.removesuffix('.class') for name in expected))
 
     compile_java(bin_dir, work, work / 'without-validation', mvc, cp, FIELD)
     parent = inspect(bin_dir, center, CLASSES)
@@ -186,17 +196,36 @@ def compare_mvc(bin_dir, work, mvc, cp, center, rebuilt, classes):
     for label, path in (('rebuilt', rebuilt), ('standalone', classes)):
         compare(label, parent, inspect(bin_dir, path, CLASSES))
         compare('MVC ' + label, baseline, compile_mvc(label, path))
+        if outputs[label] != outputs['center']:
+            raise ValueError(f'MVC {label} 클래스 바이트 불일치')
         print(f'{label}: validation {len(CLASSES)}개 클래스 대조, MVC 원본 컴파일 및 참조 확인')
-    print(f'FieldChecks 공개·보호 선언 {len(declarations)}개, '
-          f'참조 심벌 {sum(owner == FIELD for owner, _, _ in parent.symbols)}개 일치')
+    references = sum(owner == FIELD for owner, _, _ in parent.symbols)
+    print(f'FieldChecks 공개·보호 선언 {len(declarations)}개, 참조 심벌 {references}개 일치')
+    return {'declarations': len(declarations), 'references': references,
+            'mvc_parent_calls': sorted(symbols), 'mvc_classes': outputs}
 
 
-def check(bin_dir, runtime, repository, fetch, assembly):
-    compiler = jdks.version(bin_dir / 'javac', jdks.JAVAC)
-    if jdks.major(compiler) != 8:
-        raise ValueError('JAVA_HOME에 JDK 8을 지정하세요.')
-    print('javac', compiler)
+def check(runtime, repository, fetch, assembly):
+    if ROOT / 'build' not in assembly.parents or any(
+            os.pathsep in str(path) for path in (assembly, repository)):
+        raise ValueError('build/ 아래 작업 경로와 클래스 경로 구분자가 없는 경로가 필요합니다.')
+    if any(assembly.is_relative_to(path) or path.is_relative_to(assembly) for path in (runtime, repository)):
+        raise ValueError('입력과 작업 경로가 겹칩니다.')
+    assembly.mkdir(parents=True, exist_ok=True)
+    if any(p.name != 'deps' or p.is_symlink() for p in assembly.iterdir()):
+        raise ValueError('deps/ 캐시 외에는 비어 있는 새 작업 경로를 지정하세요.')
+    bin_dir = Path(os.environ['JAVA_HOME']).resolve() / 'bin'
+    if jdks.version(bin_dir / 'javac', jdks.JAVAC) != JAVAC:
+        raise ValueError(f'JAVA_HOME에 javac {JAVAC}를 지정하세요.')
     pins = inputs.pins(ROOT)
+    for path, key in inputs.GIT_POMS.items():
+        inputs.checked(runtime / path, pins[key])
+    mvc_sources = {}
+    for relative, digest in MVC.items():
+        data = (runtime / relative).read_bytes()
+        if inputs.fingerprint(data)['sha256'] != digest:
+            raise ValueError(f'{relative.name}: SHA-256 불일치')
+        mvc_sources[relative] = data
     artifacts = {p.relative: prepare(repository, p, fetch) for p in cache.runtime_pins(ROOT)
                  if p.relative in (SOURCES, BINARY)}
     center = artifacts[BINARY]
@@ -204,13 +233,17 @@ def check(bin_dir, runtime, repository, fetch, assembly):
     files = inputs.module_files(runtime / inputs.MODULE)
     git = {name.removeprefix('src/main/resources/'): data for name, data in files.items()
            if name.startswith('src/main/resources/')}
-    receipt = json.loads((assembly / 'receipt.json').read_bytes())
-    check_assembly(rebuilt.read_bytes(), receipt, git, inputs.unpack(center.read_bytes())[0], pins)
     deps = dependencies()
     jars = {pin: prepare(repository, pin, fetch) for pin in (*deps, MVC_LOG)}
     cp = [jars[p] for p in deps]
-    WORK.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=WORK) as tmp:
+    result = assembly_build.build(runtime, repository, assembly, fetch)
+    receipt = (assembly / 'receipt.json').read_bytes()
+    result['class_major'] = {str(k): v for k, v in result['class_major'].items()}
+    if json.loads(receipt) != result or result['javac'] != JAVAC:
+        raise ValueError('조립 결과와 영수증 불일치')
+    jar = inputs.checked(rebuilt, {'bytes': result['bytes'], 'sha256': ASSEMBLY_SHA256})
+    _, evidence = check_assembly(jar, result, git, inputs.unpack(center.read_bytes())[0], pins)
+    with TemporaryDirectory(dir=assembly) as tmp:
         work = Path(tmp)
         (work / 'empty').mkdir()
         classes = work / 'validation'
@@ -228,31 +261,42 @@ def check(bin_dir, runtime, repository, fetch, assembly):
                          'compiler.err.doesnt.exist: ' + PACKAGES[name], legacy=True)
 
         mvc = []
-        for relative, digest in MVC.items():
-            data = (runtime / relative).read_bytes()
-            if hashlib.sha256(data).hexdigest() != digest:
-                raise ValueError(f'{relative.name}: SHA-256 불일치')
+        for relative, data in mvc_sources.items():
             path = work / relative.name
             path.write_bytes(data)
             mvc.append(path)
         compile_java(bin_dir, work, work / 'without-log', mvc, [classes, *cp],
                      'compiler.err.doesnt.exist: ' + PACKAGES['slf4j-api'])
-        compare_mvc(bin_dir, work, mvc, [*cp, jars[MVC_LOG]], center, rebuilt, classes)
+        comparison = compare_mvc(bin_dir, work, mvc, [*cp, jars[MVC_LOG]], center, rebuilt, classes)
+        report = {
+            'kind': 'derived-validation-mvc-compile', 'candidate': 'HOLD',
+            'runtime_reference': COMMIT, 'assembly': evidence,
+            'assembly_receipt': inputs.fingerprint(receipt),
+            'mvc_sources': {path.as_posix(): digest for path, digest in MVC.items()},
+            'standalone_sources': [name + '.java' for name in CLASSES],
+            'compile_dependencies': {':'.join(pin.gav): pin.sha256 for pin in jars},
+            'missing_controls': [s.name for s in sources[1:]] + [p.name for p in jars.values()] + [FIELD],
+            **comparison,
+        }
+        pending = work / 'mvc.json'
+        pending.write_text(json.dumps(report, sort_keys=True, indent=2) + '\n', encoding='utf-8')
+        (work / 'mvc-rebuilt').rename(assembly / 'mvc')
+        pending.rename(assembly / pending.name)
+    print('MVC 컴파일 영수증:', assembly / 'mvc.json')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--runtime', required=True, type=Path, help='4.3.2 Git 소스 루트')
-    parser.add_argument('--assembly', type=Path, default=ROOT / 'build/phase9/03',
-                        help='validation 조립 JAR과 receipt.json이 있는 디렉터리')
+    parser.add_argument('--repository', required=True, type=Path, help='센터·선별 컴파일 입력 캐시')
+    parser.add_argument('--work', required=True, type=Path, help='build/ 아래 새 조립·MVC 출력 경로')
     parser.add_argument('--fetch', action='store_true', help='전용 캐시에 없는 입력만 HTTPS로 준비')
     args = parser.parse_args()
     if not os.environ.get('JAVA_HOME'):
         parser.error('JAVA_HOME에 JDK 8을 지정하세요.')
     try:
-        check(Path(os.environ['JAVA_HOME']).resolve() / 'bin', args.runtime,
-              WORK / 'repo', args.fetch, args.assembly.resolve())
-    except (OSError, BadZipFile, ValueError, subprocess.CalledProcessError) as exc:
+        check(args.runtime.resolve(), args.repository.resolve(), args.fetch, args.work.resolve())
+    except (OSError, HTTPException, BadZipFile, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
 
 

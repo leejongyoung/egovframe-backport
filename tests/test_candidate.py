@@ -10,12 +10,13 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from tools import (cache, candidate, catalog, classpath_parity, jar_compare, matrix, phase2, platform_results,
-                   provenance, rebuild_report, reviews, sbom, verification_summary)
+                   provenance, rebuild_report, reviews, sbom, upgrade_compatibility, verification_summary)
+from verification.maven.run import VERSION
 
 
 class CandidateTests(unittest.TestCase):
     def setUp(self):
-        scratch = catalog.ROOT / 'build/phase8/35'
+        scratch = catalog.ROOT / 'build/phase11/47'
         scratch.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(tmp.cleanup)
@@ -78,6 +79,82 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(text.count('소스 대응·라이선스·재배포: 미대조'), 2)
         self.assertEqual(text.count('이식 패치와 독립 검토 승인 없음'), 2)
         self.assertNotIn('private-run', text)
+        self.assertIn('후보 진입: 보류(HOLD)', text)
+        self.assertIn('후보 채택·외부 전달·배포는 각각 별도 결정', text)
+        self.assertEqual(text.count('공개 전환: 기존 소비자'), 2)
+        self.assertEqual(text.count('시험용 SBOM·미서명 관측서는 제외'), 2)
+        old, new = text.split('## 5.1.0-Beta-2')
+        self.assertIn('validation 조립 입력', old)
+        self.assertNotIn('validation 조립 입력', new)
+        self.assertIn('게시 시점별 수정 커밋', new)
+
+    def test_incomplete_or_duplicated_line_cannot_establish_readiness(self):
+        self.complete_run()
+        data = candidate.assess(self.source)
+        self.assertTrue(data.verified)
+        data.lines[1] = data.lines[0]
+        self.assertFalse(data.verified)
+        data.lines.clear()
+        self.assertFalse(data.complete)
+
+    def test_transition_requires_all_targets_once_and_protects_existing_report(self):
+        args = ['--input', str(self.source), '--transition', str(self.source.parent / 'trial'),
+                '--output', str(self.output)]
+        trial = self.source.parent / 'trial'
+        trial.mkdir()
+        self.output.write_bytes(b'previous')
+        targets = [{'boot': boot} for boot in upgrade_compatibility.TARGETS]
+        for rows in (targets[:-1], [targets[0]] * len(targets)):
+            (trial / 'results.json').write_text(json.dumps(rows), encoding='utf-8')
+            with self.subTest(rows=rows), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                candidate.main(args)
+            self.assertEqual(error.exception.code, 2)
+            self.assertEqual(self.output.read_bytes(), b'previous')
+
+    def test_adapted_pass_does_not_cover_compile_failure_or_stale_xml(self):
+        boot = upgrade_compatibility.TARGETS[0]
+        folder = self.source / boot
+        reports = folder / 'target/surefire-reports'
+        reports.mkdir(parents=True)
+        expected = verification_summary.inventory(verification_summary.PROJECT)
+        run = matrix.Run(boot, 'public', '17', '17', '6.1.0', 'baseline')
+        self.xml(run, reports, verification_summary.PROJECT)
+        versions = {'egov.framework': '7.0.0'}
+        (folder / 'pom.xml').write_text(f'''<project xmlns="http://maven.apache.org/POM/4.0.0">
+          <properties><egov.line>{boot}</egov.line><maven.compiler.release>17</maven.compiler.release>
+          <egov.framework>7.0.0</egov.framework></properties>
+          <dependencyManagement><dependencies><dependency><groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-dependencies</artifactId><version>{boot}</version><type>pom</type>
+            <scope>import</scope></dependency></dependencies></dependencyManagement></project>''', encoding='utf-8')
+        for path in reports.glob('TEST-*.xml'):
+            tree = ET.parse(path)
+            ET.SubElement(tree.find('properties'), 'property', name='egov.framework', value='7.0.0')
+            tree.write(path)
+        size = sum(map(len, expected.values()))
+        banner = (f'Apache Maven {VERSION} (test)\nJava version: 17.0.1, vendor: test\n'
+                  '[INFO] --- clean:3:clean (default-clean) @ verification ---\n'
+                  '[INFO] --- compiler:3:testCompile (default-testCompile) @ verification ---\n')
+        (folder / 'unchanged.log').write_text(banner + '[ERROR] COMPILATION ERROR\n[INFO] BUILD FAILURE\n')
+        (folder / 'adapted.log').write_text(banner + f'[INFO] Tests run: {size}, Failures: 0, Errors: 0, '
+                                            'Skipped: 0\n[INFO] BUILD SUCCESS\n')
+        row = dict(versions=versions, unchanged=1, adapted=0, counts=dict(tests=size, failures=0, errors=0, skipped=0),
+                   same_methods=True, adapted_passed=True)
+        trial = candidate.transition_trial(folder, row, versions, expected)
+        self.assertFalse(trial.unchanged)
+        self.assertTrue(trial.adapted)
+        with self.assertRaisesRegex(ValueError, '빌드 기록'):
+            candidate.transition_trial(folder, dict(row, unchanged=0), versions, expected)
+        with self.assertRaisesRegex(ValueError, '재집계'):
+            candidate.transition_trial(folder, dict(row, same_methods=False), versions, expected)
+        xml = next(reports.glob('TEST-*.xml'))
+        tree = ET.parse(xml)
+        tree.find('testcase').set('name', 'differentMethod')
+        tree.write(xml)
+        with self.assertRaisesRegex(ValueError, '재집계'):
+            candidate.transition_trial(folder, row, versions, expected)
+        xml.unlink()
+        with self.assertRaisesRegex(ValueError, '재집계'):
+            candidate.transition_trial(folder, row, versions, expected)
 
     def test_platform_failure_is_scoped_to_its_line_and_not_the_local_run(self):
         self.complete_run()

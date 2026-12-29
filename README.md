@@ -15,6 +15,20 @@
 | 이전 권고가 다른 계열에서만 조치됐나? | [이전 권고 재검토](advisories/prior.csv) | 별도로 선별한 28건입니다. 공식 목록에 없다는 이유만으로 미조치로 판정하지 않습니다. |
 | 어떤 버전과 모듈을 비교했나? | [실행환경 기준](compatibility/runtime.csv) · [BOM 모듈](compatibility/bom.csv) | 릴리스 태그의 관리 버전과 실제 애플리케이션에 포함된 라이브러리는 다를 수 있습니다. |
 
+## Phase 11 · 기존 계열 유지와 공개판 전환 비교
+
+[종합 판단과 후속 조건](contribution/phase11.md) · [후보 진입 판정](contribution/candidate.md) · [후보 현황판](contribution/candidate-board.md)
+
+**원본 실행환경, 시험만 수정한 대조군, 새 공개판으로 작성한 예제 앱은 서로 대체하지 않습니다.** 기능이 동작해도 센터 배포물과 바이트가 같거나 기존 제품을 그대로 이전할 수 있다는 뜻은 아닙니다.
+
+| 확인할 내용 | 근거와 재현 방법 |
+| --- | --- |
+| 01–08 · 원본과 다른 클래스·시험은 무엇인가? | [Ant 재구성](verification/runtime/validation/README.md) · [클래스 차이](verification/runtime/validation/options.md) · [세 입력을 하나씩 바꾼 결과](verification/runtime/controls/factors.md) · [서비스 반복 검증](verification/runtime/services/README.md) |
+| 09–16 · OS별 미실행 및 서비스 연동 상태는? | [시험 전용 대조군](verification/runtime/native/README.md) · [Windows 조건부 시험](verification/runtime/windows/line43.md) · [Beta-2 도달 범위](verification/runtime/beta-coverage.md) |
+| 17–32 · 기존 계열을 유지하거나 공개판으로 전환할 수 있는가? | [검토 경로](reviews/coverage.md) · [네임스페이스](compatibility/servlet-migration.md) · [소비자 실행](verification/transition/README.md) |
+| 33–40 · 결과물과 출처를 어떻게 대조하는가? | [4.3.2](artifacts/reproduction43.md) · [Beta-2](artifacts/reproduction51.md) · [의존성 그래프](verification/gradle/trees.md) · [SBOM](sbom/pair.md) · [출처 증명](artifacts/attestation.md) |
+| 41–48 · 센터에 확인할 사항과 남은 결정은? | [기술 근거 요청](contribution/supplier.md) · [권리·고지 요청](contribution/rights-request.md) · [외부 제출 전 확인](contribution/approval.md) |
+
 ## Phase 10 · 원본 시험과 서비스 연동 대조
 
 [종합 판단과 다음 기여](contribution/phase10.md) · [후보 현황판](contribution/candidate-board.md) · [외부 전달 전 확인](contribution/approval.md)

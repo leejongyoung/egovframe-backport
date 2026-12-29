@@ -1,6 +1,6 @@
 # 실행환경 4.3.2의 Spring Framework 5.3 유지보수 범위
 
-2026-12-29 확인. [공개 권고 원장](../advisories/egov.3.csv)의 Spring Framework 19건 중 `decision_43`이 `기존 BOM 백포팅 후보`인 **16건 모두 같은 5.3 계열의 OSS 수정판은 없다.** Spring이 명시한 5.3 수정판은 구독 전용이고, 공개 수정판은 7.x다. 나머지 3건은 [제품별 대조](framework.md)에서 4.3.2의 기준 버전이 권고 범위 밖이다.
+**2026-12-29 · HOLD.** 4.3.2의 비교 기준은 센터 `5.3.39-egov.2`로 유지한다. [공개 권고 원장](../advisories/egov.3.csv)의 Spring Framework 19건 중 `decision_43`이 `기존 BOM 백포팅 후보`인 **16건 모두 Spring이 명시한 5.3 수정판은 구독 전용**이다. 공개판 7.x는 Java·Servlet 전환이 필요해 기존 BOM의 버전만 바꾸는 안은 채택하지 않는다. 나머지 3건은 [제품별 대조](framework.md)에서 4.3.2의 기준 버전이 권고 범위 밖이다.
 
 기준은 [v4.3.2-Final의 관리 버전](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/pom.xml#L81)과 [센터 BOM `org.springframework:spring-framework-bom:5.3.39-egov.2`](https://maven.egovframe.go.kr/maven/org/springframework/spring-framework-bom/5.3.39-egov.2/spring-framework-bom-5.3.39-egov.2.pom)이다. [관리 모듈](../compatibility/bom.csv) 22개 중 원장이 가리키는 모듈은 중복을 빼면 10개다. 설치·사용 여부는 [4.3.2 모듈별 질문](line43.md)과 [기능별 조건표](framework.csv)의 `(cve, 4.3.2)`로 따로 확인한다.
 
@@ -40,8 +40,28 @@
 - **SpEL:** [센터의 이전 연산 한도 조치](../history/official.csv#L50)와 이번 연산 집계 변경은 별개다. 59431 원문은 기존 식도 같은 한도를 넘을 수 있다고 설명한다. 설정을 바꾸기 전에 업무식별 결과를 비교한다.
 - **공개판 선택:** 12월 직접 필드 접근 권고만 OSS가 [7.0.11](https://github.com/spring-projects/spring-framework/releases/tag/v7.0.11)이다. 나머지 5건의 표기는 [7.0.12](https://github.com/spring-projects/spring-framework/releases/tag/v7.0.12)와 [7.1.1](https://github.com/spring-projects/spring-framework/releases/tag/v7.1.1)이다. 7.0.11 하나를 16건의 공통 수정판으로 읽지 않는다.
 
-## 공개 계열로 전환할 때
+## 4.3.2에서 실제로 비교할 의존성
 
-[4.3.2의 Java 8·`javax` 기준](../compatibility/runtime.csv)에서 [Framework 7.x의 JDK 17 이상·Jakarta EE 11 기준](https://github.com/spring-projects/spring-framework/wiki/Spring-Framework-Versions)으로 옮기는 작업이다. 웹 배포는 Servlet 6.1, 영속성·검증을 쓰면 JPA 3.2·Validation 3.1 기준으로 WAS와 라이브러리의 `jakarta` API 지원을 확인한다. 센터 5.1.0-Beta-2의 [6.2.19-egov.2](line51.md)는 이 OSS 전환과 다르다.
+[태그의 Java·Spring 속성](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/pom.xml#L74-L85)은 Java 8, Boot 2.7.18, Framework `5.3.39-egov.2`, Security `5.8.16-egov.2`, Integration `5.5.20-egov.2`다. [Framework BOM import](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/pom.xml#L339-L345)를 빼고 [Boot 2.7.18 원본 BOM](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/2.7.18/spring-boot-dependencies-2.7.18.pom)만 쓰면 Framework 관리값은 `5.3.31`이다. [Central의 Framework BOM 목록](https://repo.maven.apache.org/maven2/org/springframework/spring-framework-bom/maven-metadata.xml)에서 마지막 5.3은 `5.3.39`다. 어느 쪽도 센터판이나 구독판을 대신하지 않는다.
 
-Boot를 쓰면 [4.1.4 BOM](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.1.4/spring-boot-dependencies-4.1.4.pom)의 7.0.12 또는 [4.2.1 BOM](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.1/spring-boot-dependencies-4.2.1.pom)의 7.1.1은 **원본 조합 예시**다. [지원 일정](../compatibility/support.md)과 [Boot 전환 기준](boot.md)을 따라 Framework만 덮어쓰지 말고 부모 POM·BOM·직접 지정 버전과 WAR의 실제 의존성을 대조한다. 격리 환경에서 컴파일·기동, 위 표의 사용 기능별 회귀, 이전 배포본 복구를 각각 확인한다. [검토 상태](coverage.md)와 배포 판단은 이 비교로 바꾸지 않는다.
+[공통 소비자 `line43`](../verification/pom.xml#L24-L35)는 [세 BOM을 직접 가져온다](../verification/pom.xml#L83-L105). [시험 클래스 경로 23개](../sbom/pair.md#2026-12-29-결과) 중 `org.springframework`의 `5.3.39-egov.2` JAR은 **12개**다. 아래는 `spring-`을 뺀 이름이다.
+
+| 구분 | 모듈 |
+| --- | --- |
+| [직접 선언한 시험 의존성](../verification/pom.xml#L119-L154) 6개 | `core`, `context`, `webmvc`, `test`, `jdbc`, `messaging` |
+| 전이 의존성 6개 | `aop`, `beans`, `expression`, `jcl`, `tx`, `web` |
+| 원장이 가리키는 10개 중 이 시험에 없는 3개 | `context-support`, `webflux`, `websocket` |
+
+따라서 이 시험만으로는 [실행환경 `ptl.reactive`가 직접 쓰는 WebFlux](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/org.egovframe.rte.ptl.reactive/pom.xml#L34-L46) 등을 확인할 수 없다. 반대로 `expression`이 있어도 업무식 사용을 뜻하지 않는다. 앱의 유효 POM·의존성 트리와 WAR `WEB-INF/lib`·WAS 제공 라이브러리를 대조하고, 웹 매핑·공통 및 개별 바인더·SpEL 평가 설정을 사용 기능별로 연결한다.
+
+## 공개판 전환 시 바뀌는 소비자 계약
+
+[Boot 4.1.3](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.1.3/spring-boot-dependencies-4.1.3.pom)과 [4.1.4](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.1.4/spring-boot-dependencies-4.1.4.pom)가 가져오는 Framework는 각각 [7.0.11](https://repo.maven.apache.org/maven2/org/springframework/spring-framework-bom/7.0.11/spring-framework-bom-7.0.11.pom)과 [7.0.12](https://repo.maven.apache.org/maven2/org/springframework/spring-framework-bom/7.0.12/spring-framework-bom-7.0.12.pom)다. 위 표의 OSS 열과 정확히 일치하는 행은 각각 11개와 5개다. [Boot 4.2.1의 7.1.1](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.1/spring-boot-dependencies-4.2.1.pom)은 별도 조합이다. 버전 일치 수는 반영 건수가 아니며 센터 [Beta-2의 6.2.19-egov.2](line51.md)도 이 전환안이 아니다.
+
+- **Java·웹 API:** [표본 클래스 파일 주 버전 52 → 61](../compatibility/upgrade.md)로 Java 8에서 읽을 수 없다. [Framework 7.x 기준](https://github.com/spring-projects/spring-framework/wiki/Spring-Framework-Versions)은 JDK 17 이상·Jakarta EE 11이다. [4.3.2 MVC의 `provided` 의존성](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/org.egovframe.rte.ptl.mvc/pom.xml#L60-L70)은 [Servlet 4.0.1·JSP 2.3.3](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/pom.xml#L106-L107)이다. [요청 인자 변환기](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/org.egovframe.rte.ptl.mvc/src/main/java/org/egovframe/rte/ptl/mvc/bind/CommandMapArgumentResolver.java#L68)의 `javax.servlet.http.HttpServletRequest` 형변환을 [7.0.12의 `jakarta.servlet` 요청 타입](https://github.com/spring-projects/spring-framework/blob/v7.0.12/spring-web/src/main/java/org/springframework/web/context/request/ServletWebRequest.java#L18)에 맞추고 Servlet 6.1 WAS에서 매핑과 폼 바인딩을 확인한다. JPA·검증 사용 시 JPA 3.2·Validation 3.1도 대조한다.
+- **로깅:** [센터 `spring-core` POM](../artifacts/poms.csv#L31)은 `spring-jcl`을 가져오지만 [Framework 7.0은 이를 제거](https://github.com/spring-projects/spring-framework/wiki/Spring-Framework-7.0-Release-Notes#spring-jcl-has-been-removed)했다. [7.0.12 `spring-core`](https://repo.maven.apache.org/maven2/org/springframework/spring-core/7.0.12/spring-core-7.0.12.pom)는 `commons-logging:commons-logging:1.3.5`를 선언하고 Boot 4.1.4는 `1.3.6`을 관리한다. [4.3.2 MVC의 제외 규칙](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/org.egovframe.rte.ptl.mvc/pom.xml#L44-L53)도 있어 실제 선택은 트리에서 확인해야 한다. [기존 시험](../verification/src/test/java/org/egovframe/backport/FrameworkTest.java#L46-L68)은 `Log`도 Framework와 같은 버전이어야 한다. 전환 조합에서는 `Log` 제공 JAR·버전을 별도로 대조하고 중복 제공 여부와 기동 로그를 확인한다.
+
+## 재검토 조건
+
+1. **5.3 유지:** 센터의 후속 공지나 새 배포 태그가 나오면 대상 목록·수정 차수와 BOM·모듈별 POM/JAR SHA-256을 [기존 기록](../artifacts/checksums.csv)과 대조한다. 구독안은 사용 권한과 센터 조합 지원 범위가 확인된 뒤 별도 입력으로 검토한다. 문서의 버전 목록만으로 센터판을 교체하지 않는다.
+2. **공개판 전환:** [Boot 조합별](boot.md)로 JDK·세 BOM·해결된 클래스 경로를 고정한다. 같은 업무 입력으로 변경 전후 컴파일·기동, [MVC 요청·응답](../verification/src/test/java/org/egovframe/backport/MvcTest.java), 위 표의 사용 기능별 결과와 이전 배포본 복구를 각각 기록한다. 시험에 없는 기능은 해당 앱의 별도 결과가 필요하다. 이 자료가 없으면 호환성은 미확인이고 [검토 상태](coverage.md)는 바뀌지 않는다.

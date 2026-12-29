@@ -1,0 +1,122 @@
+package org.egovframe.backport.auth;
+
+import java.io.IOException;
+import java.net.CookieManager;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.SpringBootVersion;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.test.annotation.DirtiesContext;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+@SpringBootTest(classes = {DraftApplication.class, DraftLoginTest.Accounts.class},
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "server.address=127.0.0.1")
+@DirtiesContext
+class DraftLoginTest {
+    private static final String READER_PASSWORD = UUID.randomUUID().toString();
+    private static final String WRITER_PASSWORD = UUID.randomUUID().toString();
+    private static final String CHANGE = "title=" + URLEncoder.encode("변경 신청서", UTF_8);
+    private static final Duration TIMEOUT = Duration.ofSeconds(5);
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class Accounts {
+        @Bean
+        UserDetailsService accounts(PasswordEncoder encoder) {
+            return new InMemoryUserDetailsManager(
+                    User.withUsername("reader").password(encoder.encode(READER_PASSWORD)).roles("READER").build(),
+                    User.withUsername("writer").password(encoder.encode(WRITER_PASSWORD)).roles("READER", "WRITER").build());
+        }
+    }
+
+    @BeforeAll
+    static void checkRuntime() {
+        String boot = System.getProperty("boot.version");
+        assertEquals(boot, SpringBootVersion.getVersion());
+        String security = switch (boot) {
+            case "4.1.3" -> "7.1.3";
+            case "4.1.4" -> "7.1.4";
+            default -> throw new AssertionError("비교 대상이 아닌 Boot 버전");
+        };
+        for (Class<?> type : new Class<?>[] {User.class, HttpSecurity.class, SecurityFilterChain.class}) {
+            assertEquals(security, type.getPackage().getImplementationVersion(), type.getName());
+        }
+    }
+
+    @Value("http://127.0.0.1:${local.server.port}")
+    private URI base;
+    private final HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+            .proxy(HttpClient.Builder.NO_PROXY).followRedirects(HttpClient.Redirect.NEVER)
+            .connectTimeout(TIMEOUT).build();
+
+    @Test
+    void readerCanReadButCannotChangeDraft() throws Exception {
+        login("reader", READER_PASSWORD);
+        String csrf = content("/csrf");
+        assertEquals(403, post("/draft", csrf, CHANGE).statusCode());
+        assertEquals("reader: 제목 없음", content("/draft"));
+        // 거부된 요청과 같은 토큰으로 로그아웃해 세션과 CSRF 토큰의 유효성을 확인한다.
+        logout(csrf);
+    }
+
+    @Test
+    void writerCanSaveAndReopenDraft() throws Exception {
+        login("writer", WRITER_PASSWORD);
+        String csrf = content("/csrf");
+        assertEquals(204, post("/draft", csrf, CHANGE).statusCode());
+        assertEquals("writer: 변경 신청서", content("/draft"));
+        logout(csrf);
+    }
+
+    private void login(String name, String password) throws Exception {
+        redirect(get("/draft"), "/login");
+        redirect(post("/login", content("/csrf"), "username=" + name + "&password=" + password), "/draft");
+        assertEquals(name + ": 제목 없음", content("/draft"));
+    }
+
+    private void logout(String csrf) throws Exception {
+        redirect(post("/logout", csrf, ""), "/login?logout");
+        redirect(get("/draft"), "/login");
+    }
+
+    private void redirect(HttpResponse<String> response, String target) {
+        assertEquals(302, response.statusCode());
+        assertEquals(base.resolve(target), base.resolve(response.headers().firstValue("Location").orElseThrow()));
+    }
+
+    private String content(String path) throws IOException, InterruptedException {
+        var response = get(path);
+        assertEquals(200, response.statusCode());
+        return response.body();
+    }
+
+    private HttpResponse<String> get(String path) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(base.resolve(path)).timeout(TIMEOUT).build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString(UTF_8));
+    }
+
+    private HttpResponse<String> post(String path, String csrf, String fields) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(base.resolve(path)).timeout(TIMEOUT)
+                .header("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
+                .header("X-CSRF-TOKEN", csrf).POST(HttpRequest.BodyPublishers.ofString(fields)).build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString(UTF_8));
+    }
+}

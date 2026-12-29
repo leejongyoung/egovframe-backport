@@ -10,6 +10,31 @@
 
 같은 권고라도 두 계열의 근거를 합치지 않는다. 공통 31건은 두 번, 두 번째 계열만 대상인 7건은 한 번 센다. [Boot](boot.md), [이전 권고](../advisories/prior.csv), [공식 조치 이력](../history/official.csv)은 이 집계에 포함하지 않는다.
 
+## 11차 · 같은 계열 유지와 공개 전환 대조
+
+**2026-12-29 기준 · 두 계열 모두 HOLD.** 기존 69건에는 각각 같은 계열의 구독 수정판과 다른 계열의 공개 수정판이 있다. 아래는 공개 수정판 번호가 [Boot 원본 BOM이 가져오는 제품 버전](../compatibility/upgrade.md)과 **정확히 같고**, 해당 검토 단위의 모듈이 모두 그 제품 BOM에 있으며 Boot와 제품의 OSS 지원이 종료 전인 경우다. **수정 반영 건수가 아니다.**
+
+| 실행환경 | 검토 단위 | Boot 4.1.3과 일치 | Boot 4.1.4와 일치 |
+| --- | ---: | ---: | ---: |
+| 4.3.2 | 31 | 24 | 7 |
+| 5.1.0-Beta-2 | 38 | 30 | 8 |
+| 합계 | **69** | **54** | **15** |
+
+이번 대조에서는 한 행에 한 판씩 일치했다. 54건과 15건을 합쳐 **한 Boot 조합이 69건을 해결했다거나 두 조합을 섞어 써도 된다고 해석하지 않는다.** 예를 들어 Security `7.1.3`이 명시된 행에서 Boot 4.1.4의 `7.1.4`는 번호가 이후라는 뜻의 `later`일 뿐이다. 반영 여부는 그 릴리스의 근거를 따로 확인한다.
+
+저장소 루트에서 보관한 [Spring 정규화본](../advisories/evidence.md)과 읽기 전용 Maven 저장소를 지정한다. 아래는 이번 오프라인 실행 경로다. 네트워크 조회나 상용 자료 접근은 없다.
+
+```sh
+python3 -m tools.review_routes --input build/phase9/38/public-spring.json \
+  --repository build/phase3/maven --repository build/phase10/24 \
+  --output build/phase11/23/routes.csv
+```
+
+- **입력** — `review_coverage`의 `(cve, line)`과 원문·관리 좌표·수정판·검토 이력을 사용한다. Spring 대조가 `same`이 아니거나 센터 관리 좌표가 다르면 출력을 교체하지 않는다. [센터 6개](../compatibility/bom.csv)와 [공개 8개](../tools/upgrade_compatibility.py) POM은 고정 SHA-256과 대조한다. 공개 8개는 Boot 2개와 각각의 제품 BOM 3개다.
+- **유지** — `center_family_end`·`center_calendar`는 4.x·5.x 센터 서비스 일정이다. 개별 태그나 베타의 지원 보장이 아니다. `upstream_oss`는 관리 버전의 원본 Spring 계열 일정이고, `fixes`·`enterprise_end`·`enterprise_calendar`는 같은 제품 계열의 구독 수정판과 [지원 일정](../compatibility/support.md)이다. `enterprise_source_access=restricted-unverified`는 상용 소스 접근·사용 권한 미확인이다. 센터 지원이나 공개된 버전 번호로 권한을 대신하지 않는다.
+- **전환** — `boot_4.1.3_*`·`boot_4.1.4_*`에서 `version`은 제품 관리 버전이다. `comparison`은 `oss_fixes`와의 정확한 일치(`exact`), 같은 마이너에서 앞·뒤 번호(`earlier`·`later`), 같은 마이너에 여러 번호가 있지만 불일치(`other-patch`), 해당 마이너 기재 없음(`unlisted-series`)을 구별한다. `missing_modules`는 대상 BOM에 없는 그룹·모듈이다. `public_exact_routes`에는 위 표의 세 조건을 만족한 Boot 판만 적는다. 지원 종료 월만 알려진 경우 그 달을 종료 전으로 세지 않는다.
+- **판단 한계** — `remediation=unverified`는 센터판과 실제 배포물의 수정 반영을 판정하지 않았다는 뜻이다. 공개 전환은 Java·Servlet과 실제 소비자의 호환성 검토가 별도로 필요하다. 이 출력은 검토 상태나 승인 이력을 바꾸지 않는다.
+
 ## 역할별 검토 대기열
 
 2026-12-29에 아래 여섯 표의 **Spring 원문 링크·관리 계열 수정판·OSS 수정판**을 원장과 대조했다. 원장과 연결된 행은 69개다. 같은 계열의 수정판은 모두 **Enterprise 전용**이고 OSS 열은 다른 계열의 공개판이다. 어느 쪽도 센터 `-egov.2`에 수정이 들어갔다는 근거가 아니다.

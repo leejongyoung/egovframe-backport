@@ -35,13 +35,34 @@ Python `http.client`의 비로그인 HTTPS GET에서 네 파일은 모두 리디
 
 ## 1순위 — 어떤 소스로 만들었고 무엇을 다시 배포할 수 있나?
 
-[센터 문의문](center-letter.md)의 MVC는 **센터가 배포한 Spring 모듈 `org.springframework:spring-webmvc:6.2.19-egov.2`**입니다. 실행환경의 `org.egovframe.rte:egovframe-rte-ptl-mvc:5.1.0`과 4.3.2의 검증 모듈은 별도 조사 대상입니다. 아래 질문을 한꺼번에 보내지 않습니다.
+### 계열별 센터 확인표 · 두 계열 모두 보류(HOLD)
+
+[센터 문의문](center-letter.md)은 마지막 행의 **Spring MVC 출처와 README 제안**만 다룹니다. 아래는 발송 문안이 아니라 답변에서 빠진 항목을 찾는 내부 표입니다. 한 번에 배포 파일 하나를 기준으로 이미 공개된 기록의 주소부터 확인합니다.
+
+| [비교 태그](../artifacts/releases.csv) · 배포 좌표 | 센터 기본 JAR 전체 SHA-256 | 이 파일에 대해 확인할 내용 |
+| --- | --- | --- |
+| `v4.3.2-Final` · `org.egovframe.rte:spring-modules-validation:0.9` | `0a777ae009f79810998f9ea98e1cef662c6e3625fc595874a5e6a532c6acac9e` | 클래스의 출처는 무엇이며 리소스와 합친 명령은 무엇인가요? 아래 ①–③으로 구분합니다. |
+| `v4.3.2-Final` · `org.egovframe.rte:org.egovframe.rte.ptl.mvc:4.3.2` | `400383d531467c826bf5a411a273fae92d0180e276f5734056952f8d6610882b` | MVC 컴파일 때 실제로 읽은 validation JAR 또는 클래스 디렉터리의 해시와 준비 명령은 무엇인가요? 같은 빌드에서 만든 모듈인지 별도 입력인지 구분합니다. |
+| `v4.3.2-Final` · `org.springframework:spring-webmvc:5.3.39-egov.2` | `f912ee2aefef70621b718f01dd6a4cd57251060139dc3d0f16e52ba6985b1298` | [게시 소스](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/5.3.39-egov.2/spring-webmvc-5.3.39-egov.2-sources.jar)와 실제 입력의 차이와 5.3 기준점부터의 수정 이력은 무엇인가요? `-egov.1`을 기준으로 답하면 그 이전 이력도 연결합니다. |
+| `v5.1.0-Beta-2` · `org.egovframe.rte:egovframe-rte-ptl-mvc:5.1.0` | `6b7bd0bbfd2a32aea4eba0a1e229873bbb4ac378b41b2e8fac408eb94449f512` | [이 파일](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.jar)을 만든 커밋과 명령은 무엇인가요? 같은 버전을 재게시했다면 게시 시점별로 구분합니다. |
+| `v5.1.0-Beta-2` · `org.springframework:spring-webmvc:6.2.19-egov.2` | `9cc5a6646ba8d25bdf2f96c85e21c9c59cc5d7ebe0ac8a52ec912412f98bbc76` | 위 네 파일과 실제 입력·6.2 수정 이력을 연결하는 기록이 있나요? [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)과 중복 문의하지 않습니다. |
+
+**공통으로 필요한 공개 기록**
+
+1. **소스와 사용 범위:** 실제 사용한 저장소 URL·태그·전체 커밋 또는 소스 묶음의 SHA-256, 게시 소스 JAR에서 빠지거나 교체된 파일과 생성 입력을 확인합니다. 열람·인용만 가능한 자료와 내려받아 수정·빌드할 수 있는 자료를 구분하고 적용 조건과 고지 위치를 묻습니다. 구독 자료는 적법한 접근·사용 권한을 확인하기 전에는 입력에서 제외합니다. 재배포는 [별도 검토](../artifacts/boundary.md)입니다.
+2. **수정 이력:** 기준 커밋부터 배포까지 적용 순서대로 커밋 ID 또는 패치 URL·SHA-256, 대상 모듈과 해당 공지 항목을 연결합니다. 수정이 없다면 그 범위를 명시한 답변이 필요합니다. 패치 목록이 없다는 사실을 무수정으로 해석하지 않습니다.
+3. **실행 명령:** 시작 디렉터리, 스크립트 판본과 준비·생성·컴파일·포장 순서의 전체 명령행(모듈 선택, 프로필, 속성 포함), 결과에 영향을 주는 환경값을 확인합니다. 실제 JDK·빌드 도구·플러그인 버전, 부모 POM·BOM·해결된 의존성의 해시와 ZIP 시각·권한 설정을 함께 대조합니다. [내부 대조군](../artifacts/build-environment.md)의 명령을 센터 명령으로 채우지 않습니다.
+
+**답변 대조:** 게시일·좌표별로 POM, `-sources.jar`, 기본 JAR의 전체 SHA-256을 각각 대조합니다. 실행환경과 validation은 [원장의 `runtime_comparisons`](../artifacts/build-inputs.json)에서 정확한 파일 URL로, Spring은 [POM](../artifacts/poms.csv)·[소스](../upstream/sources.csv)·[기본 JAR](../artifacts/checksums.csv)에서 같은 `group,artifact,version`의 `found` 행으로 찾습니다. 예를 들어 4.3.2의 Spring MVC 소스는 `65117a20cf6273adfd37909fb029039ed95d567eb9b9545fe33b10140946535d`입니다. 하나라도 다르면 기존 값을 보존하고 다른 게시본인지 확인할 때까지 세 파일을 묶지 않습니다. 해시가 빠지면 해당 파일과의 연결은 미확인입니다.
+
+- **4.3.2:** validation 조립을 확인한 뒤 실제 MVC 입력과 연결해 [원본에서 누락된 MVC](candidate.md)를 다시 만듭니다. 클래스를 임의로 보충한 성공은 원본 재현이 아닙니다.
+- **Beta-2:** `5.1.0` 파일을 게시 시점의 전체 커밋에 연결한 뒤 해당 명령으로 다시 만듭니다. 첫 Beta나 같은 트리의 다른 커밋으로 대신하지 않습니다.
+- **각 계열 공통:** 세 파일과 입력·수정·명령이 연결돼도 공급자 설명과 독립 재현은 구분합니다. 다시 만든 기본 JAR의 전체 해시까지 같아야 그 파일만 재현으로 기록합니다. Spring 수정 근거는 계열·모듈별로 따로 확인하며, 예시 한 건으로 [전체 후보 판정](candidate-board.md)을 바꾸지 않습니다.
+
+### 별도 고지 확인
 
 | 대상과 관측 근거 | 남은 질문 | 답변과 대조할 자료 |
 | --- | --- | --- |
-| 4.3.2 `org.egovframe.rte:spring-modules-validation:0.9` | [센터 소스 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9-sources.jar)에 `FieldChecks.java`가 있고 [기본 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.jar)에 `FieldChecks.class`가 있지만 [태그의 모듈](../artifacts/validation-inputs.md)에는 Java 소스가 없습니다. 클래스는 별도 컴파일했나요, 기존 배포물에서 가져왔나요? | [기존 0.9와 클래스 418개가 일치](../artifacts/fieldchecks.md)해도 입력을 확정할 수 없습니다. 기존 배포물이라면 원본 좌표·해시, 컴파일했다면 소스 리비전·의존성·파서 생성 절차가 필요합니다. 어느 쪽이든 Git과 소스 JAR에서 다른 TLD 등 리소스의 선택 순서와 최종 조립 명령을 대조합니다. |
-| 5.1.0-Beta-2 [spring-webmvc 6.2.19-egov.2](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2-sources.jar) · 별도 대조 대상 4.3.2 [spring-webmvc 5.3.39-egov.2](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/5.3.39-egov.2/spring-webmvc-5.3.39-egov.2-sources.jar) | [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)의 6.2 계열 사례에서 게시한 소스 JAR과 실제 빌드 입력의 관계를 어느 공개 기록에서 확인할 수 있나요? | 배포 좌표별 기준 Spring 커밋, 센터 수정 커밋 또는 순서가 있는 패치 목록과 결과 JAR의 SHA-256을 연결합니다. 재빌드에는 별도로 생성 소스·빌드 스크립트와 [빌드 환경](../artifacts/build-environment.md)이 필요합니다. |
-| 실행환경 [MVC 5.1.0 기본 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.jar) | [원장](../artifacts/build-inputs.json)의 63,743바이트, SHA-256 `6b7bd0bbfd2a32aea4eba0a1e229873bbb4ac378b41b2e8fac408eb94449f512`인 파일은 어느 커밋에서 어떤 명령으로 만들었나요? 같은 버전을 다시 게시했다면 시점별로 어떤 파일인가요? | 게시일별 태그·전체 커밋, 실제 부모 POM·프로필, JDK·Maven·플러그인 버전, ZIP 시각·권한 설정과 결과 해시를 연결한 빌드 기록이 필요합니다. |
 | [Spring Data MongoDB 3.4.18-egov.1](https://maven.egovframe.go.kr/maven/org/springframework/data/spring-data-mongodb/3.4.18-egov.1/spring-data-mongodb-3.4.18-egov.1.pom) · [SFTP 5.5.20-egov.1](https://maven.egovframe.go.kr/maven/org/springframework/integration/spring-integration-sftp/5.5.20-egov.1/spring-integration-sftp-5.5.20-egov.1.jar)과 [egov.2](https://maven.egovframe.go.kr/maven/org/springframework/integration/spring-integration-sftp/5.5.20-egov.2/spring-integration-sftp-5.5.20-egov.2.jar) | [고지 본문 조사](../upstream/notices.md)에서 MongoDB 양쪽 JAR에 고지 파일을 찾지 못했습니다. 센터 수정분의 조건과 고지 위치는 어디인가요? SFTP의 `JSCH_LICENSE.txt`는 실제 포함한 어느 파일에 적용되나요? | 버전별 포함 파일·권리자와 라이선스 원문, 수정 표시, 소스 보존·제공 조건, 바이너리 동봉 문구와 NOTICE 위치를 [귀속 점검표](../upstream/attribution.md)에 대조합니다. 부모 선언이나 파일명으로 빈칸을 채우지 않습니다. |
 
 ### 검증 모듈 0.9 — 어떤 입력을 어떤 순서로 합쳤나?

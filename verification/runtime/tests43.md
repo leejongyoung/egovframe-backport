@@ -43,6 +43,32 @@ python3 -m tools.runtime43_tests --kind services --source "$work/input/source43"
 - `--exclude-services`를 허용하지 않는다. 시작한 프로젝트마다 `clean` 기록이 필요하다. 전체 XML에서 유일한 매개변수 시험은 원본의 사례명 1,344개도 대조한다. 따라서 전부 관측될 때의 기본 사례 수는 **1,957**(614 − 1 + 1,344)이다. 이는 통과 건수나 실제 실행 결과가 아니다.
 - `excel_recovered`는 이전 두 실행에서 **미실행이던 Excel 6개 클래스·26개 메서드**가 이번 전체 실행에서 모두 통과했는지를 나타낸다. `projects["org.egovframe.rte.fdl.excel"]`에서 XML 수와 실패·오류·건너뜀·미실행을 확인한다. 선별 시험을 더하지 않는다. 이 값이 참이더라도 다른 프로젝트가 실패하거나 한 건이라도 건너뛰면 `complete`는 거짓이다. 서비스가 있는 대조군은 원본의 실패를 지우거나 제출·배포 보류를 해제하지 않는다.
 
+## 세 실행의 사례 ID 대조 · Phase 11 08
+
+[대조 도구](../../tools/method_inventory.py)로 위 두 실행과 서비스 대조군의 보관 자료를 다시 읽었다. 세 실행의 기본 메서드 ID **614개**가 같았다. 원본의 미보고 XML 24개는 MVC 18개와 Excel 6개, 보충본의 6개는 모두 Excel이다. 서비스 대조군은 180개 XML에서 1,957건 중 **1,953건 통과, 4건 건너뜀**으로 Maven 종료 0이지만 엄격 판정은 **보류(HOLD)**다.
+
+| 원본 | validation 보충 | 서비스 대조 | 같은 사례 ID 수 | 범위 |
+| --- | --- | --- | ---: | --- |
+| 통과 | 통과 | 통과 | 1,848 | 세 실행 공통 |
+| 미보고 | 통과 | 통과 | 53 | MVC |
+| 미보고 | 미보고 | 통과 | 26 | Excel |
+| 실패 | 실패 | 통과 | 2 | 파일 홈·Redis |
+| 오류 | 오류 | 통과 | 24 | Security 12, 외부 URL 1, Access·MongoDB·Cassandra 11 |
+| 건너뜀 | 건너뜀 | 건너뜀 | 4 | `EgovFilesSecurityTest`의 같은 Windows 조건부 사례 |
+
+저장소 루트에서 아래처럼 **각 `results.json`이 있는 폴더**를 지정한다. Maven이나 서버를 다시 실행하지 않는다. 원본·보충본은 폴더 바로 아래의 `source43/`, `maven.log`, `maven.status`를, 서비스 대조군은 `input/source43/`와 `run/`의 로그·종료 코드를 사용한다. 보충본과 대조군은 `source43/` 옆의 `prepared.json`도 필요하다. XML의 `basedir`가 실행 위치와 같아야 한다.
+
+```bash
+export PATH="$(mise where python@3.12.16)/bin:$PATH"
+python3 -m tools.method_inventory \
+  --original build/phase9/05/original --derived build/phase9/05/derived \
+  --services build/phase10/services-GTnJkDkc --output build/phase11/08/inventory.json
+```
+
+- 세 실행 모두 시작한 프로젝트의 `clean` 기록, 로그와 XML 합계, 매개변수 사례명 1,344개를 확인한다. 재집계한 빌드·종료 코드·완료 여부·합계·프로젝트별 결과가 저장본과 달라도 거부한다.
+- `case_groups`는 XML에 한 번 이상 나타난 `모듈:선언클래스#사례명`을 세 실행의 결과 조합별로 묶는다. 중첩 클래스와 매개변수 이름을 보존한다. `absent`는 해당 실행에 사례가 없다는 뜻이다. `runs`의 `missing_xml`은 보고서가 없는 클래스, `missing_methods`는 보고서가 있어도 해당 메서드의 사례가 없으면 포함하는 목록이다. 다른 실행의 통과나 초기화 오류로 채우지 않는다.
+- 위 자료에서는 JSON을 쓰고 **종료 1**이다. `0`은 세 실행 모두 완전 통과, `1`은 대조를 마쳤으나 한 실행 이상 미통과, `2`는 입력 오류다. 오류가 나면 기존 출력은 새 근거가 아니다.
+
 ## 기본 선택에서 빠지는 범위
 
 [루트 POM](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/pom.xml#L958-L972)의 Surefire 3.5.2는 `**/*Test.java`만 포함하고 `**/Abstract*.java`, `**/*Suite.java`를 제외한다. `src/test/java`의 Java 395개, `src/test/resources`의 파일 283개를 확인했다. 루트·부모 POM 3개, Boot starter 3개, validation 1개에는 기본 대상이 없다.

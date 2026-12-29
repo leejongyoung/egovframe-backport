@@ -32,10 +32,26 @@ python3 -m tools.actions_summary "$@" --input build/phase9/33/actions.json
 | 워크플로 | 판정 범위 |
 | --- | --- |
 | [windows-tests.yml](runtime/windows/README.md) | Beta-2의 Windows 전용 메서드 다섯 건. 공통 회귀 시험과 별도다. |
-| [native.yml](runtime/native/README.md) | 두 원본 태그 × 세 운영체제의 기본 시험 6개 작업. `verify/phase10-native-runners` 전용 푸시는 `--expect native.yml:push`로 조회한다. `main`의 기본 검사나 소비자 회귀 시험이 아니다. |
+| [native.yml](runtime/native/README.md) | 두 태그 × 세 OS. `verify/phase10-native-runners`는 원본, `verify/phase11-runtime-controls`는 시험 전용 대조군이다. 각 전용 푸시는 `--expect native.yml:push`로 조회한다. `main` 기본 검사·소비자 시험과 별개다. |
 | [runtime.yml](runtime/workflow.md) | 원본 두 계열. 4.3.2의 MVC 실패를 확인해도 해당 작업은 실패로 유지한다. |
 | [reproducibility.yml](runtime/reproducibility-ci.md) | 원본 Beta-2, 4.3.2 실패 대조군, 4.3.2 재컴파일 파생본. 실패 대조군의 검증 성공은 원본 빌드 성공이 아니다. |
 | [services.yml](../.github/workflows/services.yml) | MongoDB, Redis, Cassandra, R2DBC, Boot 다섯 작업. 일부만 실행한 결과로 채울 수 없다. |
+
+## 실행환경 원본·시험 대조군·추가 진단 구분
+
+[실측 원장](runtime/native/runs.csv)은 GitHub에서 기한 내 내려받은 ZIP 15개의 실행 ID·시도·커밋·아티팩트 ID·SHA-256·Maven 종료와 시험 집계를 담는다. GitHub의 파일 길이·다이제스트, ZIP 내용과 압축 해제본, 태그 커밋·루트 POM·OS·계열·시도 및 시험 변경 해시를 각각 대조했다. `xml`은 보고서 수, `skipped`는 XML에 있는 건너뜀 수다. 원본 아카이브 해시나 제품 서명이 아니다. `runs.csv`만으로 개별 사례를 복원하거나 도구의 입력을 대체할 수 없다.
+
+| 검증 | 실행 (시도 1) | Maven 성공 / 작업 수 | 사용 범위 |
+| --- | --- | ---: | --- |
+| 원본 | [52468091367](https://github.com/leejongyoung/egovframe-backport/actions/runs/52468091367/attempts/1) | 0/6 | 원본의 전체 기본 시험 |
+| 시험 대조군 | [52474598740](https://github.com/leejongyoung/egovframe-backport/actions/runs/52474598740/attempts/1) | 1/6 | Linux Beta-2만 성공. `--expect native.yml:push`는 전체 실패를 보고한다. |
+| 추가 진단 | [52477356831](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1) | 0/3 | [해당 커밋의 전용 행렬](https://github.com/leejongyoung/egovframe-backport/blob/b15792aaca3c8da279a65e5e06dbb3803711e7f1/.github/workflows/native.yml)만 사용. 원본·대조군의 재시도나 여섯 작업의 대체 결과가 아니다. |
+
+추가 진단은 같은 비공개 검증 브랜치의 별도 커밋에서 `--variant diagnostic`으로 실행했다. 현재 브랜치 끝을 첫 대조군으로 취급하지 않는다. [실행기](runtime/native/run.py)는 WFP와 macOS 격리를 그대로 두고 다음 조합만 허용한다. `diagnostic-` 자료를 원본·대조군 비교 입력에 섞지 않는다.
+
+- Windows 4.3.2: 시험 대조군과 같은 파일을 사용하고 [데이터 접근](runtime/controls/windows-data.md)·[파일 처리](runtime/windows/line43.md)의 예외 위치를 정해진 표식으로만 기록한다.
+- Windows Beta-2: [Batch](runtime/controls/windows-batch.md) 시험의 자원 정리와 잘못된 경로의 실제 예외 형식을 구분한다. 실행환경 제품 코드는 변경하지 않는다.
+- macOS Intel Beta-2: [Reactive](runtime/controls/macos-reactive.md)·[Boot Logging](runtime/controls/macos-logging.md)·[Excel](runtime/beta-coverage.md) 세 모듈 시험에서 Mockito를 JVM 시작과 함께 로드한다. [AI 제한](runtime/controls/macos-ai.md)은 그대로다.
 
 ## 결과 읽기
 

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -13,7 +14,7 @@ class ReadmeTrialTests(unittest.TestCase):
         context = b''.join(line[1:] for line in cls.patch.splitlines(keepends=True) if line.startswith(b' '))
         cls.setup = (b'<repositories>\n<repository>\n<url>https://maven.egovframe.go.kr/maven/</url>\n'
                      b'</repository>\n</repositories>\n')
-        cls.original = b'# Runtime\n' + context + cls.setup
+        cls.original = b'# Runtime\n' + b'\n' * 149 + context + cls.setup
 
     def archive(self, readme):
         temp = TemporaryDirectory()
@@ -151,6 +152,48 @@ class ReadmeTrialTests(unittest.TestCase):
         ):
             with self.subTest(refs=changed), self.assertRaisesRegex(ValueError, '원격 참조'):
                 readme_trial.check_remote(changed)
+
+    def test_shifted_context_must_not_be_accepted_even_when_git_can_apply(self):
+        shifted = b'New intro\n' + self.original
+        repo, tree, _ = self.archive(shifted)
+        result, _, _ = readme_trial.apply_tree(repo, tree, self.patch)
+        self.assertEqual(result, b'New intro\n' + readme_trial.expected_example(self.original, self.patch))
+        with self.assertRaisesRegex(ValueError, '문맥'):
+            readme_trial.expected_example(shifted, self.patch)
+
+    def test_root_links_must_select_the_import_and_matching_property_not_adjacent_lines(self):
+        prop = f'<spring.framework.version>{briefs.VERSION}</spring.framework.version>'
+        dep = ('<dependency>\n<groupId>org.springframework</groupId>\n<artifactId>spring-framework-bom</artifactId>\n'
+               '<version>${spring.framework.version}</version>\n<type>pom</type>\n<scope>import</scope>\n</dependency>')
+        pom = ('\n' * 72 + prop + '\n' * 435 + dep).encode()
+        readme_trial.check_anchors(pom)
+        for changed in (b'\n' + pom, pom.replace(b'import', b'compile'), pom.replace(b'-egov.2', b''),
+                        pom.replace(b'spring-framework-bom', b'spring-security-bom')):
+            with self.subTest(changed=changed[-240:]), self.assertRaisesRegex(ValueError, '루트 POM'):
+                readme_trial.check_anchors(changed)
+
+    def test_open_pulls_must_not_hide_a_new_head_duplicate_or_another_page(self):
+        rows = [dict(number=n, headSha=head, state='REPO_PULL_REQUEST_STATE_OPEN',
+                     repoNameWithOwner='eGovFramework/egovframe-runtime')
+                for n, (head, _) in readme_trial.PULLS.items()]
+
+        def page(entries, **changes):
+            dashboard = dict(results=entries, currentPage=1, totalPages=1,
+                             totalCount=len(entries), openCount=len(entries))
+            data = json.dumps({'payload': {'repoPullsDashboardContentRoute': dashboard | changes}})
+            return f'<script type="application/json" data-target="react-app.embeddedData">{data}</script>'.encode()
+
+        readme_trial.check_open_pulls(page(rows[::-1]))
+        for changed in (page(rows, totalPages=2), page(rows, openCount=len(rows) + 1),
+                        page(rows + [rows[0]]), page(rows[1:]),
+                        page([dict(rows[0], headSha='a' * 40), *rows[1:]]),
+                        page([dict(rows[0], number=99999), *rows[1:]]), b'<html></html>'):
+            with self.subTest(page=changed[:160]), self.assertRaisesRegex(ValueError, 'PR'):
+                readme_trial.check_open_pulls(changed)
+
+    def test_maven_link_rejects_http_success_with_non_artifact_body(self):
+        with self.assertRaisesRegex(ValueError, 'SHA-256.*spring-framework-bom'):
+            readme_trial.check_artifacts(lambda _: b'<html>unavailable</html>')
 
     def test_rendered_links_must_be_clickable_in_the_right_step_without_changing_surroundings(self):
         before = '<blockquote>Spring Boot</blockquote><h2>요구사항</h2><p>JDK 17</p>'

@@ -1,16 +1,14 @@
 # 실행환경 #505 댓글 대조 근거
 
-**2026-12-29 · 게시 보류(HOLD) · 미게시** — [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)에 덧붙일 두 질문은 여전히 유효합니다. 다만 [댓글 초안](issue-505.md)은 스타터 모듈의 부모와 앱용 부모를 구분하도록 한 문장을 고쳐야 합니다. 센터의 최신 공지 확인과 문안 검토·제출 승인도 남아 있습니다.
+**2026-12-29 KST · 게시 보류(HOLD) · 미승인·미게시.** [댓글 초안](issue-505.md)에서 스타터 모듈의 부모와 앱용 부모를 구분했습니다. 3.5.x 유지 시 권고별 안내와 4.1.x·4.2.x 전환 시 외부 WAS 지원 조합은 별도 질문입니다.
 
-[이슈 API](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505)에서 열림(`open`), 잠금 없음(`locked: false`), 상태 `Backlog`, 마지막 갱신 12월 22일 11:03 KST, 댓글 0건을 확인했습니다. [공개 댓글 목록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/comments)도 비어 있었습니다. 이는 센터의 채택·거절이나 별도 안내의 유무를 뜻하지 않습니다.
+[#505 공개 페이지](https://github.com/eGovFramework/egovframe-runtime/issues/505)의 본문과 댓글 영역을 비로그인 상태에서 확인했습니다. 화면에는 `Backlog`가 표시됐고, 페이지에 포함된 이슈 정보는 `state: OPEN`, `locked: false`, `totalCommentsCount: 0`, `updatedAt: 2026-12-22T02:03:07Z`였습니다. 이번 [이슈 API](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505) 조회는 HTTP 403이었습니다. 댓글이 없다고 센터의 채택·거절이나 별도 안내 유무를 판단하지 않습니다.
 
-## 게시 전 필수 수정안
+## 수정한 문장과 근거
 
-두 번째 문단에서 “README에 따르면”으로 시작하는 문장만 아래 문장으로 교체합니다. [Beta 2의 모듈 구성](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/README.md#L116-L124)에 따르면 `egovframe-boot-starter-parent`는 **적용 프로젝트용**입니다. 초안의 “센터 스타터의 부모 POM”은 `Boot/*` 모듈이 Spring 부모를 직접 상속한다는 오해를 낳습니다.
+[Beta 2의 모듈 구성](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/README.md#L116-L124)과 아래 POM을 대조했습니다. 스타터 4종이 상속하는 [실행환경 루트](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L361-L371)는 필요한 Boot 아티팩트만 개별 관리합니다. `spring-boot-starter-parent:3.5.16`을 상속하는 [앱용 부모](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Parent/org.egovframe.boot.starter.parent/pom.xml#L5-L24)는 별도입니다. 스타터 추가와 앱의 부모 선택이 다르다는 점을 두 번째 문단에 명시했습니다.
 
-> [센터 스타터 4종](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/README.md#L116-L120)은 [필요한 Boot 아티팩트를 개별 관리하는 실행환경 루트 POM](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L361-L371)을 상속하고, 별도의 [앱용 부모 POM `egovframe-boot-starter-parent`](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Parent/org.egovframe.boot.starter.parent/pom.xml#L5-L24)는 `spring-boot-starter-parent:3.5.16`을 상속합니다.
-
-첫 문단의 `4.0.10`은 원문의 수정판을 설명하는 인용이므로 그대로 둡니다. 전환 대상으로 권하는 버전이 아닙니다. 두 권고의 임시 대응을 구분한 문구와 외부 WAS 지원 조합을 묻는 질문도 유지합니다.
+첫 문단의 `4.0.10`은 이슈에서 언급한 두 권고의 수정판이지 전환 대상으로 권하는 버전이 아닙니다. 외부 WAR 배포에 필요한 Servlet 버전과 센터의 지원 여부도 구분했습니다.
 
 ## 원문과 [댓글 초안](issue-505.md)의 차이
 
@@ -32,7 +30,7 @@
 
 - [11월 9일 서비스 지원 종료 공지](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1971)는 **표준프레임워크 5.x**의 종료 시점을 2032년 6월로 명시합니다. 이후 오류 개선·보안패치·백포팅 제공·적용 점검·호환성 확인은 종료하고 기술 문의 대응과 전환 안내는 계속합니다. Spring Boot 3.5.x의 Enterprise 종료 월과 같아도 지원 주체와 대상이 다릅니다.
 - [11월 17일 배포 공지](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)와 [11월 26일 베타 안내](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1975)는 실행환경 5.1 베타의 Boot **3.5.16** 지원을 명시합니다. [FAQ 0944](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944)는 5.1의 Boot 부모 POM 적용 예를 제공합니다.
-- FAQ는 새 패치가 나오면 백포팅으로 실행환경 패치 버전을 제공할 예정이라고 설명합니다. 위 공지와 FAQ에서 **11월 19일 공개된 두 권고**의 반영 버전·제공 일정이나 Boot 4 지원 조합은 확인하지 못했습니다. 일반 방침을 개별 권고의 조치 약속으로 해석하거나 미조치로 단정하지 않습니다.
+- 이번에는 공지 목록 첫 페이지, 공지 1972와 FAQ 0944를 직접 GET으로 다시 확인했습니다(각 HTTP 200). FAQ는 새 패치가 나오면 백포팅으로 실행환경 패치 버전을 제공할 예정이라고 설명합니다. **11월 19일 공개된 두 권고**의 반영 버전·제공 일정이나 Boot 4 지원 조합은 위 자료에서 확인하지 못했습니다. 일반 방침을 개별 권고의 조치 약속으로 해석하거나 미조치로 단정하지 않습니다.
 
 ## POM에서 확인한 범위
 
@@ -71,8 +69,8 @@ python3 -m tools.boot_watch --online --strict
 
 ## 게시 판단
 
-2026-12-29 `python3 -m tools.document_reviews check contribution/issue-505.md`로 확인한 **수정 전** 원문은 `pending`입니다(SHA-256 `db933c1776f03c0562a039be7f531099c67ac314b05447f0c71ed8c7a130b91b`). 위 제안은 원문이나 검토 상태를 바꾸지 않습니다.
+[수정한 댓글 초안](issue-505.md)의 SHA-256은 `fff59fb932ab35b96f85879202857bdb9d81cf48df5734b4641da16ccb0fe083`입니다. [원문 고정값](../tools/submission.py)만 갱신했습니다. 이 문안에 대한 [결정 기록](document-reviews.csv)이 없어 `pending`입니다. [두 댓글 대조 명령](source-review.md)으로 원문과 검토 상태를 확인합니다.
 
 - **중단:** 두 질문이 모두 해소됐거나 센터가 다른 논의로 통합했다면 #505에 게시하지 않습니다. 새 이슈로 반복하지 않습니다.
 - **보류:** [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)가 닫히거나 잠겼을 때, 센터 공지·FAQ·답변을 확인할 수 없을 때, 지원표·발표·권고 또는 대상 릴리스의 변경을 아직 대조하지 못했을 때는 게시하지 않습니다. 한쪽만 해소됐다면 그 질문과 불필요한 배경을 삭제하고 다시 검토합니다.
-- **게시 가능 조건:** 제출 직전 이슈가 열려 있고 잠기지 않았으며 공식 안내를 대조해도 질문이 남아 있어야 합니다. 위 문장 수정과 중복 제거 후 [원문 대조 절차](package.md)를 거쳐 `python3 -m tools.document_reviews check contribution/issue-505.md --require-approved`로 **새 원문의 내부 동의**를 확인합니다. 제출자가 같은 SHA-256의 최종 문안과 공개 대상 `eGovFramework/egovframe-runtime#505` 댓글 한 건을 [별도로 승인](approval.md)하고 게시 직전 미리보기까지 일치할 때만 게시합니다.
+- **게시 가능 조건:** 제출 직전 이슈가 열려 있고 잠기지 않았으며 공식 안내를 대조해도 질문이 남아 있어야 합니다. [원문 대조 절차](package.md)를 거쳐 `python3 -m tools.document_reviews check contribution/issue-505.md --require-approved`로 **최종 원문의 내부 동의**를 확인합니다. 제출자가 같은 SHA-256의 최종 문안과 공개 대상 `eGovFramework/egovframe-runtime#505` 댓글 한 건을 [별도로 승인](approval.md)하고 게시 직전 미리보기까지 일치할 때만 게시합니다.

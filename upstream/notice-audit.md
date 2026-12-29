@@ -2,6 +2,46 @@
 
 2026-12-29 [귀속 고지 점검표](attribution.md)의 관리 모듈 322개를 다시 조사했습니다. **센터 소스 JAR에서 NOTICE를 찾지 못한 319개**와 **양쪽에 같은 NOTICE가 있지만 제목 버전이 다른 JPA 1개**를 구분해야 합니다. 또한 Integration은 공개판과 같은 종류의 JAR끼리 비교하면 바이너리 74개에서 저작권 연도가 다릅니다. 이 수는 앞의 319개와 중복됩니다. [재배포 검토](permissions.md)는 **322개 모두 보류**입니다.
 
+## 공급자 확인 단위 · Phase 11
+
+[공급자 질문과 회신 기준](../contribution/rights-request.md)은 고지 파일 수가 아니라 **고유 GAV** 기준입니다. 2026-12-29에 [라이선스 표](permissions.md)와 `notice-audit.json`의 좌표·두 JAR 해시·종류별 비교를 맞추고 캐시의 POM·기본 JAR·소스 JAR 966개를 각 원장과, 고지 원문을 항목별 `raw_sha256`과 대조했습니다. 아래 다섯 행은 서로 겹치지 않습니다.
+
+| LICENSE 비교 | NOTICE 비교 | GAV | 먼저 확인할 자료 |
+| --- | --- | ---: | --- |
+| 기본 JAR에만 | 기본 JAR에만 | 229 | 소스 배포 시 두 원문 제공 위치 |
+| 일부 공통 | 기본 JAR에만 | 2 | SFTP의 JSch 외 주 라이선스와 소스 고지 |
+| 양쪽 미발견 | 양쪽 미발견 | 51 | 두 배포 형태의 별도 동봉물·제공 경로 |
+| 동일 | 양쪽 미발견 | 37 | 적용할 NOTICE 또는 해당 없음의 근거 |
+| 동일 | 동일 | 3 | Commons 2개의 수정분 표시, JPA 1개의 제목 근거 |
+
+따라서 소스 NOTICE 미발견은 `229+2+51+37=319`개, 제목 불일치를 더한 `supplier-notice`는 **320개**입니다. 소스의 주 라이선스 사본을 확인할 `sources-copy`는 `229+2+51=282`개로 앞의 319개에 포함됩니다. 아래 명령은 두 표를 만든 뒤 저장소 루트에서 교차표를 다시 계산합니다. `same`과 `overlap`은 이번 자료에서만 각각 `equal`과 `binary-extra`에 대응합니다.
+
+```sh
+mise exec python@3.12.16 -- python - <<'PY'
+import csv, json
+from collections import Counter
+from pathlib import Path
+
+root = Path("build/phase10")
+with (root / "29/license-evidence.csv").open(encoding="utf-8", newline="") as f:
+    rows = list(csv.DictReader(f))
+pairs = json.loads((root / "30/notice-audit.json").read_text(encoding="utf-8"))["pairs"]
+by_gav = {p["gav"]: p for p in pairs}
+assert len(by_gav) == len(pairs) == len(rows) == 322
+labels = {"same": "equal", "overlap": "binary-extra",
+          "both-missing": "absent", "binary-only": "binary-only"}
+counts = Counter()
+for r in rows:
+    p = by_gav.pop(":".join(r[k] for k in ("group", "artifact", "version")))
+    for side in ("binary", "sources"):
+        assert r[side + "_sha256"] == p[side]["jar_sha256"]
+    for kind in ("license", "notice"):
+        assert labels[r[kind + "_pair"]] == p["comparison"][kind]
+    counts[r["license_pair"], r["notice_pair"]] += 1
+print(counts)
+PY
+```
+
 ## 같은 센터 좌표의 바이너리와 소스
 
 231쌍은 바이너리에만 있는 고지 자료가 있습니다. 51쌍에서는 양쪽 모두 대상 파일을 찾지 못했습니다. 나머지 40쌍도 모든 종류의 고지가 일치한 것은 아닙니다.
@@ -31,6 +71,17 @@
 | `absent` | 88 | 319 | 대상 파일 미발견 |
 
 첫 행 끝에서 공백 뒤 숫자 두세 부분을 점으로 이은 버전과 선택적인 `-egov.N`·` M숫자`를 읽습니다. 뒤에 괄호로 표기된 숫자·점 형식의 릴리스 계열은 비교하지 않습니다. 다른 행의 구성 요소 번호로 보완하지 않습니다. `title_version`은 읽은 버전이고 빈 값은 미판독입니다. 제목의 제품명이나 대상 코드까지 확인한 결과는 아닙니다.
+
+### JPA 한 좌표의 원본 식별값
+
+`org.springframework.data:spring-data-jpa:3.5.13-egov.2`의 두 JAR 루트 `notice.txt` 첫 행은 모두 `Spring Data JPA 2.7 M2 (2021.2.0)`, 둘째 행은 `Copyright (c) [2011-2019] Pivotal Software, Inc.`입니다. 경로와 원본 바이트가 같습니다. 버전 표기가 다른 원인이나 실제 포함된 코드의 버전은 이 두 행으로 판정하지 않습니다.
+
+| 센터 파일 | SHA-256 |
+| --- | --- |
+| [POM](https://maven.egovframe.go.kr/maven/org/springframework/data/spring-data-jpa/3.5.13-egov.2/spring-data-jpa-3.5.13-egov.2.pom) | `44e713b35fbde2ff16944568d3ec59cc5cc4968aa6d1e0c379d00fcc161fbefc` |
+| [기본 JAR](https://maven.egovframe.go.kr/maven/org/springframework/data/spring-data-jpa/3.5.13-egov.2/spring-data-jpa-3.5.13-egov.2.jar) | `3e5c4052972a459c48e175eb9a6608b88bbd91a947a2049a8ec866b2ced203af` |
+| [소스 JAR](https://maven.egovframe.go.kr/maven/org/springframework/data/spring-data-jpa/3.5.13-egov.2/spring-data-jpa-3.5.13-egov.2-sources.jar) | `d8184ab081762d66d2adbb771cbb810502b6696f693e8de8967ffdb674f76740` |
+| 각 `notice.txt` | `fcd558a5cc07c4536c46bb383405ec5d8c9cfd71d6ddbc7e40230bb82ef1c069` |
 
 ## Integration 공개판과 같은 종류의 JAR 대조
 

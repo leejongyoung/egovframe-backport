@@ -1,0 +1,38 @@
+# 원본과 시험 전용 대조군의 OS별 차이
+
+**두 계열 모두 보류(HOLD).** [원본 실행 52468091367](https://github.com/leejongyoung/egovframe-backport/actions/runs/52468091367/attempts/1)은 Maven 성공 0/6, [대조군 실행 52474598740](https://github.com/leejongyoung/egovframe-backport/actions/runs/52474598740/attempts/1)은 **Linux Beta-2만 성공**했다. 모두 `stage=report`까지 도달했다. 나머지 11건은 `maven-failure`이고 실행기 오류가 아니다. 별도 진단 실행은 포함하지 않았다.
+
+## 같은 OS·계열끼리 비교
+
+[실행 조건](README.md)은 x64 호스팅 러너에서 외부 통신을 막고 루트의 `-o -fae clean test`를 한 번씩 실행하는 것이다. 원본 캐시 준비 뒤 시험 사본에서만 4.3.2는 XSD·홈 경로·외부 조회, Beta-2는 외부 조회를 바꿨다. validation 클래스나 별도 서버는 넣지 않았다. 여러 시험을 함께 바꾼 결과에서 개별 수정의 효과를 분리할 수 없다.
+
+프로젝트는 **성공/실패/생략**, 사례는 XML에 기록된 **통과/전체**다. 실패·오류·건너뜀은 사례 수다. 차이는 대조군에서 원본을 뺀 값이다.
+
+| OS · 계열 | 프로젝트 전 → 후 | 통과/전체 전 → 후 | 통과 차이 | 실패/오류/건너뜀 전 → 후 | XML 전 → 후 |
+| --- | --- | --- | ---: | --- | --- |
+| Linux · 4.3.2 | 22/8/1 → 25/6/0 | 1,848/1,878 → 1,888/1,904 | +40 | 2/24/4 → 1/11/4 | 156 → 162 |
+| macOS · 4.3.2 | 22/8/1 → 25/6/0 | 1,848/1,878 → 1,888/1,904 | +40 | 2/24/4 → 1/11/4 | 156 → 162 |
+| Windows · 4.3.2 | 19/9/3 → 20/8/3 | 1,812/1,846 → 1,826/1,846 | +14 | 2/27/5 → 1/14/5 | 138 → 138 |
+| Linux · Beta-2 | 31/1/2 → 34/0/0 | 2,821/2,827 → 3,099/3,104 | +278 | 0/1/5 → 0/0/5 | 326 → 374 |
+| macOS · Beta-2 | 26/4/4 → 31/3/0 | 2,697/2,710 → 3,092/3,104 | +395 | 1/7/5 → 0/7/5 | 301 → 374 |
+| Windows · Beta-2 | 30/2/2 → 33/1/0 | 2,816/2,827 → 3,094/3,104 | +278 | 1/2/8 → 1/1/8 | 326 → 374 |
+
+- **4.3.2:** 세 OS 모두 Security는 성공으로 바뀌었지만 MVC의 `FieldChecks` 컴파일 실패와 서비스 연동 프로젝트 5개의 실패가 남았다. Linux·macOS는 파일 처리 성공 뒤 Excel 26건을 실행했다. Windows는 파일 처리 오류 1건, `psl.dataaccess` 오류 2건이 남았고 Excel·배치·JPA 프로젝트는 여전히 생략됐다. 대조군에서 Windows 조건부 4건은 Windows에서 통과하고 다른 두 OS에서는 건너뛰었다.
+- **Beta-2:** 세 OS에서 파일 처리 프로젝트가 성공했고 Excel 65건과 MVC 212건을 실행했다. macOS는 AI 연동 117건도 실행했다. macOS의 전체 오류는 7건으로 같지만, 파일 처리 오류 1건이 사라지고 전에는 실행하지 못한 Excel에서 1건이 관측됐다. 반응형 모듈 1건과 Boot logging 5건도 남았다. Windows는 `bat.core` 실패 1건·오류 1건이다.
+- `SKIPPED` 프로젝트는 XML 사례의 분모에 넣지 않는다. Beta-2의 `tests-skipped` 4개와 `no-tests` 3개는 프로젝트 성공에 포함된다. 따라서 Linux의 34/34도 모든 시험 통과를 뜻하지 않는다. 원본에는 사례별 기록이 없어 전후 오류의 메서드나 원인이 같다고 단정하지 않는다.
+
+## 내려받은 두 실행 재대조
+
+저장소 루트에서 원본과 대조군을 **서로 다른 빈 폴더**에 내려받는다. 아래 `gh` 명령은 비공개 저장소 접근 권한과 산출물 보관 기간 내에만 사용할 수 있다. 보관 사본이 있다면 두 경로만 바꿔 마지막 명령을 실행한다.
+
+```bash
+base=build/phase11/45
+gh run download 52468091367 --dir "$base/original"
+gh run download 52474598740 --dir "$base/control"
+mise exec python@3.12.16 -- python -m tools.native_compare \
+  --original "$base/original" --control "$base/control" --output "$base/comparison.json"
+```
+
+[대조 도구](../../../tools/native_compare.py)는 실행별 `original-` 또는 `control-`로 시작하는 `linux`, `macos`, `windows` × `line43`, `line51`의 시도 `1` 폴더 6개를 요구한다. `revision.json`에서 저장소·실행 번호·시도와 검증 커밋(원본 `7b41f0c5ccadb4356bd694e6c215be93cbef88a7`, 대조군 `5c039e6f5f0d9a9e0f9d8dd20c14854052443c33`), OS·아키텍처, [릴리스](../../../artifacts/releases.csv)와 소스 트리·파일 수·아카이브 해시를 확인한다. 대조군의 `work/cases.json`은 LF 기준 수정안 해시, 프로젝트별 미통과 사례 수와 Windows 조건부 기록을 확인한다. 폴더 옆의 보관용 ZIP·메타데이터는 읽지 않는다. 내려받은 JSON 사이의 대조이지 ZIP 출처 인증이나 원시 XML의 재판독은 아니다.
+
+`work/result.json`의 준비·시험 종료 코드, 프로젝트 31개·34개의 상태와 분류, XML·사례 합계를 대조한다. `runner-failure`, 누락, 중복 키, 불일치는 종료 2로 중단한다. **종료 0은 비교 완료**다. 결과의 `pairs`에는 OS·계열별 `original`, `control`, `delta`(프로젝트 `reactor`와 사례 `totals`의 차이), `changes`(프로젝트 상태 전환)가 있다. 같은 실패 상태에서 달라진 사례 수는 두 `projects`를 직접 비교한다. 시험 실패나 보류를 성공으로 바꾸지 않는다.

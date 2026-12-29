@@ -25,8 +25,10 @@ python3 -m unittest discover -s tests -p 'test_rights_gate.py'
 ```sh
 python3 -m tools.license_evidence --repository build/phase3/maven \
   --parent-repository build/phase7/maven43 --parent-repository build/phase7/maven51 \
-  --output build/phase10/29/license-evidence.csv \
-  --text-index build/phase10/29/license-texts.csv
+  --output build/phase11/39/license-evidence.csv \
+  --text-index build/phase11/39/license-texts.csv \
+  --source-index build/phase11/39/source-headers.csv \
+  --review-groups build/phase11/39/review-groups.csv
 python3 -m unittest discover -s tests -p 'test_license_evidence.py'
 ```
 
@@ -43,6 +45,26 @@ python3 -m unittest discover -s tests -p 'test_license_evidence.py'
 1. `license-texts.csv`의 `example_gav`와 `example_jar`(`binary` 또는 `sources`)로 검토표의 JAR을 찾고 `example_jar_sha256`을 대조합니다. `example_entry`의 원본 바이트가 `text_sha256`과 일치하는지 확인합니다. 이번 조사에서 20종의 대표 경로와 두 해시를 모두 로컬 JAR에서 다시 확인했습니다.
 2. 같은 `text_sha256`을 검토표의 `binary_texts`·`sources_texts`에서 검색합니다. 각 항목은 `종류:경로:본문 SHA-256:문구 식별자`입니다. `modules`는 해당 본문을 찾은 고유 GAV 수, `occurrences`는 두 JAR의 경로별 출현 횟수입니다. 색인의 `binary_license` 등 네 열은 **횟수**이며 검토표에서는 **발견 상태**입니다.
 3. 예를 들어 `JSCH_LICENSE.txt`는 1종이지만 두 버전 양쪽 JAR에서 총 4회 나옵니다. 같은 본문이라도 적용되는 코드·버전·수정분과 배포 경로는 좌표별로 확인합니다. 대표 한 건의 검토 결과를 다른 좌표의 승인으로 복사하지 않습니다.
+
+### 소스 파일 첫 주석과 사본 제공은 별개
+
+`--source-index` 또는 `--review-groups`를 지정하면 소스 JAR의 원장 SHA-256을 다시 확인하고 `.java`·`.kt`·`.aj`·`.groovy` 파일의 첫 주석을 조사합니다. **322개 모두** 적어도 한 파일에서 Apache 관련 문구를 찾았지만, 이 중 **280개**는 소스 JAR의 LICENSE 계열 파일이 없고 **2개**는 JSch 사본만 있습니다. 첫 주석을 근거로 누락을 해제하거나 POM 선언·파일별 권리를 확정하지 않습니다.
+
+| `finding` | 파일 수 | 해당 GAV 수 | 서로 다른 주석 수 | 검토 요청 |
+| --- | ---: | ---: | ---: | --- |
+| `apache-phrases` | 32,253 | 322 | 278 | Apache 2.0 적용 문구와 공식 URL이 함께 있는 파일의 수정분 적용 범위 확인 |
+| `other-clues` | 106 | 12 | 5 | 라이선스·저작권·재배포·허가 단서의 조건과 적용 파일 식별 |
+| `no-clue` | 2,567 | 224 | 집계 제외 | 첫 주석이 없거나 조사한 단서가 없는 파일의 별도 근거 요청 |
+
+- 총 **34,926개 파일**, 단서가 있는 첫 주석 **283종**입니다. 같은 GAV에서 여러 유형이 나올 수 있습니다. 조사한 파일에 `apache-phrases`만 나온 GAV는 94개, `no-clue`도 나온 경우 216개, `other-clues`도 나온 경우 4개, 세 유형 모두 나온 경우 8개입니다.
+- `source-headers.csv`는 GAV·`finding`·`header_sha256`별로 `files`를 셉니다. 소스 JAR의 `sources_sha256`과 `example_entry`의 전체 파일 해시 `example_file_sha256`을 먼저 대조합니다. `header_sha256`은 UTF-8 BOM과 앞 공백을 제외하고 첫 `/* … */` 또는 연속된 `//` 주석의 구분자를 포함한 원본 바이트 기준입니다. 내부 개행·공백 차이도 구별합니다. **본문은 저장하지 않습니다.** 단서가 없거나 주석을 읽지 못하면 주석 해시는 비웁니다. 두 번째 주석·코드 본문·다른 파일 형식은 조사 범위가 아닙니다.
+- 첫 주석의 SPDX 표시는 Apache-2.0 단일 표기(`spdx-apache`)와 복합식 등 별도 대조 대상(`spdx-review`)을 구분합니다. 이번 조사에서는 두 유형 모두 0건입니다. `unreadable`(주석 해독 불가), `archive-unknown`(원장 해시 또는 캐시 누락), `no-jvm-source`(대상 확장자 없음)도 각각 0건입니다. 뒤 두 경우는 파일 수 0으로 표시하며, 미조사 자료를 `no-clue`로 세지 않습니다.
+
+### 묶음별 요청과 좌표별 확인
+
+`review-groups.csv`는 첫 요청뿐 아니라 병행 요청·누락 사유·선언 구분·부모 대조 상태·양쪽 JAR의 본문 경로와 해시·소스 단서 **유형 조합**까지 같은 GAV를 묶습니다. **25묶음**으로 `one-copy` 14, `both-copies` 4, `supplier-notice` 3, `compare-texts` 2, `conflict` 1, `manual-review` 1입니다. `members`의 GAV를 `;`로 나눠 검토표의 파일 해시와 소스 색인을 각각 확인합니다. `modules` 합계는 322개이며 한 GAV는 한 묶음에만 속합니다.
+
+`source_tasks`는 파일별 적용 범위 확인(`check-file-scope`), 미식별 조건 대조(`identify-file-terms`), 근거 미발견 파일의 조건 요청(`request-file-terms`)을 병행하도록 표시합니다. **같은 요청 묶음도 주석 원문·적용 파일·권리 판단이 같다는 뜻은 아닙니다.** `evidence_gaps`와 `review_routes`는 기존 배포 파일 기준을 유지합니다.
 
 ### 빠진 근거와 서로 다른 근거 구분
 
@@ -70,7 +92,7 @@ python3 -m unittest discover -s tests -p 'test_license_evidence.py'
 `parent_check=verified`인 Spring Data 4건에서 모듈부터 첫 선언까지 **상위 참조 6개, 서로 다른 부모 POM 4개**를 오프라인으로 대조했습니다. Commons 두 버전은 한 단계, MongoDB와 JPA는 센터 중간 부모를 거쳐 두 단계입니다. Commons·MongoDB는 `spring-data-parent:2.7.18`, JPA는 `spring-data-parent:3.5.13`에서 `Apache License, Version 2.0`과 [공식 주소](https://www.apache.org/licenses/LICENSE-2.0)를 함께 확인했습니다. `parent_chain`은 자식에 가까운 순서로 `GAV@SHA-256`을 나열하며, `parent_license_url`은 원문 대조 때만 채웁니다.
 
 - `--parent-repository`는 [부모 POM 4개](notices.md#직접-라이선스-선언이-없는-spring-data-4건)를 보관한 Maven 저장소마다 한 번 지정합니다. 각 단계의 좌표·해시·참조와 부모의 `pom` 패키징을 확인하고, 중간에 다른 선언이 있거나 필수 POM 누락·동일 좌표 사본 간 불일치가 있으면 종료 코드 2로 중단합니다. 기존 CSV를 새 결과로 쓰지 마세요.
-- 부모 저장소 옵션을 생략하면 이전처럼 자식 POM 해시에 연결된 조사 기록만 인용합니다(`recorded`, `parent-chain` 재대조 필요). 부모 근거가 없는 행의 `parent_check`는 비웁니다. `--output`의 기본값은 `build/phase10/29/license-evidence.csv`입니다. 이전 `build/phase9/16/` 결과는 덮어쓰지 말고 따로 보관합니다. 출력 오류 시 두 표 모두 다시 생성하세요.
+- 부모 저장소 옵션을 생략하면 이전처럼 자식 POM 해시에 연결된 조사 기록만 인용합니다(`recorded`, `parent-chain` 재대조 필요). 부모 근거가 없는 행의 `parent_check`는 비웁니다. `--output`의 기본값은 `build/phase10/29/license-evidence.csv`입니다. 이전 결과와 구분하려면 위 명령처럼 `build/phase11/39/`에 서로 다른 파일명으로 지정합니다. 출력 오류 시 표를 모두 다시 생성하세요.
 - `verified`는 POM 문서 간 연결을 뜻합니다. `relativePath`를 따라 빌드하거나 Maven 유효 모델을 계산하지 않습니다. **센터 수정분에도 같은 조건이 적용되는지는 미확정**입니다.
 
 ### 검토 요청 나누기

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.1" metadata-complete="true">
+  <servlet>
+    <servlet-name>visit</servlet-name>
+    <servlet-class>org.egovframe.backport.VisitServlet</servlet-class>
+    <load-on-startup>1</load-on-startup>
+  </servlet>
+  <servlet-mapping>
+    <servlet-name>visit</servlet-name>
+    <url-pattern>/visit</url-pattern>
+  </servlet-mapping>
+</web-app>

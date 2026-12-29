@@ -9,6 +9,7 @@ from pathlib import Path
 from . import platform_results, provenance, weekly_health as actions
 
 CHECKS = ('catalog.yml', 'verification.yml')
+CONTROL_BRANCH = 'verify/phase11-runtime-controls'
 MANUAL_JOBS = {
     'windows-tests.yml': ['windows'],
     'native.yml': [f'Original / {system} / {line}' for system in ('linux', 'macos', 'windows')
@@ -122,6 +123,8 @@ def report(commit, branch, expected, *, fixture=None, save_input=None):
     for workflow, event in expected:
         prefix = f'| `{workflow}` | `{event}` |'
         required = plan[workflow]
+        if workflow == 'native.yml' and branch == CONTROL_BRANCH:
+            required = [name.replace('Original / ', 'Control / ') for name in required]
         run = selected.get((workflow, event))
         if not run:
             lines.append(f'{prefix} — | 실행 누락 | —/{len(required)} | — |')

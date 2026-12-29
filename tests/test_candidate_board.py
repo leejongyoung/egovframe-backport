@@ -10,7 +10,7 @@ from tools import candidate, candidate_board, catalog, reactor43, runtime43_test
 
 class CandidateBoardTests(unittest.TestCase):
     def setUp(self):
-        scratch = catalog.ROOT / 'build/phase10/43'
+        scratch = catalog.ROOT / 'build/phase11/46'
         scratch.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(tmp.cleanup)
@@ -32,6 +32,8 @@ class CandidateBoardTests(unittest.TestCase):
         self.assertEqual(page.count('이식 패치와 독립 검토 승인 없음'), 1)
         self.assertIn('후보 보류', page)
         self.assertIn('--original</code> 입력 없음', page)
+        self.assertIn('--native-control</code> 입력 없음', page)
+        self.assertNotIn('기록 증감', page)
         self.assertNotIn('시험 통과</span>', page)
         self.assertNotIn('private log', page)
         self.assertNotIn(str(self.source.parent), page)
@@ -76,6 +78,48 @@ class CandidateBoardTests(unittest.TestCase):
         self.assertIn('건너뜀</dt><dd>1', page)
         self.assertNotIn('private log', page)
 
+    def test_native_success_with_skips_and_newly_recorded_tests_does_not_clear_holds(self):
+        data = candidate.assess(self.source)
+        name = 'mvc<private>'
+        old = dict(reactor='SKIPPED', tests=0, passed=0, failures=0, errors=0, skipped=0)
+        new = dict(reactor='SUCCESS', tests=3, passed=2, failures=0, errors=0, skipped=1)
+        failed = dict(reactor='FAILURE', tests=2, passed=0, failures=1, errors=1, skipped=0)
+        passed = dict(reactor='SUCCESS', tests=2, passed=2, failures=0, errors=0, skipped=0)
+        pair = dict(os='linux', line='line51', delta={'totals': {'tests': 3}},
+                    changes={name: dict(original='SKIPPED', control='SUCCESS'),
+                             'io': dict(original='FAILURE', control='SUCCESS')},
+                    original=dict(status='maven-failure', exit_code=1, reactor=dict(SUCCESS=0, FAILURE=1, SKIPPED=1),
+                                  totals=failed, projects={name: old, 'io': failed}),
+                    control=dict(status='success', exit_code=0, reactor=dict(SUCCESS=2, FAILURE=0, SKIPPED=0),
+                                 totals=dict(tests=5, passed=4, skipped=1, failures=0, errors=0),
+                                 projects={name: new, 'io': passed}, diagnostics=['private log']))
+        runs = dict(original=dict(id='101', attempt='1'), control=dict(id='102', attempt='2'))
+        page = candidate_board.dashboard(data, native=dict(runs=runs, pairs=[pair], decision='HOLD'))
+        self.assertIn('후보 보류', page)
+        self.assertIn('원본 #101 (시도 1) → 대조군 #102 (시도 2)', page)
+        self.assertIn('Linux · 5.1.0-Beta-2', page)
+        self.assertIn('실패 (1)</td><td>성공 (0)', page)
+        self.assertIn('실패/생략</th><td>1/1</td><td>0/0', page)
+        self.assertIn('시험 통과/기록</th><td>0/2</td><td>4/5', page)
+        self.assertIn('실패/오류</th><td>1/1</td><td>0/0', page)
+        self.assertIn('건너뜀</th><td>0</td><td>1', page)
+        self.assertIn('기록 증감 +3건', page)
+        self.assertIn('프로젝트 상세 · 상태 변경 2개', page)
+        self.assertIn('mvc&lt;private&gt;', page)
+        self.assertIn('생략 → 성공</strong> · 통과/기록: 기록 없음 → 2/3', page)
+        self.assertNotIn('private log', page)
+        self.assertNotIn('시험 통과</span>', page)
+
+    def test_unpaired_or_invalid_native_inputs_preserve_previous_report(self):
+        self.output.write_bytes(b'previous')
+        original = ('--native-original', str(self.source))
+        control = ('--native-control', str(self.source.parent / 'control'))
+        for args in (original, control, original + control, original + ('--native-control', str(self.source.parent))):
+            with self.subTest(args=args), self.assertRaises(SystemExit) as error:
+                self.generate(*args)
+            self.assertEqual(error.exception.code, 2)
+            self.assertEqual(self.output.read_bytes(), b'previous')
+
     def test_summary_without_trial_tree_and_log_cannot_replace_previous_report(self):
         self.output.write_bytes(b'previous')
         (self.source / 'results.json').write_text('{"complete":true}', encoding='utf-8')
@@ -105,6 +149,15 @@ class CandidateBoardTests(unittest.TestCase):
             self.generate('--rebuild', str(malformed))
         self.assertEqual(error.exception.code, 2)
         self.assertEqual(self.output.read_bytes(), b'previous')
+        with self.assertRaises(SystemExit) as error:
+            self.generate('--transition', str(self.output.parent))
+        self.assertEqual(error.exception.code, 2)
+        self.assertEqual(self.output.read_bytes(), b'previous')
+        self.output = self.source.parent / 'public/repository/inside.html'
+        with self.assertRaises(SystemExit) as error:
+            self.generate('--transition', str(self.source.parent / 'recompile'))
+        self.assertEqual(error.exception.code, 2)
+        self.assertFalse(self.output.exists())
         self.output = self.source / 'inside.html'
         with self.assertRaises(SystemExit) as error:
             self.generate()

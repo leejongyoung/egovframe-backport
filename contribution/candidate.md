@@ -1,22 +1,24 @@
 # 내부 릴리스 후보 검토
 
-**두 계열 모두 보류다.** `egov.3`은 검토 차수이지 배포 버전이 아니다. 공통 시험이 통과해도 실행환경 원본의 재현, 수정·재배포 권리, 패치와 후보 채택은 별도로 확인한다.
+**Phase 11 · 두 계열 모두 후보 진입 보류(HOLD).** `egov.3`은 검토 차수이지 배포 버전이 아니다. 검토서는 미충족 조건을 찾기 위한 비공개 자료다. 작성 성공이나 공통 시험 통과는 패치 승인·후보 채택·외부 전달·배포 허가가 아니다.
 
 ## 한 실행으로 검토서 만들기
 
 저장소 루트에서 Python 3.12를 사용한다. `RUN`은 [연동 시험까지 마친 결과](../verification/README.md#전체-조합-검사) 한 곳, `--repository`는 [관리 모듈 캐시](../upstream/cache.md), `--rebuild`는 [두 원본 트리의 대조 JSON](../artifacts/rebuild-report.md)으로 바꾼다. 아래는 로컬 경로 예시다. 재빌드용 센터 캐시와 권리 대조용 캐시는 다르다.
 
 ```sh
-RUN=build/verification/run-yp_e9vyw
+RUN=build/phase8/31/hosted-52443739509
+TRANSITION=build/phase11/transition/recompile-jufx2mam
 python3 -m tools.candidate --input "$RUN" \
   --repository build/phase3/maven --rebuild build/phase8/12/original.json \
-  --output build/phase8/35/candidate.md --strict
+  --transition "$TRANSITION" --output build/phase11/47/candidate.md --strict
 ```
 
 - 권리 담당자가 [최신 비공개 검토표와 근거 문서](../upstream/permissions.md)를 제공한 경우에만 `--reviews "$REVIEWS"`를 추가한다. 이전 결과 CSV나 승인 건수는 입력이 아니다. 캐시와 재빌드 JSON은 각각 생략할 수 있지만 해당 항목은 **미대조·보류**다.
 - 기본 종료 코드 `0`은 작성 성공이다. `--strict`는 어느 한 계열이라도 보류면 같은 검토서를 남기고 `1`로 끝난다. 명시한 파일 누락, 잠금·검토 이력 오류, 재빌드 범위·해시 기록 충돌 등은 `2`다. 이전 출력은 이번 결과가 아니다.
 - 출력은 입력과 분리한 저장소 `build/` 아래의 `.md`로 한정한다. 검토표·원장을 변경하거나 패치·배포 파일을 만들지 않는다. 검토서와 비공개 입력은 외부에 올리지 않는다.
-- 같은 근거로 [오프라인 후보 현황판](candidate-board.md)을 만들면 계열별 수치와 보류 이유를 구분해 검색할 수 있다.
+- `--transition`에는 [기존 소비자 재컴파일](../verification/transition/README.md)의 `recompile-*` 한 곳을 지정한다. 같은 상위 폴더의 `public/repository`가 필요하다. 생략하면 공개 전환은 **미대조·보류**다. 새 소비자 시험의 `run-*`이나 요약 파일만으로 대신하지 않는다.
+- [오프라인 후보 현황판](candidate-board.md)도 같은 후보 판정을 사용한다. 전환 입력을 주지 않은 검토의 전환 상태는 미대조다.
 
 ## 자동 대조 범위
 
@@ -24,6 +26,7 @@ python3 -m tools.candidate --input "$RUN" \
 | --- | --- |
 | 지정 실행 | [통합 검증](../verification/summary.md)에서 JUnit XML·시험 목록·검증 SBOM·영수증을 재집계한다. [시험 JAR](../verification/parity.md)은 로컬 클래스 경로 또는 조합별 영수증 한 종류로 대조한다. Maven과 Gradle이 같아도 기준 Maven 전체 목록의 좌표·분류자·버전·SHA-256이 같은 계열 SBOM과 다르면 보류한다. |
 | 교차 OS | 지정 실행과 별도인 [Linux·Windows·macOS 보관본](../verification/platform.md)을 현재 시험 입력과 대조한다. 공통 근거가 누락되거나 다른 시도가 섞이면 양쪽을, 한 계열의 시험 실패는 해당 계열을 보류한다. |
+| 공개 전환 | 두 Boot 버전의 BOM과 Framework·Security·Integration BOM을 [고정 해시](../tools/upgrade_compatibility.py)와 대조한다. 버전별 POM·Maven 종료 기록과 로그, 변경 후 JDK 17 XML의 버전·사례·건수를 현재 시험 목록과 비교한다. 원본 컴파일과 API 변경 후 시험은 별개다. 후자가 통과해도 전자의 실패는 남는다. |
 | 공개 권고 | [담당자 결정과 이력](../reviews/README.md)을 대조한다. 행이 없으면 `pending`이다. 핵심 권고의 `(CVE, 계열)`마다 `reviewed`와 같은 근거·PR의 독립 승인이 필요하다. 누락·변경·철회된 이력으로 완료를 계산하지 않는다. [Boot](../reviews/boot.md)는 별도다. |
 | 실행환경 | [릴리스](../artifacts/releases.csv)의 태그·커밋·루트 POM과 [센터 원장](../artifacts/build-inputs.json)의 계열별 JAR 좌표·크기·해시를 확인한다. 모듈별 `target`과 센터 대조 결과에서 전체 파일 일치를 다시 집계한다. 누락 JAR은 비교 분모에서 빠져도 보류 사유다. 클래스 일치나 대체 빌드로 보충하지 않는다. |
 | 관리 모듈 | [잠금 원장](../artifacts/evidence-lock.json)을 확인한 뒤 [권리 관문](../upstream/permissions.md)을 다시 실행한다. 태그별로 POM 전용 BOM을 제외하고 캐시 일치와 소스 대응·라이선스·재배포 세 항목 충족을 구분한다. 파일 일치만으로 권리를 인정하지 않는다. |
@@ -35,8 +38,14 @@ python3 -m tools.candidate --input "$RUN" \
 | 4.3.2 | 0/31 | 84/84 | 0/84 | 27/28 | 0/27 |
 | 5.1.0-Beta-2 | 0/38 | 99/99 | 0/99 | 31/31 | 0/31 |
 
-## 사람이 별도로 판단할 사항
+## Phase 11 · 보류 사유를 읽는 순서
+
+- **근거 대조**는 지정 자료에서 다시 계산한다. 센터 계열 유지와 공개판 전환은 다른 경로다. 공개판의 원본 컴파일 실패는 버전만 바꾸는 안의 장애물이지 센터 유지안이 컴파일되지 않는다는 뜻이 아니다. 전환 대조는 두 계열에서 공통으로 쓰는 소비자 표본이며 개별 앱의 무수정 이전이나 전체 의존성 출처를 입증하지 않는다.
+- **별도 확인**은 이 검토서의 입력으로 입증할 수 없어 후보 진입을 보류하는 항목이다. [공급자](supplier.md)의 수정 이력과 실제 명령을 게시 파일에 연결한다. 4.3.2는 validation 조립 입력과 MVC의 관계를, Beta-2는 동일 버전의 게시 시점별 커밋을 확인한다. 구독판은 적법한 접근·사용 권한을 확인하기 전에는 사용하지 않는다.
+- 유지안 또는 전환안 한 조합에 대해 실제 의존성, 기동·JDBC·인증·메시지·롤백과 OS별 전체 회귀를 변경 전후로 확인한다. 새 소비자나 다른 OS의 통과 수로 원본의 실패·건너뜀·미실행을 채우지 않는다.
+
+## 실제 후보와 최종 결정
 
 1. [4.3.2 원본 A](../verification/runtime/line43.md)는 `FieldChecks` 누락으로 MVC JAR이 없다. 센터 validation 0.9를 쓴 대조군과 합산하지 않는다. [5.1.0-Beta-2](../verification/runtime/line51.md)도 Maven 버전만으로 출처를 단정하지 않는다. JSON은 작업 트리 전체·도구·실행 명령·시험 결과를 인증하지 않는다. 실제 후보 해시와 빌드 기록을 연결한다.
-2. [기여 기준](../CONTRIBUTING.md#향후-패치와-배포-준비-조건)에 따라 수정 권한, 원본·수정 커밋과 이식 차이, 변경 전후 회귀 결과, 실제 후보의 SHA-256·SBOM을 독립 검토한다. 검증용 SBOM이나 README 패치로 대체하지 않는다.
+2. [기여 기준](../CONTRIBUTING.md#향후-패치와-배포-준비-조건)에 따라 수정 권한, 원본·수정 커밋과 이식 차이, 변경 전후 회귀 결과, 실제 후보의 SHA-256·배포 SBOM·[서명된 출처](../artifacts/attestation.md)를 독립 검토한다. 검증용 SBOM, 미서명 관측서나 README 패치로 대체하지 않는다.
 3. 담당자 권한과 철회 여부를 확인하고, 대상·용도·해시별로 후보 채택·외부 전달·배포를 따로 결정한다. [문서 제출 동의](approval.md)나 도구 옵션으로 이 보류를 해제할 수 없다.

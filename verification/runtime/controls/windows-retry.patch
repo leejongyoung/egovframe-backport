@@ -1,0 +1,21 @@
+diff --git a/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/core/item/file/EgovSafeFlatFileItemWriterChunkRetryTest.java b/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/core/item/file/EgovSafeFlatFileItemWriterChunkRetryTest.java
+--- a/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/core/item/file/EgovSafeFlatFileItemWriterChunkRetryTest.java
++++ b/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/core/item/file/EgovSafeFlatFileItemWriterChunkRetryTest.java
+@@ -45,8 +45,15 @@
+         EgovSafeFlatFileItemWriter<String> writer = writer(destination, 7);
++        writer.open(new ExecutionContext());
++        try {
++            verifyRetry(writer);
++        } finally {
++            writer.close();
++        }
++    }
++
++    private void verifyRetry(EgovSafeFlatFileItemWriter<String> writer) throws Exception {
+         Chunk<String> chunk = new Chunk<>(List.of("LINE-1"));
+         TransactionTemplate transactionTemplate = new TransactionTemplate(new ResourcelessTransactionManager());
+ 
+-        writer.open(new ExecutionContext());
+-
+         // 첫 시도: 트랜잭션 안에서 write() 후 롤백 — 트랜잭션 버퍼에 있던 이 청크는 임시 파일에 쓰이지 않음
+         transactionTemplate.execute(status -> {

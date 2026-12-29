@@ -1,22 +1,35 @@
-"""공식 main 보관본에서 README 패치를 시험한다. --preflight만 공식 원격을 조회한다."""
+"""공식 main 보관본에서 README 패치를 시험한다. --preflight만 GitHub와 센터에 조회한다."""
 
 import argparse
 import hashlib
+from http.client import HTTPException
+from io import BytesIO
+import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from urllib.request import Request, build_opener
 from xml.etree import ElementTree as ET
+from zipfile import BadZipFile, ZipFile
 
-from . import briefs, catalog, publication, submission
+from . import briefs, catalog, phase2, publication, submission
 from .document_reviews import regular_file
 from .runtime_watch import BETA, BETA_COMMIT, MAIN, TREE
+from .sync import NoRedirect
 
 README_SHA256 = '1f25609aa863bc4afd5a4f7dd173c4cb45b4f0dda236595a22b1d17510714235'
 PATCHED_TREE = 'e1549fcd07d7e90aa1b3e9eb149c6c56cd3a0d32'
-UPSTREAM = 'https://github.com/eGovFramework/egovframe-runtime.git'
+UPSTREAM = briefs.RUNTIME + '.git'
+RAW_MAIN = 'https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/main/README.md'
+# 공개 목록의 head와 직접 검토한 .diff SHA-256. 같은 head라도 대상 변경으로 차이가 바뀔 수 있다.
+PULLS = {
+    497: ('2d30f4c4f0c25d47692ab67bdeb7c59f59021111', '5b6a034263746d1e2509bd0497e27daf9cd2b70009d9f47046b867e130574a61'),
+    508: ('c1b442d853d5cbb67055bed00a5016a3fe84798e', '28b4826ca7fc590c5f5764302e576468f664297a34278db92f44136b2e43171f'),
+    517: ('5e9748f96392b0198058e7c99bb1711161424d08', '35f40dc51b9d2f43b1aed9d922cac014961498aecb5a9f2b1536dc127b20c298'),
+}
 TOPIC = 'docs/503-maven-sources'
 README_ONLY = re.compile(rb':100644 100644 [0-9a-f]{40} [0-9a-f]{40} M\0README\.md\0')
 REQUIREMENTS = '## 요구사항\n'.encode()
@@ -55,12 +68,51 @@ def check_remote(refs):
         raise ValueError('공식 원격 참조가 기준과 다릅니다. HEAD·main·contribution·5.1.x·태그를 재검토하세요.')
 
 
+def public_bytes(url):
+    # 패치·PR 본문에서 추출한 주소를 따라가지 않고 고정한 공개 경로에만 요청한다.
+    request = Request(url, headers={'User-Agent': 'egovframe-backport/1.0 (README preflight)'})
+    with build_opener(NoRedirect).open(request, timeout=20) as response:
+        limit = 4 << 20
+        data = response.read(limit + 1)
+        if response.status != 200 or not data or len(data) > limit:
+            raise ValueError(f'HTTP {response.status} 또는 응답 크기 오류: {url}')
+        return data
+
+
+def check_open_pulls(page):
+    # Git의 refs/pull/*/head에는 닫힌 PR도 있다. 공개 목록이 한 페이지에 모두 있어야 한다.
+    payload = re.findall(rb'<script type="application/json" data-target="react-app.embeddedData">(.*?)</script>',
+                         page, re.DOTALL)
+    if len(payload) != 1:
+        raise ValueError('공식 공개 PR 목록을 읽을 수 없습니다.')
+    try:
+        dashboard = json.loads(payload[0])['payload']['repoPullsDashboardContentRoute']
+        rows = dashboard['results']
+        if (dashboard['currentPage'] != 1 or dashboard['totalPages'] != 1
+                or dashboard['totalCount'] != len(rows) or dashboard['openCount'] != len(rows)):
+            raise ValueError('공식 공개 PR 목록이 불완전합니다.')
+        heads = [(pr['number'], pr['headSha']) for pr in rows if pr['state'] == 'REPO_PULL_REQUEST_STATE_OPEN'
+                 and pr['repoNameWithOwner'] == 'eGovFramework/egovframe-runtime']
+        if len(heads) != len(rows) or sorted(heads) != sorted((n, h) for n, (h, _) in PULLS.items()):
+            raise ValueError('열린 PR 또는 head가 바뀌었습니다. README 변경과 중복 여부를 재검토하세요.')
+    except (KeyError, TypeError) as exc:
+        raise ValueError('공식 공개 PR 목록 형식 오류') from exc
+
+
 def check_upstream():
     # 저장된 조회 파일과 달리 매번 공식 주소에 직접 질의한다. 현재 저장소의 URL 치환도 적용하지 않는다.
     with TemporaryDirectory() as folder:
         refs = git('ls-remote', '--symref', UPSTREAM, 'HEAD', 'refs/heads/main', 'refs/heads/contribution',
                    'refs/heads/5.1.x', f'refs/tags/{BETA}', f'refs/tags/{BETA}^{{}}', cwd=folder)
     check_remote(refs.decode('ascii'))
+    check_base(MAIN, public_bytes(RAW_MAIN))
+    check_open_pulls(public_bytes(briefs.RUNTIME + '/pulls'))
+    for number, (_, digest) in PULLS.items():
+        diff = public_bytes(f'https://patch-diff.githubusercontent.com/raw/eGovFramework/egovframe-runtime/pull/{number}.diff')
+        if hashlib.sha256(diff).hexdigest() != digest:
+            raise ValueError(f'#{number} 변경 파일과 README 중복 여부를 재검토하세요.')
+    public_bytes(briefs.POM)
+    return check_artifacts(public_bytes)
 
 
 def check_candidate(folder, readme, *, committed, base=MAIN, tree=PATCHED_TREE):
@@ -101,16 +153,77 @@ def check_base(commit, readme):
 
 
 def expected_example(readme, patch):
-    body = publication.patch_body(patch.decode().removesuffix('\n').split('\n'))
+    lines = patch.decode().removesuffix('\n').split('\n')
+    body = publication.patch_body(lines)
     if hashlib.sha256(patch).hexdigest() != submission.DRAFTS[publication.PATCH]:
         raise ValueError('검토용 ZIP에 지정한 패치와 다릅니다.')
     added = ''.join(line[1:] + '\n' for line in body if line.startswith('+')).encode()
     if added.count(b'\n') != 7 or readme.count(REQUIREMENTS) != 1:
         raise ValueError('예시 분량 또는 요구사항 제목을 확인하세요.')
+    # git apply는 행 번호가 달라도 주변 문맥을 찾아 적용하므로 위치와 유일성도 확인한다.
+    context = ''.join(line[1:] + '\n' for line in body if line.startswith(' ')).encode()
+    start = int(lines[2].split(',')[0].removeprefix('@@ -'))
+    offset = readme.find(context)
+    if offset < 0 or readme.count(b'\n', 0, offset) + 1 != start or readme.find(context, offset + 1) >= 0:
+        raise ValueError('패치 문맥 6행의 위치 또는 개수가 다릅니다.')
     result = readme.replace(REQUIREMENTS, added + REQUIREMENTS)
     if any(result.count(marker) != 1 for marker in SETUP):
         raise ValueError('기존 Maven 저장소 설정이 없거나 중복됩니다.')
     return result
+
+
+def check_anchors(pom):
+    lines = pom.splitlines()
+    root = f'{briefs.RUNTIME}/blob/{BETA_COMMIT}/pom.xml'
+    if len(lines) < 514 or briefs.EXAMPLE[:2] != (root + '#L508-L514', root + '#L73'):
+        raise ValueError('Beta-2 루트 POM의 링크 범위가 다릅니다.')
+    try:
+        dependency = ET.fromstring(b'\n'.join(lines[507:514]))
+        prop = ET.fromstring(lines[72])
+    except ET.ParseError as exc:
+        raise ValueError('Beta-2 루트 POM의 링크 위치에 선언이 없습니다.') from exc
+    if (dependency.tag != 'dependency' or [(e.tag, e.text) for e in dependency] != [
+            ('groupId', 'org.springframework'), ('artifactId', 'spring-framework-bom'),
+            ('version', '${spring.framework.version}'), ('type', 'pom'), ('scope', 'import')]
+            or prop.tag != 'spring.framework.version' or prop.text != briefs.VERSION):
+        raise ValueError('Beta-2 루트 POM의 BOM 가져오기 또는 버전 링크가 다릅니다.')
+
+
+def check_artifacts(load):
+    bom, module, sources = briefs.EXAMPLE[2:]
+    pins = {}
+    for suffix in ('.pom', '-sources.jar'):
+        path, extra = phase2.EVIDENCE[suffix]
+        for row in phase2.rows(catalog.ROOT / path, (*phase2.GAV, 'status', 'url', 'sha256', *extra)):
+            url = row['url']
+            if url in (bom, module, sources):
+                if row['status'] != 'found' or url in pins:
+                    raise ValueError(f'센터 파일 기록 중복 또는 미확인: {url}')
+                pins[url] = row['sha256']
+
+    def checked(url):
+        raw = load(url)
+        if hashlib.sha256(raw).hexdigest() != pins.get(url):
+            raise ValueError(f'센터 파일 SHA-256 불일치: {url}')
+        return raw
+
+    project = ET.fromstring(checked(bom))
+    managed = project.findall('dependencyManagement/dependencies/dependency', phase2.NS)
+    gav = tuple(briefs.GAV.split(':'))
+
+    def coordinates(node):
+        return tuple(node.findtext(key, namespaces=phase2.NS) for key in ('groupId', 'artifactId', 'version'))
+
+    if (coordinates(project) != ('org.springframework', 'spring-framework-bom', briefs.VERSION)
+            or [c for dep in managed if (c := coordinates(dep))[:2] == gav[:2]] != [gav]
+            or coordinates(ET.fromstring(checked(module))) != gav):
+        raise ValueError('BOM 관리 버전과 모듈 POM 좌표가 다릅니다.')
+    with ZipFile(BytesIO(checked(sources))) as jar:
+        files = jar.infolist()
+        if not any(f.filename == 'org/springframework/web/servlet/DispatcherServlet.java' and f.file_size
+                   for f in files):
+            raise ValueError('소스 JAR의 DispatcherServlet.java가 없거나 비었습니다.')
+        return sum(item.filename.endswith('.java') for item in files)
 
 
 def check_rendered(before, after):
@@ -151,6 +264,7 @@ def apply_tree(git_dir, base, patch):
         git('read-tree', '-m', '-u', base, cwd=folder)
         git('apply', '--index', '--whitespace=error', '-', cwd=folder, data=patch)
         git('diff', '--cached', '--check', base, '--', cwd=folder)
+        git('apply', '--reverse', '--check', '--index', '-', cwd=folder, data=patch)
         if git('diff-files', '--name-only', '-z', cwd=folder):
             raise ValueError('작업 트리와 적용 후 인덱스가 다릅니다.')
         tree = git('write-tree', cwd=folder).decode('ascii').strip()
@@ -167,6 +281,9 @@ def trial(git_dir, *, render=False):
     check_base(commit, readme)
     if git(repo, 'rev-parse', '--verify', f'{MAIN}^{{tree}}').decode().strip() != TREE:
         raise ValueError('기준 커밋의 전체 트리가 다릅니다.')
+    if git(repo, 'rev-parse', '--verify', f'refs/tags/{BETA}').decode().strip() != BETA_COMMIT:
+        raise ValueError('보관본의 Beta-2 태그와 예시의 기준 커밋이 다릅니다.')
+    check_anchors(git(repo, 'cat-file', 'blob', f'{BETA_COMMIT}:pom.xml'))
     patch = regular_file(catalog.ROOT, publication.PATCH).read_bytes()
     expected = expected_example(readme, patch)
     result, count, tree = apply_tree(git_dir, TREE, patch)
@@ -186,9 +303,10 @@ def main():
     parser.add_argument('--git-dir', required=True, type=Path, help='공식 실행환경 Git 객체 보관본 경로')
     parser.add_argument('--preview', action='store_true', help='요약 대신 변경본을 표준 출력에 기록')
     parser.add_argument('--render', action='store_true', help='cmarkgfm으로 변경 전후 HTML과 예시 링크 대조')
+    parser.add_argument('--maven-dir', type=Path, help='로컬 Maven 저장소에서 예시의 POM 두 개와 소스 JAR 대조')
     source = parser.add_mutually_exclusive_group()
     source.add_argument('--remote-refs', type=Path, help='공식 git ls-remote --symref 조회 결과 파일')
-    source.add_argument('--preflight', action='store_true', help='렌더링 후 공식 GitHub 원격 참조 직접 조회')
+    source.add_argument('--preflight', action='store_true', help='렌더링 후 공식 원격·README·열린 PR·예시 링크 직접 조회')
     candidate = parser.add_mutually_exclusive_group()
     candidate.add_argument('--staged', type=Path, help='--preflight에서 커밋 전 작업 사본의 인덱스 대조')
     candidate.add_argument('--committed', type=Path, help='--preflight에서 커밋 후 작업 사본의 부모와 트리 대조')
@@ -201,17 +319,21 @@ def main():
         if args.remote_refs is not None:
             check_remote(args.remote_refs.read_text(encoding='ascii'))
         result, count, tree = trial(args.git_dir, render=render)
+        if args.maven_dir:
+            local_java = check_artifacts(lambda url: (args.maven_dir / url.removeprefix(phase2.MAVEN)).read_bytes())
         if folder:
             head = check_candidate(folder, result, committed=bool(args.committed))
         if args.preflight:
-            check_upstream()
-    except (OSError, ValueError) as exc:
+            live_java = check_upstream()
+    except (OSError, ValueError, HTTPException, BadZipFile, ET.ParseError) as exc:
         parser.exit(1, f'README 적용 시험 실패: {exc}\n')
     if args.preview:
         sys.stdout.buffer.write(result)
     else:
         if args.preflight:
-            print('공식 원격 직접 조회 일치 · 공개 승인 아님')
+            print('공식 원격·main README 직접 조회 일치 · 제출 보류(HOLD) · 공개 승인 아님')
+            print('열린 PR head·diff 일치:', ', '.join(f'#{number}' for number in PULLS))
+            print(f'공개 링크 HTTP 200 4건 · 센터 SHA-256 3건 일치 · Java 소스 {live_java}개')
             if folder:
                 stage = '단일 커밋' if args.committed else '커밋 전 인덱스'
                 print(f'{TOPIC} · {stage} 일치 · HEAD {head}')
@@ -220,6 +342,9 @@ def main():
         else:
             print('원격 참조 파일 일치' if args.remote_refs is not None else '원격 참조 미확인')
         print(f'보관본 main {MAIN} · README.md +7/-0 · Maven 저장소 설정 1건')
+        print('문맥 151–156행 1곳 · 역적용 검사 통과 · Beta-2 POM 73행·508–514행 일치')
+        if args.maven_dir:
+            print(f'로컬 Maven SHA-256 3건 일치 · {briefs.GAV} · Java 소스 {local_java}개')
         print(f'변경본 SHA-256: {hashlib.sha256(result).hexdigest()}')
         print(f'전체 파일 {count}개 · 나머지 {count - 1}개 동일 · 파일 모드 변경 0건')
         print(f'적용 후 Git 트리: {tree}')
