@@ -16,7 +16,45 @@ python3 -m tools.review_packet report --output build/phase6/center-technical.pdf
 
 `center-technical.pdf.json`은 인쇄에 사용한 문안과 PDF 각각의 크기 및 SHA-256을 적은 **로컬 대조 기록**입니다. PDF와 함께 신뢰할 수 있는 위치에 보관합니다. 인쇄 시각·브라우저·글꼴 등에 따라 PDF 바이트가 달라질 수 있습니다. 다시 인쇄하면 이전 기록을 대체하므로 다른 판본은 별도 디렉터리에 둡니다.
 
-## 2. 내부 검토 묶음 만들기
+## 2. 문의문과 세 쪽 보고서 대조
+
+**2026-12-29 대조 결과: 같은 한 좌표의 조회 방법과 두 질문은 일치합니다. 보고서는 문의문의 첨부물이 아닙니다.** [문의문](center-letter.md)은 파일을 찾은 사실과 실제 컴파일 입력·변경 내역이 확인되지 않은 점을 구분합니다. [보고서 원문](../tools/review_packet.py)과 인쇄본은 이 사례 외에 별도 조사와 질의까지 담습니다. 문의문만으로 그 수치나 다른 질문이 승인되지는 않습니다.
+
+| 대조한 항목 | 일치하는 내용과 차이 |
+| --- | --- |
+| 제목과 근거 계열 | 제목의 5.1은 계열입니다. [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503) 본문의 `5.1.0` 전체가 아니라, 문의문 본문과 1쪽 예시 모두 `v5.1.0-Beta-2`의 `org.springframework:spring-webmvc:6.2.19-egov.2` 한 건입니다. 실행환경 태그는 Spring 자체 빌드의 소스 태그가 아닙니다. |
+| 버전과 파일 | 문의문의 [루트 POM](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L508-L514)은 가져오기 선언입니다. 실제 [버전 속성](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L73)은 1쪽에 따로 있습니다. [BOM](https://maven.egovframe.go.kr/maven/org/springframework/spring-framework-bom/6.2.19-egov.2/spring-framework-bom-6.2.19-egov.2.pom) → [모듈 POM](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2.pom) → [소스 JAR](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2-sources.jar)과 [기본 JAR](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2.jar) 순으로 구분합니다. 기존 [저장소 설정](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#L202-L215)과 #503까지 문의문 링크 7개 모두 1쪽에 있습니다. |
+| 근거의 차이 | 문의문의 SCM 주소는 [모듈 POM 기록](../artifacts/poms.csv)의 [Spring 원본](https://github.com/spring-projects/spring-framework)입니다. 1쪽은 두 JAR의 SHA-256과 `DispatcherServlet` 파일 대응, 매니페스트에서 소스 커밋을 찾지 못한 점을 다룹니다. 네 Maven 파일은 별도 HTTPS GET에서 모두 200이었고 SHA-256은 POM·[소스](../upstream/sources.csv)·[기본 JAR](../artifacts/checksums.csv) 기록과 일치했습니다. 같은 빌드에서 나온 파일이라는 증명은 아닙니다. |
+| 미해결 ① · 3쪽 01 | 소스 JAR이 실제 입력과 같은가? 기준 태그·수정 커밋이나 패치 목록의 공개 주소는 어디인가? 없다면 어디까지 인용할 수 있는가? 패치 순서·생성 소스·도구·결과 해시와 수정분 재배포 조건은 보고서가 더 묻는 내용입니다. |
+| 미해결 ② · 1쪽 제안과 3쪽 01 | [버전 표](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#L127-L154) 아래에 관리 버전과 소스 조회 방법만 추가해도 되는가? 대상 브랜치와 문서 확인 방법은 아직 합의하지 않았습니다. 저장소 설정 반복, 코드·의존성 변경, #503 전체 해결을 제안하지 않습니다. |
+
+**보고서에만 있는 숫자와 질문**은 다음처럼 읽습니다. 문의문에 옮기지 않습니다.
+
+- **1쪽:** 태그 4개의 중복을 뺀 관리 좌표 334개 = POM 전용 BOM 12개 + JAR 쌍을 확인한 모듈 322개입니다. 설치 수가 아닙니다.
+- **2쪽:** 한 실행의 조합 `7 + 2 + 2 + 2 = 13`, 반복 포함 시험 `7×27 + 2×3 + 2×6 + 2×2 = 211`입니다. 두 계열의 공통 시험 JAR은 조합당 23개·25개이며 Maven과 Gradle 대조는 다섯 쌍입니다. 배포 근거 대조는 각각 17개·19개로 나머지 각 6개는 범위 밖입니다. 이 산술 대조는 원시 시험 재집계가 아닙니다.
+- **2쪽과 3쪽 02:** 4.3.2의 `spring-modules-validation 0.9` 부분 빌드에서 `FieldChecks.class`가 없었던 차이입니다. 센터의 원본 입력·파서 생성·조립 명령을 확인해야 하며 소스 누락으로 단정하지 않습니다.
+- **3쪽 03·04:** 11월 추가 조치의 실행환경·CVE 쌍은 [공지 1972](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972) 74행, [FAQ 0944](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944) 75행입니다. `CVE-2026-40984`는 4.3.2에서는 양쪽에, 5.1.0-Beta-2에서는 FAQ에만 있습니다. 적용 차수·모듈은 미확인입니다. Boot 3.5.16 유지 시 `CVE-2026-59411`·`CVE-2026-59414` 각각의 적용 조건과 4.x 전환 시 지원 조합은 [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)의 별도 질문입니다.
+
+### 문의 경로는 하나만
+
+[실행환경 문의 안내](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#문의)와 [센터 적용지원 안내](https://www.egovframe.go.kr/home/content/contentRead.do?menuNo=67&contentId=25)를 기준으로 합니다. 대조일에 [#503 상태](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)는 열림·댓글 0건이었습니다. 전체 FAQ나 다른 경로에도 답이 없다는 뜻은 아닙니다.
+
+1. [FAQ](https://www.egovframe.go.kr/home/sub.do?menuNo=68)와 #503 최신 답변을 다시 읽고 해결된 항목은 제외합니다. 둘 다 해결되었으면 중단합니다.
+2. 공개 논의에는 [#503 의견](issue-503.md)을 씁니다. 별도 센터 문의가 필요한 경우에만 [묻고 답하기](https://www.egovframe.go.kr/home/sub.do?menuNo=69) 등 [문의 절차](proposal.md) 한 곳에 맞춰 남은 질문을 검토합니다. 적용지원 안내의 `egovframesupport@gmail.com`은 대표문의메일이지 비공개 보장 채널이 아닙니다. 이슈·게시판·메일로 중복 전달하지 않습니다.
+3. 질문을 줄여도 새 문안입니다. [문서별 검토](reviews.md)와 [최종 승인](approval.md)을 다시 거칩니다. 내부 자료·JAR은 첨부하지 않고 PDF는 수신처와 최종 파일을 별도 심사합니다.
+
+### 오프라인으로 판본 확인
+
+```sh
+python3 -m tools.letter_review
+python3 -m tools.letter_review --pdf build/phase6/center-technical.pdf
+```
+
+[대조 도구](../tools/letter_review.py)는 문의문의 문구·좌표·링크 역할, 문의 절차의 주소와 중단 조건, 보고서 1·3쪽의 공통 근거와 질문을 검사합니다. 그 밖의 수치나 문장도 바뀔 수 있어 대조한 문의문과 보고서 HTML의 SHA-256까지 확인합니다. 다르면 기준값만 바꾸지 말고 변경된 주장과 근거부터 다시 검토합니다.
+
+기본 명령은 PDF를 읽지 않습니다. `--pdf`는 인쇄 기록과 Chromium이 직접 적은 ASCII URI를 추가로 대조합니다. 대조한 PDF의 SHA-256은 `50cde2fe3dff5f8c0f549fb06a1542cbb20e1b9bd8c4f24c25f2ccc599d2060e`입니다. 링크 주석 33개에 중복을 뺀 목적지 28개가 있었습니다. 같은 링크가 줄바꿈으로 나뉠 수 있으므로 재인쇄본의 주석 수를 고정하지 않습니다. 다른 PDF 구조는 판독하지 못할 수 있습니다. URI 대조만으로 화면의 클릭 영역·본문·숨은 동작을 검증할 수 없습니다. 두 명령 모두 웹 조회·승인 기록 변경·발송을 하지 않습니다.
+
+## 3. 내부 검토 묶음 만들기
 
 [기존 검토용 ZIP](package.md)이 이미 있다면 첫 명령을 생략합니다. 원문 다섯 건과 `SHA256SUMS`로 구성한 기존 ZIP은 바꾸지 않습니다.
 
@@ -35,7 +73,7 @@ python3 -m tools.review_packet pack --submission build/phase5/submission.zip \
 
 같은 입력 바이트라면 순서·이름·시각·권한까지 같은 묶음이 만들어집니다. 검토 이력, 로컬 경로, 인쇄 기록, 원본 JAR, 시험 로그, 인증 정보는 넣지 않습니다. 문의문은 공개 범위만 함께 검사합니다. 문안이나 근거가 달라지면 기존 값을 덮어쓰지 말고 차이를 확인합니다. PR 문안은 공개할 범위와 최종 바이트를 다시 확인한 뒤에만 별도 기준값을 갱신합니다.
 
-## 3. 받은 묶음 대조하기
+## 4. 받은 묶음 대조하기
 
 검증할 때는 **다시 인쇄하거나 묶음을 새로 만들지 않습니다.** 동일 버전의 신뢰하는 작업 사본에서 원본 ZIP, 보관한 PDF와 인쇄 기록을 기준으로 사용합니다. 받은 묶음에서 기준 파일을 꺼내지 않습니다.
 

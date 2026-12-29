@@ -1,4 +1,8 @@
-# H2·HSQLDB에서 Spring JDBC 확인
+# Spring JDBC 트랜잭션 검증
+
+기본 13개 검증 조합에는 H2·HSQLDB만 포함된다. 서버 DB는 아래 절차로 별도 검증한다. 두 경우 모두 [공통 시나리오](src/test/java/org/egovframe/backport/JdbcScenarios.java)로 한글 CRUD, 중복 키 롤백, 독립 트랜잭션의 커밋 전후 가시성을 확인한다.
+
+## 메모리 DB
 
 [공통 회귀 시험](../README.md)과 분리한 [Maven 프로젝트](pom.xml)다. 프로필 하나를 실행하면 두 메모리 DB에서 [같은 동작](src/test/java/org/egovframe/backport/DatabaseTest.java)을 각각 확인한다. 외부 DB 주소·계정·서버는 필요 없다.
 
@@ -24,6 +28,36 @@ mvn -B -ntp -f verification/database/pom.xml -Pline51 clean test
 ```
 
 프로필 누락·동시 선택, JDK 불일치, 시험 미발견은 실패다. 다음 `clean` 전에 `verification/database/target/surefire-reports/TEST-org.egovframe.backport.DatabaseTest.xml`에서 계열별로 **6건, 실패·오류·건너뜀 각 0건**인지 확인한다. 로컬 경로가 들어가는 원본 XML은 게시하지 않는다.
+
+## 임시 PostgreSQL·MariaDB
+
+[PostgreSQL 17](postgresql/README.md)과 [MariaDB 11.4](mariadb/README.md)는 각각 설치된 실행 파일만 사용한다. 실제 서비스나 사용자 DB에 연결하지 않는다. 저장소 루트에서 계열에 맞는 JDK를 지정하고 한 명령씩 실행한다.
+
+```sh
+set -eu
+for pair in line43:8 line51:17; do
+  profile=${pair%:*}
+  JAVA_HOME=$(python3 -m tools.jdks --home "${pair#*:}")
+  export JAVA_HOME
+  for engine in postgresql mariadb; do
+    PATH="$JAVA_HOME/bin:$PATH" bash "verification/database/$engine/run.sh" \
+      mvn -B -ntp -f verification/database/pom.xml -P"$profile,$engine" clean test
+  done
+done
+```
+
+[서버 시험](src/test/java/org/egovframe/backport/ServerDatabaseIT.java)은 임시 서버가 제공한 루프백 주소만 받는다. PostgreSQL JDBC 42.7.15 또는 MariaDB Connector/J 3.5.11로 제품명·연결된 DB·트랜잭션 지원을 대조한다. 각 조합은 내장 DB 시험을 대체하는 별도 3건이다. 준비된 시험 테이블이 이미 있으면 덮어쓰지 않고 실패한다. 연결 정보·원시 XML은 공개하지 않는다.
+
+## 2026-12-29 실행 결과
+
+| 엔진 | 4.3.2 · JDK 8 | 5.1.0-Beta-2 · JDK 17 |
+| --- | ---: | ---: |
+| H2 | 3/3 | 3/3 |
+| HSQLDB | 3/3 | 3/3 |
+| PostgreSQL 17.12 | 3/3 | 3/3 |
+| MariaDB 11.4.14 · InnoDB | 3/3 | 3/3 |
+
+실패·오류·건너뜀은 없었다. 내장 DB 12건은 통합 검증에 포함된 결과이고, 서버 DB 12건만 별도 실행이다. 두 임시 서버 모두 시험 명령이 실패하거나 실행기에 TERM이 전달됐을 때 종료 코드(37·143)가 보존되고 리스닝 포트가 닫혔다. 두 서버 프로필 동시 선택과 루프백 이외 주소는 거부됐다.
 
 ## 기대값
 

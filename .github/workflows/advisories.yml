@@ -31,9 +31,18 @@ jobs:
             echo
             sed 's/^/    /' build/review.txt
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the selected supplier actions against the reviewed register
+        shell: bash
+        run: |
+          python3 -m tools.advisory_evidence --input build/advisories.json --output build/advisory-evidence.json >> "$GITHUB_STEP_SUMMARY"
+          if jq -e '.summary | .changed + .limited + .missing > 0' build/advisory-evidence.json >/dev/null; then
+            echo '::warning::Spring 권고 변경·미확인 항목이 있습니다. advisory-evidence.json을 검토하세요.'
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: spring-disclosure-review
-          path: build/review.csv
+          path: |
+            build/review.csv
+            build/advisory-evidence.json
           if-no-files-found: error
           retention-days: 14

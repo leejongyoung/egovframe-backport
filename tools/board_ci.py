@@ -16,11 +16,16 @@ from pathlib import Path
 from secrets import token_hex
 from zipfile import BadZipFile, ZipFile
 
-from . import web_compatibility, web_container, web_sample
+from . import jdks, servlet_trial, web43, web_compatibility, web_container, web_sample
 from .phase2 import ROOT
 from .sbom import sha256
 
 BOARD = ROOT / 'verification/web-sample/board.py'
+SAMPLES = {'line43': web43.SAMPLE, 'line51': web_sample.DEV}
+LIST_MARKERS = {
+    'line43': (b'id="listForm"', b'fn_egov_selectList()', b'fn_egov_addView()'),
+    'line51': (b'id="listForm"', b'sample-list-table', b'sampleCreate()'),
+}
 SCREENS = ('list.png', 'create.png', 'detail.png', 'updated.png', 'deleted.png')
 # https://github.com/eGovFramework/egovframe-web-sample/blob/6e2493d4854118c4e36887424a53c361cc6a77f5/src/main/resources/egovframework/spring/context-datasource.xml
 SOURCE_FILES = {
@@ -33,15 +38,58 @@ SOURCE_FILES = {
 }
 
 
-def check_sample(war, source):
-    prefix = f'egovframe-web-sample-{web_sample.DEV.commit}/'
-    names = war.namelist()
-    for name, original in SOURCE_FILES.items():
-        if names.count(name) != 1 or war.read(name) != source.read(prefix + original):
-            raise ValueError(f'개발본 원본과 WAR 불일치: {name}')
-    for name in (web_compatibility.CONTROLLER, 'WEB-INF/lib/hsqldb-2.7.4.jar'):
-        if names.count(name) != 1 or not war.getinfo(name).file_size:
-            raise ValueError(f'WAR 필수 파일 누락 또는 중복: {name}')
+def legacy_files(source, prefix):
+    files = {'index.jsp': 'src/main/webapp/index.jsp'}
+    for path in source.namelist():
+        if path.endswith('/'):
+            continue
+        original = path.removeprefix(prefix)
+        if original.startswith('src/main/resources/'):
+            files['WEB-INF/classes/' + original.removeprefix('src/main/resources/')] = original
+        elif original.startswith('src/main/webapp/WEB-INF/'):
+            files[original.removeprefix('src/main/webapp/')] = original
+    return files
+
+
+def check_sample(war, source, line='line51', *, variant=False):
+    prefix = f'egovframe-web-sample-{SAMPLES[line].commit}/'
+    names = set(war.namelist())
+    if len(names) != len(war.infolist()):
+        raise ValueError('WAR 중복 항목')
+    if line == 'line43':
+        if war.read(web43.POM) != web43.derive(source.read(prefix + 'pom.xml')):
+            raise ValueError('WAR 내장 POM이 4.3.2 파생본과 다릅니다.')
+        files = legacy_files(source, prefix)
+        # web.xml은 context-*.xml 전체를 읽는다. 원래의 HSQL 설정을 둔 채 다른 설정을 추가해도 거부한다.
+        for name in names:
+            if name.startswith('WEB-INF/classes/') and name.endswith('.xml') and name not in files:
+                raise ValueError(f'WAR에 원본 외 설정 추가: {name}')
+        required = {'WEB-INF/lib/hsqldb-2.7.3-jdk8.jar'}
+        if not variant:
+            required.update(servlet_trial.REMOVED)
+    else:
+        files = SOURCE_FILES
+        required = {'WEB-INF/lib/hsqldb-2.7.4.jar'}
+    for name, original in files.items():
+        if name not in names or war.read(name) != source.read(prefix + original):
+            raise ValueError(f'{line} 원본과 WAR 불일치: {name}')
+    for name in (web_compatibility.CONTROLLER, *required):
+        if name not in names or not war.getinfo(name).file_size:
+            raise ValueError(f'WAR 필수 파일 누락: {name}')
+
+
+def check_deployed(deployed, line, baseline_war):
+    if line == 'line43':
+        if baseline_war is not None:
+            servlet_trial.check_variant(baseline_war, deployed)
+        with ZipFile(deployed) as package, web43.source() as source:
+            check_sample(package, source, line, variant=baseline_war is not None)
+    else:
+        dev = web_sample.DEV
+        with (web_sample.DEV_WORK / f'{dev.commit}.zip').open('rb') as stream:
+            data = web_sample.verified(stream, dev)
+        with ZipFile(deployed) as package, ZipFile(BytesIO(data)) as source:
+            check_sample(package, source, line)
 
 
 def check_port(address):
@@ -58,7 +106,7 @@ def check_running(server, check):
         raise ValueError(f'Tomcat 조기 종료: {server.returncode}')
 
 
-def wait_ready(server, server_id, check):
+def wait_ready(server, server_id, check, line):
     deadline = time.monotonic() + 90
     while (remaining := deadline - time.monotonic()) > 0:
         check_running(server, check)
@@ -73,29 +121,28 @@ def wait_ready(server, server_id, check):
         except (ConnectionError, TimeoutError):
             time.sleep(0.25)
             continue
-        if not all(text in page for text in (b'id="listForm"', b'sample-list-table', b'sampleCreate()')):
-            raise ValueError('심플 게시판 목록을 찾지 못했습니다.')
+        if not all(text in page for text in LIST_MARKERS[line]):
+            raise ValueError(f'{line} 게시판 목록을 찾지 못했습니다.')
         return
     raise TimeoutError('Tomcat 게시판 기동 시간 초과')
 
 
-def exercise(home, war, base, stage, check):
+def exercise(home, war, base, stage, check, line, baseline_war):
     server_id = token_hex(16)
-    web_container.prepare(home, war, base, server_id=server_id)
+    web_container.prepare(home, war, base, server_id=server_id, line=line)
     # 입력 경로가 아니라 실제 배포할 복사본을 대조하고 해시한다.
     deployed = base / 'webapps/sample.war'
-    dev = web_sample.DEV
-    with (web_sample.DEV_WORK / f'{dev.commit}.zip').open('rb') as stream:
-        data = web_sample.verified(stream, dev)
-    with ZipFile(deployed) as package, ZipFile(BytesIO(data)) as source:
-        check_sample(package, source)
+    check_deployed(deployed, line, baseline_war)
     digest = sha256(deployed)
     check()
     check_port(web_container.ADDRESS)
     with web_container.managed(web_container.launch(home, base)) as server:
-        wait_ready(server, server_id, check)
+        wait_ready(server, server_id, check, line)
         check_running(server, check)
-        command = [sys.executable, BOARD, '--screenshots', stage]
+        board = BOARD.with_name('board43.py') if line == 'line43' else BOARD
+        command = [sys.executable, board, '--screenshots', stage]
+        if line == 'line43':
+            command.extend(['--server-id', server_id])
         with web_container.managed(subprocess.Popen(command, start_new_session=True), signal.SIGINT) as browser:
             deadline = time.monotonic() + 180
             while browser.poll() is None:
@@ -120,7 +167,7 @@ def reset_output(directory):
         (directory / name).unlink(missing_ok=True)
 
 
-def write_result(stage, digest):
+def write_result(stage, digest, line='line51', *, variant=False):
     if {p.name for p in stage.iterdir()} != set(SCREENS):
         raise ValueError('이번 실행의 화면 5개가 필요합니다.')
     screens = {}
@@ -136,31 +183,40 @@ def write_result(stage, digest):
         screens[name] = sha256(path)
     if len(set(screens.values())) != len(SCREENS):
         raise ValueError('서로 같은 화면이 있습니다.')
-    result = {'schema': 1, 'sample': web_sample.DEV.commit, 'war_sha256': digest, 'screens': screens}
+    result = {'schema': 1, 'sample': SAMPLES[line].commit, 'war_sha256': digest, 'screens': screens}
+    if line == 'line43':
+        result['servlet_api_removed'] = variant
     (stage / 'result.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
 
 
-def run(home, war, screenshots):
+def run(home, war, screenshots, line='line51', baseline_war=None):
     reset_output(screenshots)
-    if not os.environ.get('JAVA_HOME'):
-        raise ValueError('JAVA_HOME을 JDK 17 경로로 지정하세요.')
+    if baseline_war is not None and line != 'line43':
+        raise ValueError('--baseline-war는 line43의 Servlet API 제외 실험에만 사용하세요.')
+    jdk = SAMPLES[line].jdk
+    java_home = os.environ.get('JAVA_HOME')
+    if not java_home or any(jdks.major(jdks.version(Path(java_home) / 'bin' / tool, pattern)) != jdk
+                            for tool, pattern in (('java', jdks.JAVA), ('javac', jdks.JAVAC))):
+        raise ValueError(f'JAVA_HOME을 JDK {jdk} 경로로 지정하세요.')
     with web_container.cancellation() as check, tempfile.TemporaryDirectory(dir=screenshots.parent) as work:
         stage = Path(work) / 'screens'
         with tempfile.TemporaryDirectory(dir=work) as base:
-            digest = exercise(home.resolve(), war, Path(base), stage, check)
-        write_result(stage, digest)
+            digest = exercise(home.resolve(), war, Path(base), stage, check, line, baseline_war)
+        write_result(stage, digest, line, variant=baseline_war is not None)
         check()
         stage.replace(screenshots)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--home', type=Path, required=True, help='공식 Tomcat 10.1 경로')
-    parser.add_argument('--war', type=Path, required=True, help='개발본 5.1.0 WAR')
+    parser.add_argument('--line', choices=SAMPLES, default='line51', help='line43: JDK 8, line51: JDK 17(기본)')
+    parser.add_argument('--home', type=Path, required=True, help='공식 Tomcat 경로 (line43: 9.0, line51: 10.1)')
+    parser.add_argument('--war', type=Path, required=True, help='4.3.2 파생본 또는 개발본 5.1.0 WAR')
+    parser.add_argument('--baseline-war', type=Path, help='line43 Servlet API 제외 실험의 비교 기준 WAR')
     parser.add_argument('--screenshots', type=Path, required=True, help='화면 5개와 결과를 저장할 전용 폴더')
     args = parser.parse_args()
     try:
-        run(args.home, args.war, args.screenshots)
+        run(args.home, args.war, args.screenshots, args.line, args.baseline_war)
     except KeyboardInterrupt:
         parser.exit(130, '게시판 검증 중단\n')
     except (OSError, ValueError, KeyError, BadZipFile, HTTPException) as exc:

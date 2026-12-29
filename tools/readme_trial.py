@@ -1,9 +1,10 @@
-"""보관한 공식 main의 README 패치를 임시 사본에서만 시험한다 (오프라인)."""
+"""보관한 공식 main 전체를 임시 Git 인덱스로 읽어 README 패치를 시험한다 (오프라인)."""
 
 import argparse
 import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -39,23 +40,37 @@ def check_base(commit, readme):
         raise ValueError('README.md 원문 SHA-256 불일치: 기준을 다시 검토하세요.')
 
 
-def apply_example(readme, patch):
+def expected_example(readme, patch):
     body = publication.patch_body(patch.decode().removesuffix('\n').split('\n'))
     if hashlib.sha256(patch).hexdigest() != submission.DRAFTS[publication.PATCH]:
         raise ValueError('검토용 ZIP에 지정한 패치와 다릅니다.')
     added = ''.join(line[1:] + '\n' for line in body if line.startswith('+')).encode()
     if added.count(b'\n') != 7 or readme.count(REQUIREMENTS) != 1:
         raise ValueError('예시 분량 또는 요구사항 제목을 확인하세요.')
-    with TemporaryDirectory() as folder:
-        copy = Path(folder) / 'README.md'
-        copy.write_bytes(readme)
-        git('apply', '--no-index', '--whitespace=error', '-', cwd=folder, data=patch)
-        result = copy.read_bytes()
-    if result != readme.replace(REQUIREMENTS, added + REQUIREMENTS):
-        raise ValueError('요구사항 직전의 예시 추가 외에 변경이 있습니다.')
+    result = readme.replace(REQUIREMENTS, added + REQUIREMENTS)
     if any(result.count(marker) != 1 for marker in SETUP):
         raise ValueError('기존 Maven 저장소 설정이 없거나 중복됩니다.')
     return result
+
+
+def apply_tree(git_dir, base, patch):
+    # 원본은 대체 객체 저장소로만 읽고 새 blob·tree와 인덱스는 모두 임시 경로에 쓴다.
+    with TemporaryDirectory() as folder:
+        git('init', '--bare', '--quiet', '--template=', '--object-format=sha1', cwd=folder)
+        objects = (git_dir / 'objects').resolve(strict=True)
+        (Path(folder) / 'objects/info/alternates').write_bytes(os.fsencode(objects) + b'\n')
+        # read-tree만으로는 다른 파일의 blob이 누락된 보관본을 걸러낼 수 없다.
+        try:
+            sizes = git('ls-tree', '-r', '--format=%(objectsize)', base, cwd=folder)
+        except ValueError as exc:
+            raise ValueError(f'기준 트리의 파일 객체 확인 실패: {exc}') from exc
+        git('read-tree', base, cwd=folder)
+        git('apply', '--cached', '--whitespace=error', '-', cwd=folder, data=patch)
+        tree = git('write-tree', cwd=folder).decode('ascii').strip()
+        delta = git('diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-abbrev', base, tree, cwd=folder)
+        if not re.fullmatch(rb':100644 100644 [0-9a-f]{40} [0-9a-f]{40} M\0README\.md\0', delta):
+            raise ValueError('루트 README.md 내용 외에 경로나 파일 모드가 변경되었습니다.')
+        return git('cat-file', 'blob', f'{tree}:README.md', cwd=folder), sizes.count(b'\n'), tree
 
 
 def trial(git_dir):
@@ -64,7 +79,11 @@ def trial(git_dir):
     readme = git(repo, 'cat-file', 'blob', f'{commit}:README.md')
     check_base(commit, readme)
     patch = regular_file(catalog.ROOT, publication.PATCH).read_bytes()
-    return apply_example(readme, patch)
+    expected = expected_example(readme, patch)
+    result, count, tree = apply_tree(git_dir, commit, patch)
+    if result != expected:
+        raise ValueError('요구사항 직전의 예시 추가 외에 변경이 있습니다.')
+    return result, count, tree
 
 
 def main():
@@ -73,7 +92,7 @@ def main():
     parser.add_argument('--preview', action='store_true', help='요약 대신 변경본을 표준 출력에 기록')
     args = parser.parse_args()
     try:
-        result = trial(args.git_dir)
+        result, count, tree = trial(args.git_dir)
     except (OSError, ValueError) as exc:
         parser.exit(1, f'README 적용 시험 실패: {exc}\n')
     if args.preview:
@@ -81,6 +100,8 @@ def main():
     else:
         print(f'보관본 main {MAIN} · README.md +7/-0 · Maven 저장소 설정 1건')
         print(f'변경본 SHA-256: {hashlib.sha256(result).hexdigest()}')
+        print(f'전체 파일 {count}개 · 나머지 {count - 1}개 동일 · 파일 모드 변경 0건')
+        print(f'적용 후 Git 트리: {tree}')
 
 
 if __name__ == '__main__':

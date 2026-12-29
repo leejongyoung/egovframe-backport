@@ -1,0 +1,51 @@
+# 실행환경별 Spring 지원 일정과 유지보수 선택지
+
+2026-12-29 확인. **두 실행환경이 관리하는 Boot·Framework·Security·Integration의 원본 8개 계열은 모두 Spring OSS 지원 종료 시점을 지났다.** 센터가 배포한 `-egov.2`의 유지보수, 원본 Spring의 Enterprise 구독, OSS 지원 계열로의 전환은 서로 다른 경로다. 이 자료는 관리 버전의 일정 대조이며 설치 여부·수정 적용·권고 판정이나 배포 승인을 바꾸지 않는다.
+
+## 현재 기준과 일정
+
+[실행환경별 POM 원장](runtime.csv)의 버전에서 원본 마이너 계열을 찾고, Spring 지원표의 최초 공개 월·OSS 종료 월·Enterprise 종료 월을 그대로 옮겼다. 제품 링크는 지원표, 상용판 링크는 공개된 Enterprise 문서 목록이다. 상용판은 **같은 계열의 예시**이지 센터판의 대체 버전이나 조합 권장안이 아니다.
+
+| 실행환경 | 제품 | 관리 버전 | 최초 공개 월 | OSS 종료 월(표) | Enterprise 종료 월 | 상용판 예시 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 4.3.2 | [Boot](https://spring.io/projects/spring-boot#support) | 2.7.18 | 2022-05 | 2023-06 | 2029-06 | [2.7.37.1](https://enterprise.spring.io/page-data/projects/spring-boot/page-data.json) |
+| 4.3.2 | [Framework](https://spring.io/projects/spring-framework#support) | 5.3.39-egov.2 | 2020-10 | 2024-08 | 2029-06 | [5.3.52](https://enterprise.spring.io/page-data/projects/spring-framework/page-data.json) |
+| 4.3.2 | [Security](https://spring.io/projects/spring-security#support) | 5.8.16-egov.2 | 2022-11 | 2023-12 | 2029-06 | [5.8.30](https://enterprise.spring.io/page-data/projects/spring-security/page-data.json) |
+| 4.3.2 | [Integration](https://spring.io/projects/spring-integration#support) | 5.5.20-egov.2 | 2021-05 | 2023-06 | 2029-06 | [5.5.24](https://enterprise.spring.io/page-data/projects/spring-integration/page-data.json) |
+| 5.1.0-Beta-2 | Boot | 3.5.16 | 2025-05 | 2026-06 | 2032-06 | [3.5.19](https://enterprise.spring.io/page-data/projects/spring-boot/page-data.json) |
+| 5.1.0-Beta-2 | Framework | 6.2.19-egov.2 | 2024-11 | 2026-06 | 2032-06 | [6.2.22](https://enterprise.spring.io/page-data/projects/spring-framework/page-data.json) |
+| 5.1.0-Beta-2 | Security | 6.5.11-egov.2 | 2025-05 | 2026-06 | 2032-06 | [6.5.14](https://enterprise.spring.io/page-data/projects/spring-security/page-data.json) |
+| 5.1.0-Beta-2 | Integration | 6.5.10-egov.2 | 2025-05 | 2026-06 | 2032-06 | [6.5.13](https://enterprise.spring.io/page-data/projects/spring-integration/page-data.json) |
+
+### 종료 공지와 실제 공개일이 다를 때
+
+- **Boot 2.7.x**: 표는 2023-06이지만 [2023-11-23의 2.7.18 발표](https://spring.io/blog/2023/11/23/spring-boot-2-7-18-available-now)가 2.x의 OSS 종료를 명시했다. **Integration 5.5.x**도 표는 2023-06이나 [2023-11-22 발표](https://spring.io/blog/2023/11/22/spring-integration-6-2-goes-ga)는 5.5.20을 마지막 OSS 릴리스라고만 했다. 이를 별도의 지원 종료일로 환산하지 않는다.
+- **Framework 5.3.x·Security 5.8.x**: [일정 조정 공지](https://spring.io/blog/2024/03/01/support-timeline-announcement-for-spring-framework-6-0-x-and-5-3-x)는 모두 2024-08-31로 맞췄다. Security 표의 2023-12보다 늦다. [Framework 5.3.39 발표](https://spring.io/blog/2024/08/14/spring-framework-6-1-12-6-0-23-and-5-3-39-available-now)는 이 날짜를 재확인했다. [Security 5.8.16의 Central 공개 기록](https://repo.maven.apache.org/maven2/org/springframework/security/spring-security-core/5.8.16/)은 2024-11-18이지만 지원 연장의 근거는 아니다.
+- **5.1 베타의 원본 계열**: [Boot 3.5.16](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now)은 2026-06-25에 OSS 종료를 발표했다. [Framework 6.2.19](https://spring.io/blog/2026/06/08/spring-framework-7-0-8-and-6-2-19-available-now)는 마지막 OSS 릴리스일 가능성을 언급했다. [Security 6.5.11](https://spring.io/blog/2026/06/09/spring-security-releases-2026-06)·[Integration 6.5.10](https://github.com/spring-projects/spring-integration/releases/tag/v6.5.10)도 공개 릴리스다. 세 제품의 종료일을 Boot 발표일로 채우지 않는다.
+
+## 유지보수 경로를 정할 때
+
+1. **센터 기준 유지** — [센터 EOS 공지](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1971)의 [2026-11-13 오픈커뮤니티 전재](https://open.egovframe.org/oc/support/noticeItem.do?nttId=21217) 기준, **표준프레임워크 4.x는 2029-06, 5.x는 2032-06**에 서비스 지원이 끝난다. 이후 오류 개선·보안패치·백포팅·적용 점검·호환성 확인은 제공되지 않는다. [배포 공지 전재](https://open.egovframe.org/oc/support/noticeItem.do?nttId=21218)와 [센터 BOM](bom.csv)을 실제 배포 좌표와 대조한다. 이 일정은 개별 4.3.2·베타 지원 보장이나 다음 패치 예정일이 아니다. 베타 운영 적용 여부와 후속 대상·배포일은 별도 확인한다.
+2. **같은 원본 계열을 구독으로 유지** — [Spring 지원 정책](https://spring.io/support-policy/)은 Boot 마이너 계열에 OSS 최소 13개월, 구독 시 최소 25개월을 두고 메이저의 마지막 마이너에만 Enterprise 5년을 추가한다. [Enterprise 지원 대상](https://enterprise.spring.io/lts-releases/)에 네 제품이 있어도 개별 계약 자격, `-egov.N`과의 혼용, 해당 조합의 지원 범위는 미확인이다. 공급자에게 대상 좌표와 지원 조건을 확인한 뒤 별도 회귀 시험을 한다. 상용 소스·바이너리는 이 검토에 사용하지 않는다.
+3. **공개 지원 계열로 전환** — [2026-12-17 Boot 4.0.11 발표](https://spring.io/blog/2026/12/17/spring-boot-4-0-11-available-now)가 4.0.x의 OSS 종료와 4.1.x·4.2.x 전환을 안내했다. 4.3.2는 Java 8·`javax`에서 Java 17 이상·Jakarta로 옮기는 작업부터 분리한다. 5.1 베타도 [Boot 4.1](https://docs.spring.io/spring-boot/4.1/system-requirements.html)·[4.2](https://docs.spring.io/spring-boot/4.2/system-requirements.html)의 외부 Servlet 6.1 이상 요건, 부모 POM 재정의와 스타터를 확인한다. [전환 검토 기준](../reviews/boot.md)에 따라 실제 WAS 기동·업무 회귀·복구를 시험한다. 센터의 Boot 4 지원 일정은 이 자료로 확인되지 않는다.
+
+### Boot와 연결된 공개 릴리스
+
+[Spring 계열 매핑](https://spring.io/page-data/projects/generations/page-data.json)은 호환 계열 목록이고, 아래는 특정 Boot 원본 BOM의 관리값이다. 예를 들어 2.7.x에는 Security 5.7.x·5.8.x가 모두 연결되지만 **2.7.18 기본값은 5.7.11**, 센터는 5.8.16-egov.2다. Boot의 종료 월을 모든 의존성에 복사하지 않는다. Framework 7.0.x는 Boot 4.0과 4.1이 함께 쓰며 OSS 종료 월은 2027-07이다.
+
+| Boot 원본 BOM | Framework | Security | Integration | Boot OSS 종료 월 | Boot Enterprise 종료 월 |
+| --- | --- | --- | --- | --- | --- |
+| [2.7.18](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/2.7.18/spring-boot-dependencies-2.7.18.pom) | 5.3.31 | 5.7.11 | 5.5.20 | 2023-06 | 2029-06 |
+| [3.5.16](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/3.5.16/spring-boot-dependencies-3.5.16.pom) | 6.2.19 | 6.5.11 | 6.5.10 | 2026-06 | 2032-06 |
+| [4.0.11](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.0.11/spring-boot-dependencies-4.0.11.pom) | 7.0.12 | 7.0.10 | 7.0.9 | 2026-12 | 2027-12 |
+| [4.1.4](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.1.4/spring-boot-dependencies-4.1.4.pom) | 7.0.12 | 7.1.4 | 7.1.4 | 2027-07 | 2028-07 |
+| [4.2.1](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.1/spring-boot-dependencies-4.2.1.pom) | 7.1.1 | 7.2.1 | 7.2.1 | 2027-12 | 2028-12 |
+
+## 기준일별 표 생성과 갱신
+
+```sh
+python3 -m tools.support_calendar --as-of 2026-12-29 --output build/phase7/support.md
+```
+
+- 오프라인으로 [지원 일정 원장](support.csv)과 실행환경·BOM을 대조한다. `--as-of`는 일정 비교용이지 과거 시점의 핀·배포판·계약을 복원하는 옵션이 아니다. 명시한 종료일 또는 OSS 종료 발표일(`oss_date`)이 있으면 이를 우선하고, 없으면 `oss_end`로 비교한다. 월만 있으면 해당 월 내내 ‘종료 월’로 표시한다. `-`는 해당 일자·공지나 예시를 기록하지 않았다는 뜻이다.
+- 새 센터 태그나 Spring 공개판·지원 일정 변경 시 [Boot](https://spring.io/page-data/projects/spring-boot/page-data.json)·[Framework](https://spring.io/page-data/projects/spring-framework/page-data.json)·[Security](https://spring.io/page-data/projects/spring-security/page-data.json)·[Integration](https://spring.io/page-data/projects/spring-integration/page-data.json)의 `support.generations`에서 `initialRelease`, `ossSupportEnd`, `enterpriseSupportEnd`를 다시 대조한다. 종료 공지와 표가 다르면 양쪽을 남긴다. Enterprise 예시는 공개 `documentation[].version`에서만 확인한다. 원본 BOM 세 속성·센터 공지·확인일을 함께 갱신하고 기준일 표를 다시 생성한다.

@@ -1,6 +1,7 @@
 import csv
 import hashlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -110,6 +111,50 @@ class CacheTest(unittest.TestCase):
             cache.check(self.repository, self.pin, self.offline)
         self.assertTrue(self.path.is_symlink())
         self.assertEqual(outside.read_bytes(), self.data)
+
+    def test_runtime_pins_preserve_classifier_and_reject_coordinate_substitution(self):
+        folder = self.root / 'artifacts'
+        folder.mkdir()
+        path = folder / 'build-inputs.json'
+        url = phase2.MAVEN + 'org/egovframe/boot/sample/5.1.0/sample-5.1.0-sources.jar'
+        pin = dict(url=url, bytes=len(self.data), sha256=self.pin.sha256)
+        path.write_text(json.dumps(dict(runtime_comparisons=[pin])), encoding='utf-8')
+        selected, = cache.runtime_pins(self.root)
+        self.assertEqual(phase2.MAVEN + selected.relative.as_posix(), url)
+        cache.verify(io.BytesIO(self.data), selected)
+        for rows in ([pin, pin], [dict(pin, metadata_only=True)], [dict(pin, bytes=-1)],
+                     [dict(pin, url=url.replace('/sample/', '/other/'))],
+                     [dict(pin, url=url.replace('org/egovframe', 'org/../org/egovframe'))],
+                     [dict(pin, url=url.replace('https:', 'http:'))]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                path.write_text(json.dumps(dict(runtime_comparisons=rows)), encoding='utf-8')
+                cache.runtime_pins(self.root)
+
+    def test_metadata_only_is_not_an_escape_for_a_missing_or_extra_payload(self):
+        def jar(extra):
+            raw = io.BytesIO()
+            with ZipFile(raw, 'w') as z:
+                z.writestr('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\n')
+                for name in ('pom.xml', 'pom.properties'):
+                    z.writestr(f'META-INF/maven/{GAV[0]}/{GAV[1]}/{name}', b'content')
+                if extra:
+                    z.writestr('example/Actual.class', b'content')
+            return raw.getvalue()
+
+        data = jar(False)
+        with self.assertRaises(BadZipFile):
+            cache.verify(io.BytesIO(data), pin_for(data, '.jar'))
+        cache.verify(io.BytesIO(data), cache.Pin(GAV, '.jar', hashlib.sha256(data).hexdigest(),
+                                                 metadata_only=True))
+        for invalid in (archive('META-INF/MANIFEST.MF'), jar(True)):
+            with self.assertRaises(BadZipFile):
+                cache.verify(io.BytesIO(invalid), cache.Pin(GAV, '.jar', hashlib.sha256(invalid).hexdigest(),
+                                                            metadata_only=True))
+
+    def test_javadoc_cannot_be_replaced_by_binary_jar(self):
+        data = archive('example/Example.class')
+        with self.assertRaisesRegex(BadZipFile, 'Javadoc'):
+            cache.verify(io.BytesIO(data), pin_for(data, '-javadoc.jar'))
 
     def test_url_substitution_fails_before_cache_access(self):
         artifacts = self.root / 'artifacts'

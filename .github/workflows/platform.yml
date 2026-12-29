@@ -1,0 +1,95 @@
+name: Platform regression
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: ${{ matrix.os }} / ${{ matrix.profile }} / Temurin ${{ matrix.java }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: linux, runner: ubuntu-24.04, profile: line43, java: '8'}
+          - {os: linux, runner: ubuntu-24.04, profile: line51, java: '17'}
+          - {os: windows, runner: windows-2025, profile: line43, java: '8'}
+          - {os: windows, runner: windows-2025, profile: line51, java: '17'}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          settings-path: ${{ runner.temp }}/unused-maven-settings
+      - name: Verify and unpack Maven 3.9.16
+        env:
+          MAVEN_SHA512: 831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'maven.tar.gz'
+          Invoke-WebRequest -Uri 'https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA512).Hash -ne $env:MAVEN_SHA512) { throw 'Maven SHA-512 mismatch' }
+          tar -xzf $archive -C $env:RUNNER_TEMP
+      - name: Run the common regression suite
+        id: maven
+        working-directory: verification
+        env:
+          JAVA_TOOL_OPTIONS: -Dfile.encoding=UTF-8
+        run: |
+          $bin = Join-Path $env:RUNNER_TEMP 'apache-maven-3.9.16/bin'
+          $mvn = Join-Path $bin $(if ($IsWindows) { 'mvn.cmd' } else { 'mvn' })
+          $settings = Join-Path $env:RUNNER_TEMP 'empty-settings.xml'
+          $repo = Join-Path $env:RUNNER_TEMP 'repository'
+          Set-Content -LiteralPath $settings -Value '<settings/>' -Encoding utf8NoBOM
+          & $mvn -B -ntp -V -s $settings -gs $settings "-Dmaven.repo.local=$repo" '-P${{ matrix.profile }}' clean test
+      - name: Collect counts and check the test JVM
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: >-
+          python -m tools.platform_results collect
+          --os '${{ matrix.os }}' --profile '${{ matrix.profile }}' --maven '${{ steps.maven.outcome }}'
+          --input verification/target/surefire-reports --output build/platform
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        with:
+          name: platform-${{ github.run_attempt }}-${{ matrix.os }}-${{ matrix.profile }}
+          path: build/platform/${{ matrix.os }}-${{ matrix.profile }}.json
+          if-no-files-found: error
+          retention-days: 14
+
+  report:
+    needs: regression
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: platform-${{ github.run_attempt }}-*
+          path: build/platform
+          merge-multiple: true
+      - name: Compare this attempt with all planned baselines
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python -m tools.platform_results report --input build/platform --output build/platform.md
+      - name: Publish the comparison even on incomplete runs
+        if: ${{ !cancelled() && hashFiles('build/platform.md') != '' }}
+        run: cat build/platform.md >> "$GITHUB_STEP_SUMMARY"

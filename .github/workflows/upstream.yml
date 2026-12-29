@@ -57,6 +57,14 @@ jobs:
           if jq -e '.notice.status != "unchanged" or .faq.status != "unchanged" or .reviewed.status != "retained"' "$report" >/dev/null; then
             echo "::warning::공지·FAQ 조치 목록 변경 또는 조회 미확인 — notice-drift.json을 수동 대조하세요."
           fi
+      - name: Compare Spring Boot support dates
+        run: |
+          report=build/observed/boot.json
+          python3 -m tools.boot_watch --online > "$report"
+          jq -er '"Spring Boot 지원 기간: \(.status)"' "$report" >> "$GITHUB_STEP_SUMMARY"
+          if jq -e '.status != "unchanged"' "$report" >/dev/null; then
+            echo '::warning::Spring Boot 지원 기간 변경 또는 미확인 — boot.json을 검토하세요.'
+          fi
       - name: Compare Maven files with the locked ledger
         run: |
           current=$(python3 -m tools.maven_changes snapshot --history build/observed --online)

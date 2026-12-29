@@ -1,0 +1,147 @@
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from zipfile import ZipFile
+
+from tools import cache, phase2, rebuild_report
+
+
+GROUP = 'org.egovframe.rte'
+
+
+def jar(path, files):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with ZipFile(path, 'w') as archive:
+        for name, payload in files.items():
+            archive.writestr(name, payload)
+    return path
+
+
+class RebuildReportTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.artifacts = self.root / 'artifacts'
+        self.artifacts.mkdir()
+        self.repo = self.root / 'center'
+        self.line43 = self.root / 'source43'
+        self.line51 = self.root / 'source51'
+        self.pins = []
+        self.digests = {}
+        self.reactor(self.line43, '4.3.2', 'v4.3.2-Final', ['Presentation/mvc'])
+        self.reactor(self.line51, '5.1.0', 'v5.1.0-Beta-2', ['Boot/starter'])
+        self.mvc = self.line43 / 'Presentation/mvc'
+        self.starter = self.line51 / 'Boot/starter'
+        self.project(self.mvc, '<parent><groupId>org.egovframe.rte</groupId><artifactId>root</artifactId>'
+                     '<version>4.3.2</version></parent><artifactId>mvc</artifactId>')
+        self.project(self.starter, '<groupId>org.egovframe.boot</groupId><artifactId>boot-starter</artifactId>'
+                     '<version>5.1.0</version>')
+
+    def project(self, directory, body):
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / 'pom.xml').write_text(f'<project xmlns="{phase2.NS[""]}">{body}</project>', encoding='utf-8')
+
+    def reactor(self, directory, version, tag, modules):
+        declarations = ''.join(f'<module>{m}</module>' for m in modules)
+        self.project(directory, f'<groupId>{GROUP}</groupId><artifactId>root</artifactId><version>{version}</version>'
+                     f'<packaging>pom</packaging><modules>{declarations}</modules>')
+        self.digests[tag] = hashlib.sha256((directory / 'pom.xml').read_bytes()).hexdigest()
+
+    def pin(self, files, gav=(GROUP, 'mvc', '4.3.2'), suffix='.jar', metadata_only=False):
+        relative = cache.Pin(gav, suffix, '').relative
+        path = jar(self.repo / relative, files)
+        self.pins.append({'url': phase2.MAVEN + relative.as_posix(), 'bytes': path.stat().st_size,
+                          'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'metadata_only': metadata_only})
+        return path
+
+    def render(self):
+        (self.artifacts / 'build-inputs.json').write_text(json.dumps({'runtime_comparisons': self.pins}),
+                                                          encoding='utf-8')
+        rows = ['tag,commit,sha256']
+        for tag in ('v4.3.1-Final', 'v4.3.2-Final', 'v5.1.0-Beta', 'v5.1.0-Beta-2'):
+            rows.append(f'{tag},{"1" * 40},{self.digests.get(tag, "0" * 64)}')
+        (self.artifacts / 'releases.csv').write_text('\n'.join(rows), encoding='utf-8')
+        return rebuild_report.report(self.line43, self.line51, self.repo, self.root)
+
+    def test_missing_target_still_compares_git_and_pinned_sources(self):
+        self.pin({'A.class': b'a'})
+        jar(self.mvc / 'target/mvc-4.3.2-tests.jar', {'A.class': b'a'})
+        self.pin({'A.java': b'a', 'B.java': b'b', 'C.java': b'c', 'D.java': b'd'}, suffix='-sources.jar')
+        java = self.mvc / 'src/main/java'
+        java.mkdir(parents=True)
+        for name in ('A', 'B', 'E'):
+            (java / f'{name}.java').write_bytes(b'a')
+        report = self.render()
+        self.assertIn('`org.egovframe.rte:mvc:4.3.2` | jar | 확인 | 없음 | — | — | — | — | — | 1/1/1/2 |', report)
+        self.assertIn('| v4.3.2-Final | 2 | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |', report)
+
+    def test_metadata_only_jar_has_no_bytecode_evidence_even_if_identical(self):
+        prefix = f'META-INF/maven/{GROUP}/mvc/'
+        files = {'META-INF/MANIFEST.MF': b'Manifest-Version: 1.0\n', prefix + 'pom.xml': b'<project/>',
+                 prefix + 'pom.properties': b'version=4.3.2'}
+        path = self.pin(files, metadata_only=True)
+        target = self.mvc / 'target/mvc-4.3.2.jar'
+        target.parent.mkdir()
+        target.write_bytes(path.read_bytes())
+        report = self.render()
+        self.assertIn('| v4.3.2-Final | 2 | 1 | 0 | 1 | 1 | 1 | 1 | 1 | 0 | 0 | 1 | 0 | 0 |', report)
+        self.assertIn('| 일치 | 양쪽 없음 | 양쪽 없음 | 일치 3/3 |', report)
+
+    def test_class_equality_is_independent_of_resources_and_archive_equality(self):
+        files = {'A.class': b'unchanged', 'config.xml': b'original'}
+        self.pin(files, ('org.egovframe.boot', 'boot-starter', '5.1.0'))
+        jar(self.starter / 'target/boot-starter-5.1.0.jar', {**files, 'config.xml': b'changed'})
+        report = self.render()
+        self.assertIn('| v5.1.0-Beta-2 | 2 | 1 | 0 | 1 | 1 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |', report)
+        self.assertIn('`org.egovframe.boot:boot-starter:5.1.0` | jar | 확인 | 있음 | 다름 | 일치 1/1 | 다름 1/1', report)
+
+    def test_validation_without_namespace_or_classes_is_a_difference(self):
+        (self.mvc / 'pom.xml').write_text('<project><groupId>org.egovframe.rte</groupId><artifactId>validation'
+                                          '</artifactId><version>0.9</version></project>', encoding='utf-8')
+        self.pin({'FieldChecks.class': b'c', 'r': b'a'}, (GROUP, 'validation', '0.9'))
+        jar(self.mvc / 'target/validation-0.9.jar', {'r': b'a'})
+        report = self.render()
+        self.assertIn('| 다름 | 다름 1/0 | 일치 1/1 |', report)
+        self.assertIn('| v4.3.2-Final | 2 | 1 | 0 | 1 | 1 | 1 | 1 | 0 | 0 | 1 | 0 | 0 | 0 |', report)
+
+    def test_missing_pom_and_pom_only_not_counted_as_jar_targets(self):
+        self.pin({'A.class': b'a'})
+        self.reactor(self.line43, '4.3.2', 'v4.3.2-Final', ['Parent/bom', 'Missing/module'])
+        self.project(self.line43 / 'Parent/bom', '<groupId>org.egovframe.rte</groupId><artifactId>bom</artifactId>'
+                     '<version>4.3.2</version><packaging>pom</packaging>')
+        report = self.render()
+        self.assertIn('`Missing/module` | POM 누락 |', report)
+        self.assertIn('| v4.3.2-Final | 3 | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |', report)
+
+    def test_no_fallback_to_previous_version_or_unpinned_cache_bytes(self):
+        files = {'A.class': b'a'}
+        self.pin(files, (GROUP, 'mvc', '4.3.1'))
+        jar(self.repo / cache.Pin((GROUP, 'mvc', '4.3.2'), '.jar', '').relative, files)
+        jar(self.mvc / 'target/mvc-4.3.2.jar', files)
+        self.pin(files, ('org.egovframe.boot', 'boot-starter', '5.1.0')).unlink()
+        report = self.render()
+        self.assertIn('`org.egovframe.rte:mvc:4.3.2` | jar | 원장 없음 | 있음 | —', report)
+        self.assertIn('`org.egovframe.boot:boot-starter:5.1.0` | jar | 캐시 없음 | 없음 | —', report)
+
+    def test_official_digest_checked_even_without_target(self):
+        path = self.pin({'A.class': b'a'})
+        path.write_bytes(b'0' * path.stat().st_size)
+        with self.assertRaisesRegex(ValueError, 'SHA-256'):
+            self.render()
+
+    def test_source_size_checked_independently_of_binary(self):
+        self.pin({'A.class': b'a'})
+        path = self.pin({'A.java': b'a'}, suffix='-sources.jar')
+        path.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, '크기'):
+            self.render()
+
+    def test_same_maven_version_does_not_authorize_other_beta_root(self):
+        self.pin({'A.class': b'a'})
+        with (self.line51 / 'pom.xml').open('ab') as f:
+            f.write(b'<!-- different beta -->')
+        with self.assertRaisesRegex(ValueError, 'POM SHA-256'):
+            self.render()

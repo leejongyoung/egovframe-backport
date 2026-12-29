@@ -1,0 +1,30 @@
+name: Weekly health
+
+on:
+  schedule:
+    - cron: '17 4 * * 1' # 월요일 13:17 KST
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  health:
+    if: github.repository == 'leejongyoung/egovframe-backport'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Check the latest scheduled runs and required jobs on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: '1'
+        run: python3 -m tools.weekly_health --online >> "$GITHUB_STEP_SUMMARY"
+      - name: Flag missing, unsuccessful or unverified work
+        if: failure()
+        run: echo '::error title=주간 예약 실행 점검 실패::실행 요약과 실패 단계를 확인하세요. 수동 성공은 예약 기록을 대신하지 않습니다.'

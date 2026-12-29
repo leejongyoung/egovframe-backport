@@ -1,0 +1,31 @@
+# 임시 PostgreSQL 17로 Spring JDBC 검증
+
+2026-12-29 기준. [Homebrew `postgresql@17`](https://formulae.brew.sh/formula/postgresql@17), Bash, Python 3 표준 라이브러리가 필요하다. `brew services`는 시작하지 않는다. [공통 실행 조건](../README.md)에 맞춰 저장소 루트에서 일반 사용자로 실행한다.
+
+```sh
+# JDK 8
+bash verification/database/postgresql/run.sh \
+  mvn -B -ntp -f verification/database/pom.xml -Pline43,postgresql clean test
+
+# JAVA_HOME과 PATH를 JDK 17로 바꾼 뒤
+bash verification/database/postgresql/run.sh \
+  mvn -B -ntp -f verification/database/pom.xml -Pline51,postgresql clean test
+```
+
+각 실행의 `ServerDatabaseIT`가 **3건, 실패·오류·건너뜀 각 0건**인지 확인한다. 서버와 드라이버의 실제 버전은 시험 출력에서 확인한다. 다음 `clean`은 앞선 `verification/database/target/surefire-reports/`를 삭제한다.
+
+## 격리와 종료
+
+[run.sh](run.sh)는 명령과 인자를 그대로 받는다. 매번 `/tmp/egov-pg.XXXXXXXXXX` 형식의 전용 디렉터리에 [새 클러스터](https://www.postgresql.org/docs/17/app-initdb.html)를 만든다. 기존 `PGDATA`나 접속 서비스 설정은 쓰지 않는다. 관리용 `psql`은 전용 Unix 소켓에서 `peer`로 인증하고, TCP는 `127.0.0.1`의 OS 할당 임시 포트에서만 `scram-sha-256`으로 인증한다. 포트 선택과 서버 시작 사이에 다른 프로세스가 포트를 차지해 시작할 수 없으면 시험 명령을 실행하지 않는다.
+
+- 명령에는 `EGOV_DB_URL=jdbc:postgresql://127.0.0.1:<포트>/<DB명>`, `EGOV_DB_USER`, `EGOV_DB_PASSWORD`와 같은 접속 대상의 `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`를 환경 변수로 전달한다. 로그인은 새 DB의 소유자이며 슈퍼유저가 아니다. 매번 생성한 비밀번호는 [psql의 `\getenv`](https://www.postgresql.org/docs/17/app-psql.html)로 읽으며 URL·명령 인자·비밀번호 파일에 넣지 않는다. 환경 변수를 읽을 수 있는 신뢰한 명령만 실행하고 환경 덤프나 원시 보고서는 게시하지 않는다.
+- 명령이 끝나면 성공·실패에 관계없이 [빠른 종료](https://www.postgresql.org/docs/17/app-pg-ctl.html)로 열린 트랜잭션을 롤백하고 데이터와 서버 로그를 삭제한다. 정상 정리 시 명령의 종료 코드를 돌려준다. `HUP`·`INT`·`TERM`도 정리를 시도한다. `SIGKILL`이나 전원 차단 때는 보장하지 않는다.
+- 서버 종료 확인이 실패하면 비정상 종료하고 해당 경로를 남긴다. 이때 **이번 실행의 경로만** `work`에 지정해 `"$(brew --prefix postgresql@17)/bin/pg_ctl" -D "$work/data" status`로 확인한다. 실행 중이면 같은 `-D`로 `-m fast -w stop` 후 종료를 확인하고 그 디렉터리만 삭제한다. 기존 서비스나 포트 기준으로 프로세스를 종료하지 않는다.
+
+## PostgreSQL에서 볼 동작
+
+[공통 SQL](../src/test/java/org/egovframe/backport/JdbcScenarios.java)은 연결마다 사라지는 임시 테이블 대신 새 DB의 일반 테이블 `visit`을 사용한다. `integer primary key`에 번호를 직접 넣는다. PostgreSQL의 `serial`이나 `identity`에서 쓰는 시퀀스의 증가분은 트랜잭션을 취소해도 되돌아가지 않으므로 번호의 연속성은 판정하지 않는다.
+
+1. **한글 CRUD**: UTF-8의 `varchar(40)`에 `김하늘`과 `서울`을 바인딩하고 `대전`으로 수정한 뒤 삭제한다. 정렬 키는 숫자 `id`이며 `C` 로캘에서 한국어 정렬 규칙은 검증하지 않는다.
+2. **중복 키**: 기존 행 수정과 두 번째 행 추가 뒤 첫 키를 다시 넣으면 [SQLSTATE `23505`](https://www.postgresql.org/docs/17/errcodes-appendix.html)에 해당한다. 시험은 원시 코드 대신 Spring `DuplicateKeyException`과 롤백 후 첫 행의 `서울`만 남는지를 확인한다. `ON CONFLICT DO NOTHING`으로 오류를 무시하지 않는다.
+3. **커밋 가시성**: 쓰기 연결에서는 `대전`을 보지만 별도 `REQUIRES_NEW` 연결의 [READ COMMITTED](https://www.postgresql.org/docs/17/transaction-iso.html#XACT-READ-COMMITTED) 일반 `SELECT`는 문장 시작 시점에 커밋된 `서울`을 읽는다. 커밋 후 다시 읽으면 `대전`이다. `FOR UPDATE`의 잠금 대기, 더 높은 격리 수준, 장애 복구·영속성은 검증하지 않는다.

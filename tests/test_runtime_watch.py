@@ -4,6 +4,16 @@ from unittest.mock import patch
 from tools import runtime_watch as watch
 
 
+def api_data(*, branches=watch.BRANCHES, tags=watch.TAGS, releases=watch.TAGS, prereleases=(), latest=watch.BETA):
+    head = {'sha': branches['main'], 'commit': {'tree': {'sha': watch.TREE}}}
+    return {'': {'default_branch': 'main'}, '/branches/main': {'name': 'main', 'commit': head},
+            '/branches?per_page=100': [{'name': key, 'commit': {'sha': value}} for key, value in branches.items()],
+            '/tags?per_page=100': [{'name': key, 'commit': {'sha': value}} for key, value in tags.items()],
+            '/releases?per_page=100': [{'tag_name': key, 'published_at': '2026-11-17T08:54:43Z',
+                                        'prerelease': key in prereleases, 'draft': False} for key in releases],
+            '/releases/latest': {'tag_name': latest}}
+
+
 class RuntimeWatchTest(unittest.TestCase):
     def test_deleted_module_and_mode_only_change_survive_tree_comparison(self):
         before = {'Old/api/pom.xml': ('100644', 'a'), 'Old/api/README.md': ('100644', 'b'),
@@ -18,12 +28,8 @@ class RuntimeWatchTest(unittest.TestCase):
         self.assertEqual(result['removed'], ['Old/api/README.md', 'Old/api/pom.xml'])
 
     def test_new_commit_same_tree_and_unreleased_tag_are_separate_signals(self):
-        head = {'sha': '1' * 40, 'commit': {'tree': {'sha': watch.TREE}}}
-        data = {'': {'default_branch': 'main'}, '/branches/main': {'name': 'main', 'commit': head},
-                '/tags?per_page=100': [{'name': tag, 'commit': {'sha': '2' * 40}}
-                                       for tag in watch.OBSERVED | {'vNext'}],
-                '/releases?per_page=100': [{'tag_name': tag, 'published_at': '2026-11-17T08:54:43Z'}
-                                           for tag in watch.OBSERVED]}
+        data = api_data(branches=watch.BRANCHES | {'main': '1' * 40},
+                        tags=watch.TAGS | {watch.BETA: '2' * 40, 'vNext': '3' * 40})
         with patch.object(watch, 'get', data.__getitem__):
             result = watch.observe()
         drift = result['drift']
@@ -33,6 +39,59 @@ class RuntimeWatchTest(unittest.TestCase):
         self.assertEqual(drift['added_tags'], ['vNext'])
         self.assertEqual(drift['added_releases'], [])
         self.assertFalse(any(result['changes'].values()))
+
+    def test_branch_changes_detected_without_main_or_tag_changes(self):
+        branches = watch.BRANCHES | {'5.1.x': '1' * 40, '5.2.x': '2' * 40, 'dependabot/maven/update': '3' * 40}
+        del branches['4.3.x']
+        data = api_data(branches=branches)
+        with patch.object(watch, 'get', data.__getitem__):
+            result = watch.observe()
+        self.assertEqual(result['drift']['moved_branches'], ['5.1.x'])
+        self.assertEqual(result['drift']['added_branches'], ['5.2.x'])
+        self.assertEqual(result['drift']['missing_branches'], ['4.3.x'])
+        self.assertIn('dependabot/maven/update', result['branches'])
+        self.assertFalse(result['drift']['commit_changed'])
+
+    def test_retargeted_final_is_not_a_new_release_or_a_missing_tag(self):
+        data = api_data(tags=watch.TAGS | {'v4.3.0-Final': 'a' * 40})
+        with patch.object(watch, 'get', data.__getitem__):
+            drift = watch.observe()['drift']
+        self.assertEqual({key: value for key, value in drift.items() if value},
+                         {'moved_tags': ['v4.3.0-Final']})
+
+    def test_latest_and_prerelease_can_change_without_new_names(self):
+        data = api_data(latest='v5.0.2-Final', prereleases={watch.BETA})
+        with patch.object(watch, 'get', data.__getitem__):
+            result = watch.observe()
+        self.assertTrue(result['drift']['latest_release_changed'])
+        self.assertEqual(result['drift']['prerelease_changed'], [watch.BETA])
+        self.assertEqual(result['drift']['added_releases'], [])
+        self.assertEqual(result['final_5_1']['paired'], [])
+
+    def test_final_requires_matching_tag_and_non_prerelease_not_latest_or_beta(self):
+        paired, tag_only, release_only, pre = [f'v5.1.{i}-Final' for i in range(4)]
+        tags = watch.TAGS | dict.fromkeys([paired, tag_only, pre, 'v5.10.0-Final'], 'a' * 40)
+        data = api_data(tags=tags, releases=watch.TAGS.keys() | {paired, release_only, pre, 'v5.10.0-Final'},
+                        prereleases={pre})
+        with patch.object(watch, 'get', data.__getitem__):
+            result = watch.observe()
+        self.assertEqual(result['final_5_1'], {'tags': [paired, tag_only, pre],
+                                              'releases': [paired, release_only, pre], 'paired': [paired]})
+        self.assertFalse(result['drift']['latest_release_changed'])
+
+    def test_inconsistent_snapshots_are_not_reported_as_drift(self):
+        race = api_data()
+        race['/branches/main']['commit']['sha'] = '1' * 40
+        for data in (race, api_data(latest='vNext'), api_data(prereleases={watch.BETA})):
+            with patch.object(watch, 'get', data.__getitem__), self.assertRaisesRegex(ValueError, '불일치'):
+                watch.observe()
+
+    def test_draft_or_ambiguous_flag_cannot_be_counted_as_a_published_final(self):
+        for field, bad_value in [('draft', True), ('prerelease', 'false')]:
+            data = api_data(releases=['v5.1.0-Final'])
+            data['/releases?per_page=100'][0][field] = bad_value
+            with patch.object(watch, 'get', data.__getitem__), self.assertRaisesRegex(ValueError, '상태'):
+                watch.listing('releases')
 
     def test_incomplete_responses_cannot_look_like_deletions(self):
         with patch.object(watch, 'get', return_value={'sha': watch.TREE, 'tree': [], 'truncated': True}):

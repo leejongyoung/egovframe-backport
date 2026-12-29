@@ -18,6 +18,14 @@
 
 **CRUD 통과**는 로컬 Tomcat과 내장 HSQLDB에서 Chrome으로 이 순서를 확인했다는 뜻이다. 운영 환경·외부 DB·다른 버전의 시험이나 보안 조치의 증거가 아니다. 보고서가 화면만 보고 성공을 판정하지는 않는다.
 
+## 4.3.2 파생본의 결과 읽기
+
+[4.3 계열 시험](board43.md)은 `v4.3.0` 예제에 4.3.2 실행환경을 적용한 결과다. 공식 `v4.3.2` 예제 태그가 아니다. 4.3과 5.1의 실행 기록을 서로 바꿔 넣으면 보고서 생성이 중단된다. 4.3 보고서에는 `servlet_api_removed` 기록에 따라 **기준 WAR** 또는 **Servlet API 2종 제외**가 표시된다. [비교 실험](servlet.md)의 두 결과는 별도 폴더에 보관하고 WAR SHA-256도 함께 확인한다.
+
+```sh
+python3 -m tools.board_report --line line43 --screenshots build/phase7/screens43 --output build/phase7/board43.html
+```
+
 ## 로컬 결과로 다시 만들기
 
 [로컬 실행 순서](weekly.md#로컬에서-같은-순서로-실행하기)에서 준비한 `home`과 `war`를 유지하고 저장소 루트에서 실행한다. 이미 이번 실행의 `build/phase6/screens`가 있다면 마지막 명령만 실행한다. 첫 명령은 전용 폴더의 이전 결과를 지운다.
