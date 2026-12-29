@@ -38,9 +38,50 @@
 | CRLF를 LF로 바꾸면 일치 2 | `V/commons/validwhen/ValidWhenParser.g`, `V/valang/parser/valang.jj` |
 | 줄바꿈 외 차이 6 | `META-INF/spring-commons-validator.tld`, `META-INF/spring.schemas`, `META-INF/valang.tld`, `V/bean/conf/loader/xml/validation.xsd`, `V/bean/conf/namespace/validator-2.0.xsd`, `V/valang/javascript/valang_codebase.js` |
 
-예를 들어 `META-INF/valang.tld`의 `codebase` 태그에서 소스 JAR의 `body-content`는 `None`, [Git](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/spring-modules-validation/src/main/resources/META-INF/valang.tld#L13-L15)과 기본 JAR은 `empty`다. 소스 JAR 전체를 그대로 풀어서 리소스까지 덮어쓰면 배포본과 달라진다. 나머지 바이트 차이 전부를 동작 차이로 보지는 않는다.
+두 TLD 모두 바이트가 다르지만 `tag_bodies`에서 본문 선언이 달라지는 태그는 하나다. `META-INF/valang.tld`의 `codebase`는 소스 JAR에서 문자열 `None`, [Git](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/spring-modules-validation/src/main/resources/META-INF/valang.tld#L13-L15)과 기본 JAR에서 `empty`다. 같은 파일의 `validate`는 모두 `JSP`, `spring-commons-validator.tld`의 `javascript`는 모두 `empty`다. 소스 JAR로 리소스를 덮어쓰지 않는다. 본문 선언 대조만으로 JSP 동작까지 판단하지 않는다.
 
 센터 소스 JAR의 첫 줄에는 `ValidWhenLexer`, `ValidWhenParser`, `ValidWhenParserTokenTypes` 3개에 `ANTLR 2.7.5 (20050128)` 표시가 있다. `ValangParser`·상수·토큰 관리자 등 8개에는 JavaCC 생성 표시가 있고 보조 파일에 `Version 3.0`과 `Version 4.0`이 섞여 있다. 문법 파일이 Git에 있어도 POM에는 생성 실행이 없다. `FieldChecks.java` 자체도 Commons Logging·Validator, Spring `Errors`, `ValidWhenLexer`·`ValidWhenParser`를 가져온다. `import`만으로 의존성 버전과 실제 클래스패스를 정할 수 없다.
+
+## Git 모듈만 독립 빌드하기
+
+목표는 **태그의 POM만으로 어떤 JAR이 나오는지** 확인하는 것이다. 아래는 [기존 부분 빌드](build-environment.md)와 분리한 재현 절차다. Bash, Python 3.12, JDK 8, Maven 3.9.16을 사용한다. [원본 빌드 A](../verification/runtime/line43.md)에서 준비한 Git 객체와 Maven 캐시 경로를 `objects`, `cache`에 지정한다. [센터 사본](build-environment.md)은 대조 전용이다. Maven에 넘기지 않는다.
+
+```bash
+set -euo pipefail
+objects=build/phase5/runtime/objects.git
+cache=build/phase7/maven43
+rev=34c80d0f2c1dd6aaa491481e27a9961fa7222fb9
+name=spring-modules-validation
+mvc=Presentation/org.egovframe.rte.ptl.mvc
+mkdir -p build/phase8/03
+run=$(mktemp -d "$PWD/build/phase8/03/run-XXXXXXXX")
+mkdir "$run/src"
+git -C "$objects" archive "$rev" "Presentation/$name" pom.xml "$mvc/pom.xml" \
+  "$mvc/src/main/java/org/egovframe/rte/ptl/mvc/validation/RteFieldChecks.java" |
+  tar -xf - -C "$run/src"
+check=(python3 -m tools.validation_inputs --source "$run/src" --repository build/phase7/center)
+"${check[@]}" >"$run/inputs.json"
+
+jdk8=$(python3 -m tools.jdks --home 8)
+export JAVA_HOME="$jdk8" PATH="$jdk8/bin:$PATH" TZ=UTC
+mvn -v
+cp -R "$cache" "$run/maven"
+settings="$PWD/verification/web-sample/settings.xml"
+module="$run/src/Presentation/$name"
+stamp=$(git -C "$objects" show -s --format=%ct "$rev")
+mvn -o -B -ntp -N -f "$module/pom.xml" -s "$settings" -gs "$settings" \
+  -Dmaven.repo.local="$run/maven" -Dproject.build.outputTimestamp="$stamp" \
+  -Dmaven.test.skip=true clean package | tee "$run/package.log"
+"${check[@]}" --built-jar "$module/target/$name-0.9.jar" \
+  --expect-resources-only --entries >"$run/result.json"
+printf '대조 기록: %s\n' "$run"
+```
+
+- `mvn -v`에서 실제 JVM과 Maven 버전을 확인한다. 루트·MVC 파일은 대조에만 쓰며 `-f`는 0.9 POM을 직접 지정한다. `clean`으로 남은 클래스를 배제하고 `install`·`deploy`는 하지 않는다. 오프라인 플러그인 해석 실패는 입력 누락과 별개다. `outputTimestamp`는 이 실험의 포장 시각을 커밋 시각으로 지정한 것이지 센터의 설정이 아니다.
+- 예상 결과는 컴파일할 Java가 없고 `local_build.git_resources_only`가 `true`인 JAR이다. 내장 POM 일치, Java·클래스 각각 0개, 리소스 10개 전부 경로·바이트 일치가 조건이다. 매니페스트와 해당 `pom.properties`는 판정에서 제외한다. **센터 클래스 재현에 성공했다는 뜻이 아니다.**
+- 기존 부분 빌드 JAR로 이 조건을 대조하면 통과하고, 센터 기본 JAR을 `--built-jar`로 지정하면 클래스 418개가 있어 실패한다. [MVC 대조군](fieldchecks.md)처럼 센터 JAR을 소비해도 0.9를 소스에서 빌드한 것은 아니다.
+
+2026-12-29 별도 실행에서 `clean package`와 `--expect-resources-only`가 모두 통과했다. JDK 8·Maven 3.9.16·UTC에서 위 방법으로 고정한 독립 JAR의 SHA-256은 `bf3b232f86ae144231084a74e6e821f2e04300027e3debd5bbd5a20a3c7afdd5`이다. 리소스만 담겼으며 센터 JAR이 아니다.
 
 ## 오프라인 대조
 
@@ -53,8 +94,17 @@ python3 -m tools.validation_inputs --source build/phase7/source43 \
   --entries
 ```
 
-- 표준 출력은 JSON이다. `--entries`는 개별 경로·비압축 크기·원본 SHA-256까지 포함한다. 생략하면 요약, `FieldChecks`의 해시, 생성 표시, 리소스별 비교와 경로 대응만 남는다. 내려받기·압축 해제 파일 작성·빌드·캐시 변경은 하지 않는다.
+- 표준 출력은 JSON이다. `--entries`는 개별 경로·비압축 크기·원본 SHA-256까지 포함한다. 검사기는 내려받기·압축 해제 파일 작성·빌드·캐시 변경을 하지 않는다.
 - 센터 3개와 Git 루트·MVC POM은 [원장](build-inputs.json)의 해당 URL에 고정한 크기·SHA-256과 대조한다. Git 0.9 POM은 센터와 바이트 비교한다. Git 모듈 전체는 최상위 `target/`을 제외하고 상대 경로순으로 `SHA-256 소문자 16진수`, 공백 두 칸, 경로, LF를 이은 UTF-8 목록의 SHA-256이 `17ec730bc686b4d4c9c539270a8dea988d84ea87a5eb19256566fde32edf5015`여야 한다. MVC `RteFieldChecks.java`의 기준은 `2ceddf8b43fa7ecedba5d147bbe8ba5e761b4ef4c85916441cf91100d6f2242f`다. 전체 Git 저장소나 배포자 서명 검증은 아니다.
-- 필수 입력 누락·고정 바이트 불일치·중복 JAR 파일 경로는 종료값 1이다. `local_build`는 재빌드 때마다 바뀔 수 있어 고정 대상이 아니다. 종료값 0은 입력 대조에 성공했다는 뜻이며 JAR 동등성이나 MVC 빌드 성공 판정이 아니다.
+- 필수 입력 누락·고정 바이트 불일치·중복 JAR 파일 경로는 종료값 1이다. 로컬 JAR 전체 해시는 고정하지 않는다. 기본값은 차이를 보고만 하며 `--expect-resources-only`를 붙이면 로컬 결과가 위 조건과 다를 때도 JSON 출력 후 1로 끝난다.
+
+`tree_sha256`은 같은 목록 계산법을 JAR 루트 기준의 각 파일군에 적용한다. 없는 파일군은 건수 0으로만 표시한다. 소스 JAR 전체 해시와 **Java 입력 후보만의 해시**를 구별하고, [JAR 포장 차이](jar-comparison.md)와 무관하게 리소스 선택을 확인할 수 있다.
+
+| 파일군 | 건수 | 목록 SHA-256 |
+| --- | ---: | --- |
+| `sources.tree_sha256.java` | 314 | `f295b07eafeb34513998525aac5554108e55a90d1008482a74e85815b49c332c` |
+| `binary.tree_sha256.classes` | 418 | `430a069d953e1420eb918870e36359982697354afcdeaf341a13548e10ebb50c` |
+| Git·부분 빌드·기본 JAR의 `tree_sha256.resources` | 10 | `ea62fd99099abdba3846b0d1c9b7902f017f88082176b944bf8c22ee33d2a0e2` |
+| `sources.tree_sha256.resources` | 10 | `2cf04d8ca61879f7a6499205ef9c170de0456baf2e331e0b9c7a4988043e21eb` |
 
 재빌드를 판정하려면 센터에 ① 사용한 소스 개정판과 변경분, ② 제공된 파서 사용 여부와 재생성 시 도구·옵션, ③ 클래스별 컴파일 대상·의존성 버전, ④ 리소스 선택과 클래스 조립 순서·명령을 확인한다. 그 전에는 센터 기본 JAR을 사용한 **소비 시험**과 Git에서의 **0.9 재빌드**를 분리한다.

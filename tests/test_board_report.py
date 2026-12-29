@@ -84,6 +84,19 @@ class BoardReportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 board_report.write_report(self.screens, self.output, 'line43')
 
+    def test_database_label_is_bound_to_the_correct_jdbc_driver(self):
+        self.record.unlink()
+        board_ci.write_result(self.screens, self.war, database='postgresql')
+        result = json.loads(self.record.read_text(encoding='utf-8'))
+        board_report.write_report(self.screens, self.output)
+        html = self.output.read_text(encoding='utf-8')
+        self.assertIn('임시 PostgreSQL', html)
+        self.assertNotIn('내장 HSQLDB', html)
+        for change in ({'database': 'mariadb'}, {'driver_sha256': '0' * 64}, {'schema': 1}):
+            self.save(dict(result, **change))
+            with self.assertRaises(ValueError):
+                board_report.write_report(self.screens, self.output)
+
     def test_wrong_run_or_missing_evidence_never_publishes_partial_page(self):
         last = self.screens / 'deleted.png'
         shutil.copyfile(self.screens / 'updated.png', last)

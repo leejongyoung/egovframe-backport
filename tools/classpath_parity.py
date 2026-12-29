@@ -114,6 +114,17 @@ def compare(baseline, current):
     return missing, extra, versions, hashes
 
 
+def baseline_matches(inventory, line, bom):
+    # 두 도구가 함께 바뀌어도 이전 SBOM은 허용하지 않는다. 방금 대조한 Maven 해시를 재사용한다.
+    if bom.line != line or bom.kind != 'verification-resolved' or len(inventory) != len(bom.modules):
+        return False
+    for key, (version, digest) in inventory.items():
+        versions = bom.modules.get(':'.join(key))
+        if not versions or versions.keys() != {version} or versions[version].hashes != {'SHA-256': digest}:
+            return False
+    return True
+
+
 def report(source, runs):
     lines = ['## 공통 시험 · Maven과 Gradle의 JAR 대조', '']
     expected = {run.directory for run in runs}
@@ -121,7 +132,7 @@ def report(source, runs):
     if (len({p.name for p in inputs}) > 1 or any(p.parent.parent != source or p.parent.name not in expected
             or p.is_symlink() or not p.is_file() for p in inputs)
             or any(p.name not in expected for p in source.glob('line*-jdk*'))):
-        return '\n'.join([*lines, '미통과: 입력 종류 혼용 또는 예상하지 않은 조합·파일 위치입니다.', '']), False
+        return '\n'.join([*lines, '미통과: 입력 종류 혼용 또는 예상하지 않은 조합·파일 위치입니다.', '']), False, {}
     files = {p.parent.name: p for p in inputs}
     inventories = {}
     issues = []
@@ -168,7 +179,7 @@ def report(source, runs):
     if issues:
         lines.extend(['', *issues])
     lines.extend(['', f"**{'통과' if passed else '미통과'}** · 누락·추가는 Maven 기준, SHA-256은 같은 좌표에서만 비교합니다.", ''])
-    return '\n'.join(lines), passed
+    return '\n'.join(lines), passed, inventories
 
 
 def main(argv=None):
@@ -185,7 +196,7 @@ def main(argv=None):
         if args.classpath:
             export(args.classpath, args.output, runs)
             return 0
-        text, ok = report(args.input, runs)
+        text, ok, _ = report(args.input, runs)
     except (OSError, ValueError, RuntimeError, csv.Error):
         print('의존성 입력·좌표 또는 결과 기록 오류', file=sys.stderr)
         return 1

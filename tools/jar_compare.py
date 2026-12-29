@@ -8,6 +8,7 @@ import stat
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
+from struct import Struct
 from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
@@ -21,6 +22,16 @@ MAX_ENTRIES = 16384
 MAX_ENTRY = 32 << 20
 MAX_TOTAL = 256 << 20
 MAX_MANIFEST = 1 << 20
+# ZIP APPNOTE §4.3.7: 방식, DOS 시각·날짜, 로컬 파일명·추가 필드의 바이트 수
+LOCAL_HEADER = Struct('<8xHI12xHH')
+
+
+@dataclass
+class LocalEntry:
+    local_compress_type: int
+    local_date_time: int
+    local_extra: bytes
+    compressed_sha256: str
 
 
 @dataclass
@@ -28,8 +39,10 @@ class Inventory:
     summary: dict
     files: dict[str, dict[str, str]]
     entries: dict[str, ZipInfo]
+    local: dict[str, LocalEntry]
     comment: bytes
     main: dict[str, bytes]
+    manifest_sha256: str | None
 
 
 def kind(name):
@@ -69,12 +82,40 @@ def check_entry(entry):
         raise ValueError('JAR 항목 크기 제한 초과')
 
 
+def local_entry(stream, entry, payload_sha256):
+    # archive.open이 검사한 항목이다. 로컬 추가 필드 길이는 중앙 디렉터리와 다를 수 있다.
+    stream.seek(entry.header_offset)
+    header = stream.read(LOCAL_HEADER.size)
+    if len(header) != LOCAL_HEADER.size:
+        raise BadZipFile('잘린 로컬 헤더')
+    method, timestamp, name_size, extra_size = LOCAL_HEADER.unpack(header)
+    stream.seek(name_size, 1)
+    extra = stream.read(extra_size)
+    if len(extra) != extra_size:
+        raise BadZipFile('잘린 로컬 추가 필드')
+    if entry.compress_type == ZIP_STORED and entry.compress_size == entry.file_size and payload_sha256:
+        digest = payload_sha256
+    else:
+        sha = hashlib.sha256()
+        remaining = entry.compress_size  # 뒤따르는 데이터 기술자는 제외한다.
+        while remaining:
+            block = stream.read(min(remaining, CHUNK))
+            if not block:
+                raise BadZipFile('잘린 ZIP 항목')
+            sha.update(block)
+            remaining -= len(block)
+        digest = sha.hexdigest()
+    return LocalEntry(method, timestamp, extra, digest)
+
+
 def inventory(path):
     if not path.is_file() or path.is_symlink():
         raise ValueError('일반 파일을 지정하세요.')
     files = {key: {} for key in KINDS}
     entries = {}
+    local = {}
     main = None
+    manifest_sha256 = None
     total = 0
     with path.open('rb') as stream:
         size = stream.seek(0, 2)
@@ -97,6 +138,7 @@ def inventory(path):
                     raise ValueError('JAR 비압축 크기 합계 제한 초과')
                 with archive.open(entry) as source:
                     if entry.is_dir():
+                        local[name] = local_entry(stream, entry, None)
                         continue
                     if name.upper() == MANIFEST:
                         raw = source.read(MAX_MANIFEST + 1)
@@ -111,11 +153,15 @@ def inventory(path):
                             sha.update(block)
                     if length != entry.file_size:
                         raise BadZipFile('JAR 항목 크기 불일치')
-                    files[kind(name)][name] = sha.hexdigest()
+                payload = sha.hexdigest()
+                files[kind(name)][name] = payload
+                local[name] = local_entry(stream, entry, payload)
+                if name.upper() == MANIFEST:
+                    manifest_sha256 = payload
     if not any(files.values()):
         raise ValueError('빈 JAR')
     summary = {'bytes': size, 'sha256': digest, **{key: len(group) for key, group in files.items()}}
-    return Inventory(summary, files, entries, archive.comment, main or {})
+    return Inventory(summary, files, entries, local, archive.comment, main or {}, manifest_sha256)
 
 
 def differences(left, right):
@@ -130,15 +176,36 @@ def zip_changes(left, right):
     common = a.keys() & b.keys()
     fields = ('date_time', 'compress_type', 'compress_size', 'flag_bits', 'create_system',
               'external_attr', 'internal_attr', 'extra', 'comment')
+    local_fields = ('local_date_time', 'local_compress_type', 'local_extra')
+    counts = dict.fromkeys((*fields, *local_fields, 'compressed_bytes'), 0)
+    changed = {}
+    recompressed = []
+    for name in sorted(common):
+        x, y = left.local[name], right.local[name]
+        changes = [f for f in fields if getattr(a[name], f) != getattr(b[name], f)]
+        changes.extend(f for f in local_fields if getattr(x, f) != getattr(y, f))
+        if x.compressed_sha256 != y.compressed_sha256:
+            changes.append('compressed_bytes')
+            if ('compress_type' not in changes and 'local_compress_type' not in changes
+                    and not a[name].is_dir()):
+                group = kind(name)
+                if left.files[group][name] == right.files[group][name]:
+                    recompressed.append(name)
+        if changes:
+            changed[name] = changes
+            for field in changes:
+                counts[field] += 1
     return {
+        'common_entries': len(common),
+        'changed_entries': changed,
+        'changed_counts': counts,
+        'recompressed': recompressed,
         'comment_changed': left.comment != right.comment,
         'central_order_changed': [n for n in a if n in b] != [n for n in b if n in a],
         'local_order_changed': (sorted(common, key=lambda n: a[n].header_offset)
                                 != sorted(common, key=lambda n: b[n].header_offset)),
         'official_only_dirs': sorted(n for n in a.keys() - b.keys() if a[n].is_dir()),
         'rebuilt_only_dirs': sorted(n for n in b.keys() - a.keys() if b[n].is_dir()),
-        'changed_counts': {field: sum(getattr(a[n], field) != getattr(b[n], field) for n in common)
-                           for field in fields},
     }
 
 
@@ -148,6 +215,8 @@ def compare(official: Path, rebuilt: Path) -> dict:
     result = {'official': left.summary, 'rebuilt': right.summary,
               'identical': left.summary['sha256'] == right.summary['sha256'],
               'differences': {}, 'zip': zip_changes(left, right),
+              'manifest_equal': left.manifest_sha256 == right.manifest_sha256,
+              'manifest_sha256': {'official': left.manifest_sha256, 'rebuilt': right.manifest_sha256},
               'manifest_main_changes': sorted(k for k in left.main.keys() | right.main.keys()
                                               if left.main.get(k) != right.main.get(k))}
     for key in KINDS:

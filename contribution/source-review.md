@@ -1,6 +1,6 @@
 # 실행환경 #503 소스 위치 대조
 
-2026-12-29 KST · 내부 검토용. [실행환경 #503](https://github.com/eGovFramework/egovframe-runtime/issues/503)은 [조회 당시](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503) 열림, [댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/comments) 0건입니다. **소스 JAR은 찾을 수 있지만 어느 소스로 배포 JAR을 만들었는지는 확인되지 않았습니다.** 아래 센터 공지는 이슈 답변과 구분합니다.
+2026-12-29 KST · 내부 검토용, 미제출. [실행환경 #503](https://github.com/eGovFramework/egovframe-runtime/issues/503)은 [재조회 당시](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503) 열림, [댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/comments) 0건입니다. **게시된 소스 JAR을 내려받아 대조했지만 배포 바이너리의 실제 빌드 소스는 확인되지 않았습니다.** 아래 센터 공지는 이슈 답변과 구분합니다.
 
 | 요청 | 확인한 범위 |
 | --- | --- |
@@ -26,9 +26,11 @@ curl -fsSL https://raw.githubusercontent.com/spring-projects/spring-framework/62
 
 한 파일이 같아도 `v6.2.19`에서 빌드했다거나 다른 파일에 변경이 없다는 뜻은 아닙니다. 모듈 POM에는 `scm/tag`가 없고 [리비전 대조](../upstream/origins.csv)도 `insufficient-evidence`입니다. 이 비교로 두 CVE의 반영·미반영을 판정하지 않습니다.
 
-**조회 한계:** 센터 Maven 네 파일은 앞선 HTTPS GET 200 기록이 있으나 이번 재조회에서는 모두 HTTP 400이었습니다. [POM 기록](../artifacts/poms.csv)·[소스 기록](../upstream/sources.csv)·[바이너리 기록](../artifacts/checksums.csv)과 SHA-256이 각각 일치하는 보관본을 사용했습니다. 센터 공지·FAQ도 재조회에서 HTTP 400이어서 위 [공지 목록](../history/official.csv)과 [FAQ 목록](../history/faq.csv)을 근거로 삼았습니다. 이번 응답으로 파일 부재나 최신 게시본과의 일치를 판단하지 않습니다.
+**공개 자료 대조:** 센터 Maven 네 파일을 직접 HTTPS GET으로 다시 받아 모두 HTTP 200과 보관본 SHA-256 일치를 확인했습니다. [POM 기록](../artifacts/poms.csv)·[소스 기록](../upstream/sources.csv)·[바이너리 기록](../artifacts/checksums.csv)과 [공지·FAQ 대조](../history/reconciliation.md)를 함께 확인합니다. 센터 공지·FAQ 두 페이지도 직접 조회됐습니다. 파일을 받을 수 있다는 사실은 자체 빌드의 출처를 확인했다는 뜻이 아닙니다.
 
-## 남은 질문과 중복 방지
+## #503 의견을 게시하기 전 확인할 조건
 
 - **필요한 답:** `org.springframework:spring-webmvc:6.2.19-egov.2`의 배포 JAR을 만든 기준 Spring 커밋과 센터 수정본(포크 커밋 또는 순서가 있는 패치), 함께 게시된 소스 JAR과의 관계를 확인할 공개 기록은 어디인가요? 두 공지 항목별로 어느 수정이 어느 모듈에 들어갔는지도 구분해야 합니다. [공급자 답변 대조 기준](supplier.md)에 따라 확인된 범위만 기록합니다.
-- **한 질문은 한 경로로만:** 게시 전에 #503 댓글·README·센터 공지와 FAQ를 다시 읽고 이미 답이 있는 질문은 제외합니다. 소스 조회 예시가 필요하면 기존 #503에서만 논의하고 새 이슈를 열지 않습니다. [센터 문의](proposal.md)는 별도 확인이 필요한 미해결 항목에 한하며, #503에서 답을 기다리는 질문을 다시 보내지 않습니다. README 예시만으로 #503을 닫지 않습니다.
+- **중복 확인:** #503 본문·댓글, 최신 README, 센터 공지와 FAQ를 다시 읽고 답이 나온 질문은 뺍니다. 조회 예시까지 이미 있으면 해당 제안도 뺍니다. 남은 내용이 없으면 게시하지 않습니다. [센터 문의](proposal.md)와 #503에 같은 질문을 보내지 않습니다.
+- **링크 확인:** [의견 초안](issue-503.md)의 Maven 네 링크에서 직접 받은 파일의 SHA-256을 위 기록과 대조하고 소스 JAR에서 예시 경로를 확인합니다. 조회 실패나 해시 차이가 있으면 게시를 보류합니다.
+- **제안 범위:** [문안과 대상에 대한 별도 승인](approval.md)을 받은 뒤에만 기존 #503에 의견을 남깁니다. [README 예시](readme-change.md)는 독자가 버전 표에서 BOM 관리 버전을 거쳐 같은 좌표의 `-sources.jar`를 찾을 수 있으면 충분합니다. 대상 브랜치와 문서 시험 방법은 PR 전에 협의하며, 이 예시로 #503을 닫지 않습니다.

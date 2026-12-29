@@ -31,6 +31,41 @@ python3 -m tools.rebuild_report \
   --repository build/phase7/center --output build/phase7/matched-reproducibility.md
 ```
 
+### 공통 ZIP 항목 집계
+
+2026-12-29 · 센터의 [실행환경 비교용 원장](build-inputs.json)과 일치한 기본 JAR만 골라 `tools.jar_compare.compare`의 `zip.changed_counts`를 더했다. 시각·외부 속성·압축 데이터는 양쪽에서 **경로가 같은 항목** 기준이며 한 항목에 차이가 여러 개일 수 있다. 매니페스트는 JAR 단위다.
+
+| 실행환경 · 로컬 조건 | JAR 쌍 | 공통 항목 | 시각 차이 | 외부 속성 차이 | 압축 데이터 차이 | 매니페스트 차이 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4.3.2 · JDK 17, Maven 3.9.12 대조군 | 27 | 979 | 979 | 774 | 0 | 0 |
+| 5.1 Beta-2 · JDK 17, Maven 3.9.12 | 31 | 1,270 | 1,270 | 1,115 | 0 | 0 |
+| 5.1 Beta-2 · JDK 17, Maven 3.9.16 원본 시험 포함 | 31 | 1,270 | 1,270 | 1,115 | 31 | 31 |
+
+3.9.12 조합의 공통 항목 2,249개는 압축 데이터가 같아도 시각은 모두 다르다. 3.9.16의 Beta-2는 압축 데이터가 다른 항목에 비압축 내용 차이도 있다. 세 조합 모두 압축 방식 차이와 같은 내용을 다르게 압축한 파일은 없었고 전체 JAR 해시는 한 쌍도 일치하지 않았다. 이 목록에 **없는 경로**나 센터의 실제 조립 절차는 이 집계만으로 설명할 수 없다.
+
+[4.3.2 JDK 8 원본](../verification/runtime/line43.md)은 MVC가 빠지고 리소스만 있는 validation이 들어간 별도 27쌍이다. 대조군에서 validation이 빠지고 MVC가 포함되므로, 27이라는 개수만 보고 두 집합을 동일한 대상으로 비교하지 않는다.
+
+### 5.1.0 Beta-2 · `fdl-string`의 포장 차이
+
+[센터 기본 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-fdl-string/5.1.0/egovframe-rte-fdl-string-5.1.0.jar)은 [원장](build-inputs.json)의 35,474바이트·SHA-256과 일치했다. 같은 태그를 Temurin 17로 빌드한 두 결과 모두 클래스 13개가 일치했다. 아래 수는 센터와 다른 **항목 수**다. 공통 25항목은 파일 16개와 디렉터리 9개다.
+
+| Maven | 시각(중앙/로컬) | 외부/내부 속성 | 압축 방식(중앙/로컬) | 압축 크기/바이트 | 매니페스트 주 속성 차이 | JAR 바이트 수 |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| 3.9.16 | 25/25 | 20/0 | 0/0 | 1/1 | `created-by`, `java-version` | 35,478 |
+| 3.9.12 | 25/25 | 20/0 | 0/0 | 0/0 | 없음 | 35,474 |
+
+3.9.16에서 압축 바이트가 달라진 유일한 항목은 비압축 내용도 다른 매니페스트다. 압축기 차이로 세지 않는다. 3.9.12에서는 매니페스트 전체·압축 데이터·항목 순서까지 같아도 JAR SHA-256은 `194a71eea980e934a019a53a69451a6900df871bf998ee1f464df765ab9f852f`로 센터와 달랐다. 두 빌드 모두 외부 속성의 Unix 권한 비트가 파일 14개에서 `0644 → 0600`, 파일 1개와 디렉터리 5개에서 `0755 → 0700`으로 달랐다. 센터의 빌드 환경이나 권한 설정 방법을 이 관측만으로 확정할 수 없다.
+
+```sh
+module=egovframe-rte-fdl-string
+for tree in source51 jdk17-51; do
+  python3 -m tools.jar_compare \
+    --official "build/phase7/center/org/egovframe/rte/$module/5.1.0/$module-5.1.0.jar" \
+    --rebuilt "build/phase7/$tree/Foundation/org.egovframe.rte.fdl.string/target/$module-5.1.0.jar" \
+    --output "build/phase8/06/$tree.json"
+done
+```
+
 ## 실행
 
 저장소 루트에서 Python 3.12로 실행한다. 예시는 [센터 0.9 기본 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.jar) 사본과 [동일 모듈의 로컬 빌드](validation-inputs.md)를 비교한다. 센터 JAR을 소비한 다른 모듈의 빌드는 0.9 재빌드에 해당하지 않는다.
@@ -60,8 +95,15 @@ python3 -m unittest discover -s tests -p 'test_jar_compare.py'
 
 - `differences.<종류>.official_only`는 재빌드에서 빠진 경로, `rebuilt_only`는 추가 경로다. `changed`는 같은 경로에서 내용이 달라진 파일의 양쪽 SHA-256이다. 예를 들어 `org/springmodules/validation/commons/FieldChecks.class`가 `classes.official_only`에 있으면 Maven이 JAR 생성에 성공해도 해당 클래스는 재현되지 않았다.
 - `classes_equal=true`라도 양쪽 클래스가 모두 0개면 **`bytecode_match=false`**다. 4.3.2 [data.jpa](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.data.jpa/4.3.2/org.egovframe.rte.psl.data.jpa-4.3.2.jar)와 [data.mongodb](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.psl.data.mongodb/4.3.2/org.egovframe.rte.psl.data.mongodb-4.3.2.jar)의 기본 JAR은 매니페스트와 Maven 파일 2개뿐이다. 두 쌍 모두 JAR 비교 건수에는 포함하되 클래스 재현 건수에는 포함하지 않는다. 서명 파일도 양쪽 모두 없으면 `signatures_equal=true`다. 이 값은 서명 유무·유효성이나 배포자 신원을 증명하지 않는다.
-- `manifest_main_changes`는 매니페스트 주 섹션에서 줄 이음을 복원하고 대소문자를 구분하지 않고 대조한 속성명만 표시한다. 빌드 사용자·호스트 같은 값은 싣지 않는다. 이 목록이 비어도 줄바꿈·순서·개별 항목 섹션 때문에 `metadata_equal=false`일 수 있다. `Class-Path`, `Multi-Release` 같은 속성이 달라지면 클래스가 같아도 로딩 결과가 달라질 수 있다.
-- 네 종류가 모두 같고 `identical=false`라면 ZIP 포장을 확인한다. `zip`에는 양쪽에 공통인 항목의 중앙 디렉터리·로컬 헤더 순서 변화, 한쪽에만 있는 디렉터리, 전체 주석 변화가 있다. `changed_counts`는 시각, 압축 방식·압축 크기, 플래그, 생성 OS, 속성, 추가 필드, 항목 주석이 다른 공통 항목 수다. 이 수들은 겹칠 수 있고 내용 차이로도 압축 크기가 달라진다. 압축 스트림이나 로컬 헤더의 모든 바이트 차이를 설명하는 목록은 아니다.
+- `manifest_sha256`은 Maven 파일을 제외한 매니페스트 자체의 비압축 해시다. 없는 쪽은 `null`, 양쪽 모두 없으면 `manifest_equal=true`다. `manifest_main_changes`는 주 섹션의 줄 이음을 복원하고 속성명을 대소문자 구분 없이 대조해 달라진 이름만 싣는다. 빌드 사용자·호스트 같은 값은 싣지 않는다. 목록이 비어도 줄바꿈·순서·개별 항목 섹션 때문에 `manifest_equal=false`일 수 있다. `Class-Path`, `Multi-Release` 같은 속성이 달라지면 클래스가 같아도 로딩 결과가 달라질 수 있다.
+
+### ZIP 필드 읽기
+
+`zip.common_entries`는 양쪽에 공통인 경로 수(디렉터리 포함)다. `changed_entries`는 경로별로 달라진 필드, `changed_counts`는 필드별 건수다. 같은 항목이 여러 번 집계될 수 있다. 한쪽에만 있는 디렉터리, 공통 항목의 중앙·로컬 순서 변화와 전체 주석 변화는 별도 표시한다.
+
+- `date_time`과 `local_date_time`은 [중앙 디렉터리와 로컬 헤더](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT)의 DOS 시각이다. 시간대를 추정하지 않는다. `extra`·`local_extra`는 확장 시각을 포함할 수 있는 추가 필드 전체를 비교한다. 생성 OS(`create_system`), 외부·내부 속성(`external_attr`, `internal_attr`), 플래그와 항목 주석은 중앙 디렉터리 기준이다.
+- `compress_type`·`local_compress_type`은 압축 방식, `compress_size`는 압축 크기다. `compressed_bytes`는 로컬 파일명·추가 필드 뒤부터 중앙 디렉터리에 기록된 압축 크기만큼의 SHA-256을 대조한다. 헤더와 뒤따르는 데이터 기술자는 제외한다. 크기가 같아도 바이트는 다를 수 있다.
+- `zip.recompressed`는 비압축 내용과 압축 방식이 같은데 압축 바이트가 다른 **파일** 경로다. 압축 수준·도구 버전을 판별하거나 모든 헤더 바이트의 차이를 설명하지는 않는다. 시각·속성을 고쳐 전체 해시를 맞추지 않는다.
 
 ## 입력 한계
 

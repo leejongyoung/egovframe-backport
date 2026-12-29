@@ -58,7 +58,7 @@ jobs:
       - name: Collect counts and check the test JVM
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         run: >-
-          python -m tools.platform_results collect
+          python -m tools.platform_results collect --actions
           --os '${{ matrix.os }}' --profile '${{ matrix.profile }}' --maven '${{ steps.maven.outcome }}'
           --input verification/target/surefire-reports --output build/platform
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -89,7 +89,7 @@ jobs:
           merge-multiple: true
       - name: Compare this attempt with all planned baselines
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
-        run: python -m tools.platform_results report --input build/platform --output build/platform.md
+        run: python -m tools.platform_results report --actions --input build/platform --output build/platform.md
       - name: Publish the comparison even on incomplete runs
         if: ${{ !cancelled() && hashFiles('build/platform.md') != '' }}
         run: cat build/platform.md >> "$GITHUB_STEP_SUMMARY"

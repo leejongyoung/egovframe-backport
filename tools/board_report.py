@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import report, web_sample
+from . import board_database, report, web_sample
 from .board_ci import SCREENS
 from .provenance import unique_object
 
@@ -48,12 +48,20 @@ def read_result(directory, line='line51'):
         if path.is_symlink() or not path.is_file():
             raise ValueError(f'일반 파일이 아닙니다: {name}')
     result = json.loads((directory / 'result.json').read_text(encoding='utf-8'), object_pairs_hook=unique_object)
+    if not isinstance(result, dict) or type(result.get('schema')) is not int:
+        raise ValueError('게시판 결과 형식 오류')
     fields = {'schema', 'sample', 'war_sha256', 'screens'}
-    if line == 'line43':
+    if result['schema'] == 2:
+        engine = result.get('database')
+        if (line != 'line51' or not isinstance(engine, str) or engine not in board_database.DRIVERS
+                or result.get('driver_sha256') != board_database.DRIVERS[engine][2]):
+            raise ValueError('서버 DB와 JDBC 드라이버 근거 불일치')
+        fields.update(('database', 'driver_sha256'))
+    elif result['schema'] != 1:
+        raise ValueError('게시판 결과 형식 오류')
+    elif line == 'line43':
         fields.add('servlet_api_removed')
-    if (not isinstance(result, dict) or result.keys() != fields
-            or (line == 'line43' and not isinstance(result['servlet_api_removed'], bool))
-            or type(result['schema']) is not int or result['schema'] != 1
+    if (result.keys() != fields or (line == 'line43' and not isinstance(result['servlet_api_removed'], bool))
             or result['sample'] != SAMPLES[line][0].commit):
         raise ValueError('게시판 결과 형식 또는 웹 예제 커밋 불일치')
     screens = result['screens']
@@ -164,6 +172,10 @@ code {font: .89em/1.6 ui-monospace,monospace; word-break:break-all}
 
 def page(directory, result, line):
     _, label, server = SAMPLES[line]
+    database = '내장 HSQLDB'
+    if result['schema'] == 2:
+        database = '임시 ' + board_database.NAMES[result['database']]
+        label += ' · ' + database
     if line == 'line43':
         label += ' · Servlet API 2종 제외' if result['servlet_api_removed'] else ' · 기준 WAR'
     links = ''.join(f'<a href="#step-{i}"><span>{i:02}</span>{STEPS[name][0]}</a>'
@@ -196,8 +208,8 @@ def page(directory, result, line):
 <img alt="{alt}" width="{width}" height="{height}" src="data:image/png;base64,{base64.b64encode(data).decode('ascii')}"></div>
 <p class="hash"><b>{name} · SHA-256</b><code>{digest}</code></p></figure>'''
     yield f'''<section class="panel" id="scope"><h2>검증 범위와 해시</h2>
-<p>{label} · 로컬 {server}에서 내장 HSQLDB를 사용한 Chrome 정상 기능 시험입니다.
-운영 서버나 외부 DB, 다른 버전의 동작을 확인한 결과가 아니며 보안 조치나 공식 배포 승인을 뜻하지 않습니다.</p>
+<p>로컬 {server} · {database} 환경에서 실행한 Chrome 정상 기능 시험입니다.
+운영 DB나 다른 버전의 동작을 확인한 결과가 아니며 보안 조치나 공식 배포 승인을 뜻하지 않습니다.</p>
 <p>다섯 화면은 실행 기록의 SHA-256과 일치합니다. WAR 해시는 실행 때 기록한 값으로, 이 보고서에서 WAR를 다시 검사하지는 않았습니다.</p>
 <dl><dt>웹 예제 커밋</dt><dd><code>{result['sample']}</code></dd>
 <dt>WAR SHA-256</dt><dd><code>{result['war_sha256']}</code></dd></dl></section></main>

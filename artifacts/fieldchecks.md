@@ -1,6 +1,8 @@
 # 4.3.2 MVC에서 `FieldChecks`가 빠지는 경로
 
-**2026-12-29 KST 기준.** `v4.3.2-Final`의 Git 모듈은 검증 라이브러리의 **리소스만** 조립한다. MVC가 상속하는 클래스는 센터 배포본에는 있지만, 같은 좌표를 루트에서 함께 빌드하면 그 클래스가 없는 JAR이 만들어진다. Git 이력에서 확인되는 변화는 `FieldChecks.java` 삭제가 아니라 **기존 의존성을 루트의 빌드 대상으로도 선택하기 시작한 것**이다. 배포본에 클래스를 넣은 실제 명령은 확인되지 않았다.
+**2026-12-29 KST 기준.** `v4.3.2-Final`의 Git 모듈은 검증 라이브러리의 **리소스만** 조립한다. MVC가 상속하는 클래스는 센터 배포본에는 있지만, 같은 좌표를 루트에서 함께 빌드하면 그 클래스가 없는 JAR이 만들어진다. Git 이력에서 확인되는 변화는 `FieldChecks.java` 삭제가 아니라 **기존 의존성을 루트의 빌드 대상으로도 선택하기 시작한 것**이다.
+
+센터 기본 JAR의 **클래스 418개 전부**가 [UBC PavLab에 보관된 Spring Modules 0.9](https://maven2.pavlab.msl.ubc.ca/org/springmodules/spring-modules-validation/0.9/)와 경로·바이트까지 같다. 초기 Git 리소스와 이 보관본의 차이는 `valang.tld`의 값 하나다. **클래스 집합의 일치**는 확인했지만, 센터가 실제 사용한 원본 파일과 조립 명령은 확인되지 않았다.
 
 ## 1. 어느 시점에 입력이 달라졌나
 
@@ -44,13 +46,29 @@ git log -p -S'<module>Presentation/spring-modules-validation</module>' "$rev" --
 | 센터 [org/egovframe/rte 0.9](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.jar) | 475,072바이트. 내장 POM과 리소스 10개는 4.3.2 Git과 일치한다. 위 두 센터 JAR과 **클래스 418개 전부가 경로·바이트 일치**한다. `org/springmodules` 경로의 JAR과 다른 파일은 매니페스트, 내장 POM, 리소스 6개(TLD 2개, `spring.schemas`, XSD 2개, JS 1개)다. |
 | Maven Central [org.springmodules 0.8a](https://repo.maven.apache.org/maven2/org/springmodules/spring-modules-validation/0.8a/) | 459,893바이트. 407개 클래스 경로가 모두 센터 0.9에 있고 그중 395개는 바이트까지 동일하다. 12개는 다르고 센터에만 11개가 있다. 소스도 244개 중 233개가 동일하며 센터는 총 314개다. `FieldChecks.class`와 `FieldChecks.java`는 각각 일치한다. |
 
-[Central 공개 목록](https://repo.maven.apache.org/maven2/org/springmodules/spring-modules-validation/)에서 이 groupId의 0.9는 확인되지 않아 0.8a를 비교에만 썼다. [0.8a POM](https://repo.maven.apache.org/maven2/org/springmodules/spring-modules-validation/0.8a/spring-modules-validation-0.8a.pom)은 Spring, Commons Validator, ANTLR 등 의존성을 명시하며 기본 JAR의 `Ant-Version`은 `Apache Ant 1.6.5`다. 센터 0.9의 `Created-By: Maven JAR Plugin 3.4.1`, `Build-Jdk-Spec: 17`은 포장 정보다. 클래스 파일의 major는 47(350개)과 49(68개)로 나뉜다. **같은 클래스가 오래된 패키지에도 있다는 사실은 어떤 JAR을 풀었는지, 어느 JDK로 소스를 컴파일했는지의 증거가 아니다.**
+### 센터 밖의 0.9와 대조
 
-[센터 소스 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9-sources.jar)은 [이전 경로의 소스 JAR](https://maven.egovframe.go.kr/maven/org/springmodules/spring-modules-validation/0.9/spring-modules-validation-0.9-sources.jar)과 파일 전체가 같다. `FieldChecks.java`는 `ValidWhenLexer`와 `ValidWhenParser`를 가져오며, `ValidWhenParser.java`에는 ANTLR 2.7.5, `ValangParser.java`에는 JavaCC 생성 표시가 있다. 생성본 사용과 재생성 중 어느 쪽이었는지는 알 수 없다. 원본 조립을 확정하려면 **클래스 입력의 출처와 해시**, 소스에서 만들었다면 **컴파일 의존성·파서 입력과 옵션**, 마지막으로 **리소스 중복 시 우선순위와 패키징 명령**이 필요하다.
+[Central 목록](https://repo.maven.apache.org/maven2/org/springmodules/spring-modules-validation/)에는 0.9가 없지만 [PavLab의 0.9 JAR](https://maven2.pavlab.msl.ubc.ca/org/springmodules/spring-modules-validation/0.9/spring-modules-validation-0.9.jar)은 475,758바이트, SHA-256 `511e5ec7e05eb615592bbc9fb6ef64167c50b6e790fa8fd82de9fa40d0db4040`이다. [저장소의 SHA-1](https://maven2.pavlab.msl.ubc.ca/org/springmodules/spring-modules-validation/0.9/spring-modules-validation-0.9.jar.sha1)과도 일치한다. 목록의 `2008-04-04`는 파일 수정일이고, 매니페스트의 공급자·버전은 `springmodules.dev.java.net`·`0.9-20080306135050`이다. [POM](https://maven2.pavlab.msl.ubc.ca/org/springmodules/spring-modules-validation/0.9/spring-modules-validation-0.9.pom)은 `org.springmodules` 좌표와 배포 상태만 담고 있다. 이 목록에는 소스 JAR이나 원저자 서명이 없다.
+
+| 대조 | 확인한 차이 |
+|---|---|
+| Central 0.8a → PavLab 0.9 | `commons/` 아래 16개 클래스는 `FieldChecks`와 파서를 포함해 모두 동일하다. 변경 12개는 `bean/` 9개, `util/LibraryUtils` 1개, `valang/javascript/taglib/` 2개다. 추가 11개는 모두 `bean/` 아래다. 즉 이 차이는 센터에만 있는 변경이 아니다. |
+| PavLab 0.9 → 센터 `egovframework/rte` 및 `org/springmodules` | 바뀐 파일은 `META-INF/MANIFEST.MF`와 `META-INF/valang.tld`, 추가된 파일은 Maven 내장 `pom.xml`·`pom.properties`뿐이다. 나머지 리소스 9개와 클래스 418개는 동일하다. |
+| PavLab 0.9 → 센터 `org/egovframe/rte` | 클래스 변경·추가·삭제 0개. 리소스 10개 중 `spring.handlers`, `placeholder.txt`, 두 파서 문법은 동일하고 6개는 위 표와 같이 다르다. 매니페스트는 Ant 1.7.0·`1.5.0_13-119 (Apple Inc.)`에서 Maven JAR Plugin 3.4.1·JDK 17 표기로 달라졌고 Maven 메타데이터 2개가 추가됐다. |
+
+클래스별 SHA-256과 경로를 정렬해 만든 목록의 SHA-256은 PavLab과 센터 세 경로 모두 `430a069d953e1420eb918870e36359982697354afcdeaf341a13548e10ebb50c`다. **기존 0.9 클래스에 Git 리소스를 결합했다는 가설**과 맞지만, JAR 전체의 일치나 특정 파일을 풀어 썼다는 증거는 아니다. 매니페스트만으로 클래스의 컴파일 JDK도 정할 수 없다.
+
+### JBoss 설명과 실제 리소스 변경
+
+PavLab의 `META-INF/valang.tld` 13행에서 `codebase` 태그의 `body-content` 값 `None`만 `empty`로 바꾸면 [초기 Git 파일](https://github.com/eGovFramework/egovframe-runtime/blob/8e926238ac8f30de895c8f62e21d9356be84aa85/Presentation/spring-modules-validation/src/main/resources/META-INF/valang.tld#L10-L13)과 위 두 과거 경로의 파일에 바이트까지 일치한다. [초기 POM](https://github.com/eGovFramework/egovframe-runtime/blob/8e926238ac8f30de895c8f62e21d9356be84aa85/Presentation/spring-modules-validation/pom.xml#L7)에 이미 JBoss 설명이 있다. [4.3.1](https://github.com/eGovFramework/egovframe-runtime/blob/5454aa0501e17b2683617d5f80e60d9ece67e0c3/Presentation/spring-modules-validation/src/main/resources/META-INF/valang.tld#L13-L15)에서 줄 배치가 바뀌어도 [4.3.2의 값](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/spring-modules-validation/src/main/resources/META-INF/valang.tld#L13-L15)은 여전히 `empty`다. 4.3.1에서 처음 고친 것이 아니다.
+
+[JBoss AS 7.0.2.Final의 메타데이터 버전](https://github.com/jbossas/jboss-as/blob/6a5e47a88995a7c2e29584a18f9c8d2847b8f69b/pom.xml#L150)은 `7.0.0.Beta11`이다. 이 버전의 [TLD 파서](https://github.com/wildfly/metadata/blob/73c0b78746511eddbd467f9dcb4fd3638f6b4ef2/web/src/main/java/org/jboss/metadata/parser/jsp/TagMetaDataParser.java#L116-L118)는 값을 그대로 `BodyContentType.valueOf`에 넘긴다. [열거형](https://github.com/wildfly/metadata/blob/73c0b78746511eddbd467f9dcb4fd3638f6b4ef2/web/src/main/java/org/jboss/metadata/web/spec/BodyContentType.java#L30-L32)에 `empty`는 있고 `None`은 없다. 이 차이는 **배포 시 태그 설명자 처리**를 설명하며 MVC **컴파일 시 클래스 누락**과는 별개다. 센터가 사용한 JBoss 버전이나 실행 결과를 뜻하지 않는다.
+
+[센터 소스 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9-sources.jar)은 [이전 경로](https://maven.egovframe.go.kr/maven/org/springmodules/spring-modules-validation/0.9/spring-modules-validation-0.9-sources.jar)와 파일 전체가 같다. 리소스 10개는 CRLF를 LF로 바꾸면 모두 PavLab 0.9와 같다. 따라서 소스 JAR의 `None`을 그대로 쓰면 센터 기본 JAR과 달라진다. [파서 생성 표시와 클래스 대응](validation-inputs.md)만으로는 이 소스가 컴파일 입력이었다고 볼 수 없다. 원본 조립을 확정하려면 **클래스 입력의 출처와 해시**, 소스에서 만들었다면 **개정판·컴파일 의존성·파서 생성 여부와 옵션**, 마지막으로 **리소스 우선순위와 패키징 명령**이 필요하다.
 
 ### 배포물 대조 재현
 
-아래 Python 3 표준 라이브러리 예시는 공개 파일을 메모리에서만 읽는다. 클래스나 소스를 프로젝트에 넣거나 실행하지 않는다. 센터 현재 경로의 기준 SHA-256은 [기록된 입력](build-inputs.json)과 대조한다. 결과 순서는 경로 수 두 개, 공통 경로 수, 바이트 일치 수, `FieldChecks`의 SHA-256이다.
+아래 Python 3 예시는 공개 파일을 메모리에서만 읽는다. 센터 현재 경로는 [기록된 입력](build-inputs.json), PavLab은 위 SHA-256과 대조한다. 클래스 목록은 경로순으로 `SHA-256 소문자 16진수`, 공백 두 칸, 경로, LF를 이어 UTF-8로 계산한다. `변경·추가·삭제`는 첫 번째 JAR에서 두 번째 JAR로 갈 때의 경로다.
 
 ```python
 from hashlib import sha256
@@ -60,6 +78,8 @@ from zipfile import ZipFile
 
 center = 'https://maven.egovframe.go.kr/maven/'
 central = 'https://repo.maven.apache.org/maven2/'
+pavlab = 'https://maven2.pavlab.msl.ubc.ca/'
+tld = 'META-INF/valang.tld'
 
 def archive(root, group, version, classifier=''):
     name = 'spring-modules-validation'
@@ -68,20 +88,32 @@ def archive(root, group, version, classifier=''):
         data = response.read()
     print(url, len(data), sha256(data).hexdigest())
     with ZipFile(BytesIO(data)) as jar:
-        return {f.filename: sha256(jar.read(f)).hexdigest() for f in jar.infolist() if not f.is_dir()}
+        return {f.filename: jar.read(f) for f in jar.infolist() if not f.is_dir()}
 
-for suffix, ext in [('', '.class'), ('-sources', '.java')]:
-    current = archive(center, 'org/egovframe/rte', '0.9', suffix)
-    others = [(center, 'org/springmodules', '0.9'), (central, 'org/springmodules', '0.8a')]
-    if not suffix:
-        others.append((center, 'egovframework/rte', '0.9'))
-    for root, group, version in others:
-        other = archive(root, group, version, suffix)
-        a, b = ({p for p in files if p.endswith(ext)} for files in (other, current))
-        print(len(a), len(b), len(a & b), sum(other[p] == current[p] for p in a & b),
-              other['org/springmodules/validation/commons/FieldChecks' + ext])
-        if version == '0.9':
-            print(sorted(p for p in other.keys() | current.keys() if other.get(p) != current.get(p)))
+def compare(a, b, ext=''):
+    x, y = ({p for p in files if p.endswith(ext)} for files in (a, b))
+    changed = sorted(p for p in x & y if a[p] != b[p])
+    print('일치', len(x & y) - len(changed), '변경', changed, '추가', sorted(y - x), '삭제', sorted(x - y))
+
+def classes(files):
+    paths = sorted(p for p in files if p.endswith('.class'))
+    listing = ''.join(f'{sha256(files[p]).hexdigest()}  {p}\n' for p in paths)
+    print(len(paths), sha256(listing.encode()).hexdigest())
+
+ref = archive(pavlab, 'org/springmodules', '0.9')
+classes(ref)
+compare(archive(central, 'org/springmodules', '0.8a'), ref, '.class')
+for group in ['egovframework/rte', 'org/springmodules', 'org/egovframe/rte']:
+    jar = archive(center, group, '0.9')
+    classes(jar)
+    compare(ref, jar)
+    print('TLD 값만 변경', ref[tld].replace(b'>None<', b'>empty<') == jar[tld])
+
+src = archive(center, 'org/egovframe/rte', '0.9', '-sources')
+compare(archive(center, 'org/springmodules', '0.9', '-sources'), src)
+compare(archive(central, 'org/springmodules', '0.8a', '-sources'), src, '.java')
+resources = [p for p in ref if not p.endswith('.class') and p != 'META-INF/MANIFEST.MF']
+print('LF 대조', len(resources), [p for p in resources if src[p].replace(b'\r\n', b'\n') != ref[p]])
 ```
 
 ## 4. 대조군: 센터 0.9를 의존성으로만 소비

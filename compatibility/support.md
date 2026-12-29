@@ -25,9 +25,13 @@
 
 ## 유지보수 경로를 정할 때
 
-1. **센터 기준 유지** — [센터 EOS 공지](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1971)의 [2026-11-13 오픈커뮤니티 전재](https://open.egovframe.org/oc/support/noticeItem.do?nttId=21217) 기준, **표준프레임워크 4.x는 2029-06, 5.x는 2032-06**에 서비스 지원이 끝난다. 이후 오류 개선·보안패치·백포팅·적용 점검·호환성 확인은 제공되지 않는다. [배포 공지 전재](https://open.egovframe.org/oc/support/noticeItem.do?nttId=21218)와 [센터 BOM](bom.csv)을 실제 배포 좌표와 대조한다. 이 일정은 개별 4.3.2·베타 지원 보장이나 다음 패치 예정일이 아니다. 베타 운영 적용 여부와 후속 대상·배포일은 별도 확인한다.
-2. **같은 원본 계열을 구독으로 유지** — [Spring 지원 정책](https://spring.io/support-policy/)은 Boot 마이너 계열에 OSS 최소 13개월, 구독 시 최소 25개월을 두고 메이저의 마지막 마이너에만 Enterprise 5년을 추가한다. [Enterprise 지원 대상](https://enterprise.spring.io/lts-releases/)에 네 제품이 있어도 개별 계약 자격, `-egov.N`과의 혼용, 해당 조합의 지원 범위는 미확인이다. 공급자에게 대상 좌표와 지원 조건을 확인한 뒤 별도 회귀 시험을 한다. 상용 소스·바이너리는 이 검토에 사용하지 않는다.
-3. **공개 지원 계열로 전환** — [2026-12-17 Boot 4.0.11 발표](https://spring.io/blog/2026/12/17/spring-boot-4-0-11-available-now)가 4.0.x의 OSS 종료와 4.1.x·4.2.x 전환을 안내했다. 4.3.2는 Java 8·`javax`에서 Java 17 이상·Jakarta로 옮기는 작업부터 분리한다. 5.1 베타도 [Boot 4.1](https://docs.spring.io/spring-boot/4.1/system-requirements.html)·[4.2](https://docs.spring.io/spring-boot/4.2/system-requirements.html)의 외부 Servlet 6.1 이상 요건, 부모 POM 재정의와 스타터를 확인한다. [전환 검토 기준](../reviews/boot.md)에 따라 실제 WAS 기동·업무 회귀·복구를 시험한다. 센터의 Boot 4 지원 일정은 이 자료로 확인되지 않는다.
+**2032-06은 표준프레임워크 5.x의 센터 서비스 종료 월이자 Boot 3.5.x의 Enterprise 종료 월이다.** 두 일정은 지원 주체와 대상이 다르다. Boot 3.5.x의 OSS 지원은 이미 끝났고, 센터 서비스를 이용한다고 Enterprise 구독 자격이 생기는 것은 아니다.
+
+1. **센터 지원** — [2026-11-09 EOS 공지 1·2절](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1971)에 따르면 표준프레임워크 4.x는 2029-06, 5.x는 2032-06에 서비스 지원이 끝난다. 이후 오류 개선·보안패치·백포팅·적용 점검·호환성 확인은 종료되지만 **기술 문의 대응과 상위 버전 전환 안내는 계속된다**. 문의 창구는 [기술지원 → 묻고 답하기](https://www.egovframe.go.kr/home/sub.do?menuNo=69)다. 개별 베타판의 유지 기간이나 다음 패치 일정은 이 표로 알 수 없다.
+2. **같은 원본 계열의 Enterprise 지원** — [Spring 지원 정책](https://spring.io/support-policy/)은 Boot 마이너 계열에 OSS 최소 13개월, 구독 제품으로 제공된 시점부터 최소 25개월을 두고 메이저의 마지막 마이너에만 Enterprise 5년을 추가한다. [Enterprise 지원 대상](https://enterprise.spring.io/lts-releases/)에 네 제품이 있어도 개별 계약 자격과 `-egov.N` 혼용 시 지원 범위는 미확인이다. 공급자에게 실제 배포 좌표와 지원 조건을 확인한다. 상용 소스·바이너리는 이 검토에 사용하지 않는다.
+3. **OSS 지원 계열로 전환** — [Boot 4.0.11 발표](https://spring.io/blog/2026/12/17/spring-boot-4-0-11-available-now)는 2026-12-17에 4.0.x의 OSS 종료와 4.1.x·4.2.x 전환을 안내했다. [4.1](https://docs.spring.io/spring-boot/4.1/system-requirements.html)과 [4.2](https://docs.spring.io/spring-boot/4.2/system-requirements.html)는 Java 17 이상과 Framework 7이 필요하며, 외부 WAS에 WAR로 배포하려면 Servlet 6.1 이상을 지원해야 한다. 센터의 Boot 4 지원 조합·일정은 [실행환경 #505](https://github.com/eGovFramework/egovframe-runtime/issues/505)의 질문만으로 확인되지 않는다. [전환 검토 기준](../reviews/boot.md)에 따라 부모 POM·스타터 변경, 실제 WAS 기동·업무 회귀·복구를 따로 검증한다.
+
+센터의 [4.3.1·4.3.2 → 5.1.0 가이드](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=75&bbsId=3&nttId=1824)는 **Boot 4로 전환하는 절차가 아니다.** [배포 공지](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)의 4.3.2는 Boot 2.7.18, 5.1.0 Beta 2는 3.5.16을 지원한다. 센터는 5.1.0이 베타이므로 적용 시점의 배포 상태와 시스템별 영향·호환성을 확인하도록 안내한다. [센터 BOM](bom.csv)과 실제 배포 좌표, 권고별 반영 내역을 대조한다.
 
 ### Boot와 연결된 공개 릴리스
 
@@ -44,8 +48,8 @@
 ## 기준일별 표 생성과 갱신
 
 ```sh
-python3 -m tools.support_calendar --as-of 2026-12-29 --output build/phase7/support.md
+python3 -m tools.support_calendar --as-of 2026-12-29 --output build/phase8/16/support.md
 ```
 
 - 오프라인으로 [지원 일정 원장](support.csv)과 실행환경·BOM을 대조한다. `--as-of`는 일정 비교용이지 과거 시점의 핀·배포판·계약을 복원하는 옵션이 아니다. 명시한 종료일 또는 OSS 종료 발표일(`oss_date`)이 있으면 이를 우선하고, 없으면 `oss_end`로 비교한다. 월만 있으면 해당 월 내내 ‘종료 월’로 표시한다. `-`는 해당 일자·공지나 예시를 기록하지 않았다는 뜻이다.
-- 새 센터 태그나 Spring 공개판·지원 일정 변경 시 [Boot](https://spring.io/page-data/projects/spring-boot/page-data.json)·[Framework](https://spring.io/page-data/projects/spring-framework/page-data.json)·[Security](https://spring.io/page-data/projects/spring-security/page-data.json)·[Integration](https://spring.io/page-data/projects/spring-integration/page-data.json)의 `support.generations`에서 `initialRelease`, `ossSupportEnd`, `enterpriseSupportEnd`를 다시 대조한다. 종료 공지와 표가 다르면 양쪽을 남긴다. Enterprise 예시는 공개 `documentation[].version`에서만 확인한다. 원본 BOM 세 속성·센터 공지·확인일을 함께 갱신하고 기준일 표를 다시 생성한다.
+- [공개 지원표 갱신안](calendar-update.md)은 계열별 최초 공개 월과 두 종료 월을 대조한다. 종료 공지와 표가 다르면 양쪽을 남긴다. Enterprise 예시는 공개 `documentation[].version`에서만 확인한다. 새 센터 태그나 Spring 공개판이 나오면 원본 BOM 세 속성·센터 공지·확인일도 별도로 검토하고 기준일 표를 다시 생성한다.

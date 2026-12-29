@@ -44,14 +44,45 @@ class ValidationInputsTest(unittest.TestCase):
         self.assertEqual(1, result['same_path_stems'])
 
     def test_metadata_is_not_a_resource_but_taglibs_and_empty_files_are(self):
-        files = {'META-INF/MANIFEST.MF': b'', vi.EMBEDDED: b'<project/>', 'META-INF/valang.tld': b'empty',
+        files = {'META-INF/MANIFEST.MF': b'', vi.EMBEDDED: b'<project/>', 'META-INF/valang.tld': b'<taglib/>',
                  'empty.txt': b'', vi.FIELD + '.class': bytes.fromhex('cafebabe0000002f'),
                  'other/FieldChecks.java': b'', 'Other.class': bytes.fromhex('cafebabe00000031')}
         result = vi.inventory(files, True)
         self.assertEqual(2, result['resources'])
         self.assertEqual({47: 1, 49: 1}, result['class_major'])
         self.assertEqual({vi.FIELD + '.class'}, result['field_checks'].keys())
-        self.assertEqual(hashlib.sha256(b'empty').hexdigest(), result['entries']['META-INF/valang.tld']['sha256'])
+        self.assertEqual(hashlib.sha256(b'<taglib/>').hexdigest(), result['entries']['META-INF/valang.tld']['sha256'])
+
+    def test_java_input_digest_includes_package_but_excludes_resources_and_metadata(self):
+        java = {vi.FIELD + '.java': b'class FieldChecks {}', 'a/A.java': b'class A {}'}
+        baseline = vi.inventory(java, False)['tree_sha256']
+        mixed = {'a/A.java': java['a/A.java'], vi.EMBEDDED: b'pom', 'placeholder.txt': b'', **java}
+        packaged = vi.inventory(mixed, True)['tree_sha256']
+        self.assertEqual(baseline['java'], packaged['java'])
+        moved = {'other/FieldChecks.java': java.pop(vi.FIELD + '.java'), **java}
+        self.assertNotEqual(baseline['java'], vi.inventory(moved, False)['tree_sha256']['java'])
+
+    def test_resource_build_requires_original_tag_declarations_and_no_java_or_bytecode(self):
+        path = 'META-INF/valang.tld'
+        valang = (b'<taglib><tag><name>codebase</name><body-content>empty</body-content></tag>'
+                  b'<tag><name>validate</name><body-content>JSP</body-content></tag></taglib>')
+        git = {path: valang, 'META-INF/spring-commons-validator.tld':
+               b'<taglib><tag><name>javascript</name><bodycontent>empty</bodycontent></tag></taglib>'}
+        jar = {**git, vi.EMBEDDED: b'pom', 'META-INF/MANIFEST.MF': b'manifest'}
+        result = vi.archive_inventory(jar, git, b'pom', False)
+        self.assertTrue(result['git_resources_only'])
+        self.assertEqual({'codebase': 'empty', 'validate': 'JSP'}, result['tag_bodies'][path])
+        self.assertEqual({'javascript': 'empty'}, result['tag_bodies']['META-INF/spring-commons-validator.tld'])
+        changed = vi.archive_inventory({**jar, path: valang.replace(b'empty', b'None')}, git, b'pom', False)
+        self.assertEqual('None', changed['tag_bodies'][path]['codebase'])
+        self.assertFalse(changed['git_resources_only'])
+        for delta in ({vi.FIELD + '.java': b'class FieldChecks {}'},
+                      {vi.FIELD + '.class': bytes.fromhex('cafebabe0000002f')},
+                      {path: valang + b'\n'}, {vi.EMBEDDED: b'other'}, {'extra': b''}):
+            with self.subTest(delta=delta):
+                self.assertFalse(vi.archive_inventory({**jar, **delta}, git, b'pom', False)['git_resources_only'])
+        del jar[path]
+        self.assertFalse(vi.archive_inventory(jar, git, b'pom', False)['git_resources_only'])
 
     def test_line_endings_are_not_silent_byte_matches(self):
         git = {'a.g': b'g\n', 'b.tld': b'empty\n', 'missing': b'', 'same': b''}

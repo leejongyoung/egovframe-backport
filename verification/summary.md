@@ -27,6 +27,13 @@ XML은 각 디렉터리 아래를 재귀적으로 읽습니다. 이전 실행의
 
 검증 대상은 공통 7개와 두 계열의 Tomcat·DB·렌더러 각 2개로 총 13개 조합입니다. DB 시험 도입 전의 11개 조합 기록은 그때의 코드로만 재집계합니다. Maven과 Gradle의 [의존성 대조](parity.md)는 이 집계와 별도로 통과해야 합니다.
 
+## GitHub 실행에서 다시 확인한 예
+
+[병합 커밋 `5d7e178`의 Java 검증](https://github.com/leejongyoung/egovframe-backport/actions/runs/52443739509)에서 만료 전인 산출물 16개의 실행 번호·커밋·ZIP 크기와 SHA-256을 GitHub API 응답과 대조했습니다. 13개 조합의 JUnit 기록과 두 `classpath-line*`의 영수증·SBOM만 입력으로 사용했습니다. 나머지 `verification-reports`는 입력이 아니라 결과 대조용입니다.
+
+- 조합별 폴더는 이름을 유지하고 `classpath-line*`의 파일만 `sbom/`에 모읍니다. 재집계 결과는 **13/13 조합·영수증 2/2 통과**였고, `summary.md`는 호스팅된 파일과 바이트가 같았습니다.
+- `python3 -m tools.classpath_parity --input "$ROOT"`도 두 계열의 다섯 JDK 쌍을 모두 통과했습니다. 이 실행은 같은 커밋의 [별도 운영체제 시험](platform.md)이나 로컬 서버 DB 확인과 합산하지 않습니다.
+
 ## 미통과일 때
 
 1. **누락·목록 불일치:** 해당 조합의 XML과 같은 시점의 시험 소스를 확인합니다. JUnit 4의 `@Test` 바로 다음에 선언한 `public void` 무인자 메서드 목록과 대조합니다. 공통 시험은 [조합 간 시험 목록](matrix.md)도 비교합니다. 예제는 계열별로 클래스가 다릅니다.

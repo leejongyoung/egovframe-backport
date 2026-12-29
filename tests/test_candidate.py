@@ -1,3 +1,4 @@
+import csv
 import io
 import json
 import tempfile
@@ -5,13 +6,16 @@ import unittest
 import xml.etree.ElementTree as ET
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZipFile
 
-from tools import candidate, catalog, classpath_parity, matrix, phase2, provenance, sbom, verification_summary
+from tools import (cache, candidate, catalog, classpath_parity, jar_compare, matrix, phase2, platform_results,
+                   provenance, rebuild_report, reviews, sbom, verification_summary)
 
 
 class CandidateTests(unittest.TestCase):
     def setUp(self):
-        scratch = catalog.ROOT / 'build/phase7/30'
+        scratch = catalog.ROOT / 'build/phase8/35'
         scratch.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(tmp.cleanup)
@@ -58,7 +62,7 @@ class CandidateTests(unittest.TestCase):
                 receipt = provenance.receipt(catalog.ROOT, run.line, path)
                 (folder / f'receipt-{run.line}.json').write_bytes(provenance.encode(receipt))
 
-    def test_green_verification_cannot_approve_a_substituted_build_or_a_patch(self):
+    def test_green_verification_cannot_supply_missing_evidence_or_approve_a_patch(self):
         self.complete_run()
         args = ['--input', str(self.source), '--output', str(self.output)]
         with redirect_stdout(io.StringIO()):
@@ -69,11 +73,111 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(self.output.read_text(encoding='utf-8'), text)
         self.assertEqual(text.count('기준 Maven ↔ 검증 SBOM: 일치'), 2)
         self.assertIn('4.3.2 · 보류', text)
-        self.assertIn('FieldChecks', text)
         self.assertIn('5.1.0-Beta-2 · 보류', text)
-        self.assertEqual(text.count('수정·재배포 승인 근거 없음'), 2)
+        self.assertEqual(text.count('실행환경 재빌드: 미대조'), 2)
+        self.assertEqual(text.count('소스 대응·라이선스·재배포: 미대조'), 2)
         self.assertEqual(text.count('이식 패치와 독립 검토 승인 없음'), 2)
         self.assertNotIn('private-run', text)
+
+    def test_platform_failure_is_scoped_to_its_line_and_not_the_local_run(self):
+        self.complete_run()
+        snapshot = json.loads(platform_results.SNAPSHOT.read_bytes())
+        evidence = snapshot['evidence']
+        evidence['inputs_sha256'] = platform_results.inputs_digest()
+        tests = len(platform_results.methods())
+        for artifact in evidence['artifacts'].values():
+            cell = artifact['receipt']
+            cell.update(tests=tests, inventory=True, clean=True, maven='success', failures=0, errors=0,
+                        skipped=int(cell['os'] == 'windows' and cell['profile'] == 'line43'))
+        snapshot['sha256'] = provenance.fingerprint(provenance.encode(evidence))['sha256']
+        path = self.source.parent / 'os.json'
+        path.write_bytes(provenance.encode(snapshot))
+        with patch.object(platform_results, 'SNAPSHOT', path):
+            text, complete, verified = candidate.evaluate(self.source)
+            self.assertFalse(complete)
+            self.assertTrue(verified)
+            old, new = text.split('## 5.1.0-Beta-2')
+            self.assertIn('windows 공통 시험 미통과', old)
+            self.assertIn('교차 OS 공통 시험: 통과', new)
+            path.unlink()
+            missing, _ = candidate.report(self.source)
+            self.assertEqual(missing.count('교차 OS 공통 시험: 보류'), 2)
+
+    def test_missing_cache_files_hold_both_lines_and_reviews_need_the_cache(self):
+        self.complete_run()
+        repository = self.source.parent / 'empty-cache'
+        repository.mkdir()
+        text, complete = candidate.report(self.source, repository=repository)
+        self.assertFalse(complete)
+        self.assertEqual(text.count('캐시 일치 0/'), 2)
+        self.assertEqual(text.count('세 항목 모두 충족 0/'), 2)
+        with self.assertRaisesRegex(ValueError, '--repository'):
+            candidate.report(self.source, reviews_file=self.source / 'reviews.csv')
+
+    def test_reviewed_row_cannot_outlive_its_independent_history(self):
+        root = self.source.parent
+        for folder in ('advisories', 'history', 'artifacts', 'compatibility', 'upstream'):
+            (root / folder).symlink_to(catalog.ROOT / folder, target_is_directory=True)
+        directory = root / 'reviews'
+        directory.mkdir()
+        for product in (*reviews.PRODUCTS.values(), 'boot'):
+            name = f'{product}.csv'
+            (directory / name).symlink_to(catalog.ROOT / 'reviews' / name)
+        (root / reviews.HISTORY).write_text(','.join(reviews.EVENT_FIELDS) + '\n', encoding='utf-8')
+        _, current, _ = catalog.load(root)
+        notes = reviews.load_reviews(current, root)
+        key = next(iter(notes))
+        with (directory / 'decisions.csv').open('w', encoding='utf-8', newline='') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(reviews.DECISION_FIELDS)
+            writer.writerow((*key, 'reviewed', '검토', notes[key]['advisory']))
+        digest = reviews.revisions(current, notes, reviews.load_decisions(notes, root), root)[key]
+        with patch.object(catalog, 'ROOT', root):
+            with self.assertRaisesRegex(ValueError, '검토 이력 누락'):
+                candidate.report(self.source)
+            reviews.record(root, key, 'reviewed', digest, 'owner', '12', '검토')
+            reviews.record(root, key, 'approved', digest, 'peer', '12', '확인')
+            text, _ = candidate.report(self.source)
+            self.assertIn('핵심 공개 권고 독립 승인: 1/', text)
+            reviews.record(root, key, 'retracted', digest, 'peer', '12', '철회')
+            with self.assertRaisesRegex(ValueError, '철회됨'):
+                candidate.report(self.source)
+
+    def test_missing_target_and_class_only_match_do_not_establish_jar_reproducibility(self):
+        for name in ('official', 'rebuilt'):
+            with ZipFile(self.source / name, 'w') as jar:
+                jar.writestr('A.class', b'unchanged')
+                jar.writestr('config.xml', name)
+        pair = jar_compare.compare(self.source / 'official', self.source / 'rebuilt')
+        gav = ('org.egovframe.rte', 'mvc', '4.3.2')
+        pin = cache.Pin(gav, '.jar', pair['official']['sha256'], pair['official']['bytes'])
+        release = {'commit': 'c' * 40, 'sha256': 'd' * 64}
+        root = rebuild_report.Row('.', 'org.egovframe.rte:root:4.3.2', 'pom', release['sha256'])
+        module = rebuild_report.Row('mvc', ':'.join(gav), 'jar', 'f' * 64,
+                                    dict(status='verified', url=phase2.MAVEN + pin.relative.as_posix(),
+                                         sha256=pin.sha256, bytes=pin.size))
+        record = {'tag': phase2.CURRENT['4.3.2'], 'reference_commit': release['commit'],
+                  'root_pom_sha256': release['sha256'], 'modules': [vars(root), vars(module)],
+                  'summary': rebuild_report.summary([root, module])}
+        pins = {module.gav: pin}
+        totals, missing = candidate.rebuild_summary(record, release, pins)
+        self.assertEqual((totals['compared'], missing), (0, [module.gav]))
+        module.target = dict(path='target/' + pin.relative.name, sha256=pair['rebuilt']['sha256'],
+                             bytes=pair['rebuilt']['bytes'])
+        module.binary = pair
+        record['summary'] = rebuild_report.summary([root, module])
+        totals, _ = candidate.rebuild_summary(record, release, pins)
+        self.assertEqual((totals['bytecode_match'], totals['identical']), (1, 0))
+        with self.assertRaisesRegex(ValueError, '범위 불일치'):
+            candidate.rebuild_summary(record, release, {**pins, 'org.egovframe.rte:extra:4.3.2': pin})
+        with self.assertRaisesRegex(ValueError, '커밋'):
+            candidate.rebuild_summary(record, dict(release, commit='e' * 40), pins)
+        record['summary']['identical'] = 1
+        with self.assertRaisesRegex(ValueError, '요약'):
+            candidate.rebuild_summary(record, release, pins)
+        pair['identical'] = True
+        with self.assertRaisesRegex(ValueError, '결과 불일치'):
+            candidate.rebuild_summary(record, release, pins)
 
     def test_identical_dependency_change_in_both_tools_does_not_match_an_old_sbom(self):
         self.complete_run()
@@ -83,8 +187,9 @@ class CandidateTests(unittest.TestCase):
                 data = json.loads(path.read_text())
                 data[run.servlet_api] = 'b' * 64
                 path.write_text(json.dumps(data), encoding='utf-8')
-        text, complete = candidate.report(self.source)
+        text, complete, verified = candidate.evaluate(self.source)
         self.assertFalse(complete)
+        self.assertFalse(verified)
         self.assertIn('Maven·Gradle 시험 JAR: 일치', text)
         old, new = text.split('## 5.1.0-Beta-2')
         self.assertIn('기준 Maven ↔ 검증 SBOM: 불일치', old)

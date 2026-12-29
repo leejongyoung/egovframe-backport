@@ -7,6 +7,8 @@ from secrets import token_hex
 
 from playwright.sync_api import Page, expect, sync_playwright
 
+from journeys import discard_edit
+
 
 ROOT = "http://127.0.0.1:18085/sample/"
 
@@ -38,8 +40,9 @@ def submit(page: Page, action: str) -> None:
     expect(page.locator("#listForm")).to_be_visible()
 
 
-def detail(page: Page, user: str, title: str, body: str, use: str, record_id: str | None = None) -> str:
-    search(page, user, count=1)
+def detail(page: Page, user: str, title: str, body: str, use: str, record_id: str | None = None,
+           *, by_title: bool = False) -> str:
+    search(page, title if by_title else user, count=1)
     row = page.locator(".sample-list-table tbody tr")
     cells = row.locator("td")
     if record_id is None:
@@ -59,7 +62,7 @@ def detail(page: Page, user: str, title: str, body: str, use: str, record_id: st
     return record_id
 
 
-def board(page: Page, screenshots: Path) -> None:
+def board(page: Page, screenshots: Path, *, crud_only: bool = False) -> None:
     def capture(stage: str) -> None:
         page.screenshot(path=screenshots / f"{stage}.png", full_page=True, animations="disabled")
 
@@ -84,10 +87,19 @@ def board(page: Page, screenshots: Path) -> None:
 
     record_id = detail(page, user, title, body, "Y")
     capture("detail")
+    if not crud_only:
+        discard_edit(page.locator('button[onclick="sampleUpdate()"]'),
+                     page.locator('button[onclick="sampleReset()"]'), title, body,
+                     confirmation="수정하시겠습니까?")
+        expect(page.locator("#textCount")).to_have_text(str(len(body)))
+        # 취소한 수정이 저장되지 않았는지 새 목록에서 한글 이름으로 다시 연다.
+        detail(page, user, title, body, "Y", record_id, by_title=True)
     page.locator("#name").fill(revised)
     page.locator("#description").fill(edited)
     page.locator("#useYn").select_option("N")
     submit(page, "Update")
+    if not crud_only:
+        search(page, title, count=0)
 
     # 같은 ID와 작성자, 수정한 내용까지 확인한 상세 화면에서만 삭제한다.
     detail(page, user, revised, edited, "N", record_id)
@@ -96,12 +108,15 @@ def board(page: Page, screenshots: Path) -> None:
     search(page, user, count=0)
     search(page, record_id, by_id=True, count=0)
     capture("deleted")
+    if not crud_only:
+        print("카테고리명 필수 입력·수정 취소·재설정·한글 이름 검색(수정 전 1건 → 수정 후 0건) 통과")
     print(f"게시글 {record_id}: 등록·조회·수정·재조회·삭제 및 삭제 후 검색 통과 ({screenshots})")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--screenshots", type=Path, required=True, help="화면 PNG 5개를 저장할 폴더")
+    parser.add_argument("--crud-only", action="store_true", help="서버 DB 검증용: 기존 등록·조회·수정·삭제만 실행")
     args = parser.parse_args()
     args.screenshots.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
@@ -109,7 +124,7 @@ def main() -> None:
         try:
             page = browser.new_page(locale="ko-KR", viewport={"width": 1440, "height": 1000}, service_workers="block")
             page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(ROOT) else route.abort())
-            board(page, args.screenshots)
+            board(page, args.screenshots, crud_only=args.crud_only)
         finally:
             browser.close()
 

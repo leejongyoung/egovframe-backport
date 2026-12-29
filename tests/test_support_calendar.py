@@ -1,7 +1,9 @@
 import csv
+import json
 import unittest
 from datetime import date
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 
 from tools import support_calendar as calendar
@@ -62,3 +64,80 @@ class SupportCalendarTests(unittest.TestCase):
             root = Path(directory)
             with self.assertRaises(ValueError):
                 calendar.export(root / 'build/../compatibility/support.md', date(2026, 12, 29), root)
+
+
+class SupportProposalTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        (self.root / 'compatibility').mkdir()
+        for name in ('runtime.csv', 'bom.csv', 'support.csv'):
+            path = Path('compatibility') / name
+            copyfile(calendar.catalog.ROOT / path, self.root / path)
+        self.baseline = self.root / 'compatibility/support.csv'
+        self.output = self.root / 'build/support-proposed.csv'
+        self.pages = {}
+        for (project, series), row in calendar.schedules(self.root).items():
+            slug = project.lower().replace(' ', '-')
+            page = self.pages.setdefault(slug, {'slug': slug, 'support': {'generations': []}})
+            page['support']['generations'].append({
+                'generation': series, 'initialRelease': row['initial'],
+                'ossSupportEnd': row['oss_end'], 'enterpriseSupportEnd': row['enterprise_end'],
+            })
+        self.boot = self.pages['spring-boot']['support']['generations']
+        self.old = next(item for item in self.boot if item['generation'] == '2.7.x')
+
+    def read_page(self, url, media):
+        slug = url.split('/')[-2]
+        self.assertEqual(url, f'https://spring.io/page-data/projects/{slug}/page-data.json')
+        return json.dumps({'result': {'data': {'page': {'fields': self.pages[slug]}}}})
+
+    def test_only_tracked_months_change_and_explicit_notice_survives(self):
+        before = self.baseline.read_bytes()
+        self.old.update(ossSupportEnd='2023-07', enterpriseSupportEnd='2029-07')
+        self.boot.insert(0, {**self.old, 'generation': '9.0.x'})
+        report = calendar.propose(self.output, self.root, self.read_page)
+        self.assertIn('Spring Boot 2.7.x | `oss_end` | 2023-06 | 2023-07 | 2023-11-23', report)
+        self.assertIn('`enterprise_end` | 2029-06 | 2029-07', report)
+        self.assertEqual(self.baseline.read_bytes(), before)
+        expected = calendar.schedules(self.root)
+        expected['Spring Boot', '2.7.x'].update(oss_end='2023-07', enterprise_end='2029-07')
+        with self.output.open(encoding='utf-8', newline='') as stream:
+            self.assertEqual(list(csv.DictReader(stream)), list(expected.values()))
+
+    def test_unchanged_public_table_produces_no_diff(self):
+        self.boot.reverse()
+        report = calendar.propose(self.output, self.root, self.read_page)
+        self.assertIn('변경 제안 0항목', report)
+        self.assertEqual(self.output.read_bytes(), self.baseline.read_bytes())
+
+    def test_bad_or_ambiguous_public_table_never_replaces_last_proposal(self):
+        self.output.parent.mkdir()
+        self.output.write_text('previous', encoding='utf-8')
+        other = [item for item in self.boot if item is not self.old]
+        for scenario, items in {
+            'missing': other,
+            'duplicate': [*self.boot, self.old],
+            'no enterprise month': [*other, {**self.old, 'enterpriseSupportEnd': None}],
+            'calendar day': [*other, {**self.old, 'ossSupportEnd': '2023-06-01'}],
+            'reversed': [*other, {**self.old, 'ossSupportEnd': '2030-01'}],
+            'notice after enterprise': [*other, {**self.old, 'enterpriseSupportEnd': '2023-10'}],
+        }.items():
+            self.pages['spring-boot']['support']['generations'] = items
+            with self.subTest(scenario=scenario), self.assertRaises(ValueError):
+                calendar.propose(self.output, self.root, self.read_page)
+            self.assertEqual(self.output.read_text(encoding='utf-8'), 'previous')
+
+    def test_wrong_product_cannot_supply_another_products_months(self):
+        self.pages['spring-security'] = self.pages['spring-integration']
+        with self.assertRaisesRegex(ValueError, '제품 불일치'):
+            calendar.propose(self.output, self.root, self.read_page)
+        self.assertFalse(self.output.exists())
+
+    def test_proposal_cannot_target_reviewed_csv_even_through_symlink(self):
+        self.output.parent.mkdir()
+        self.output.symlink_to(self.baseline)
+        for path in (self.baseline, self.output, self.root / 'build/../compatibility/support.csv'):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                calendar.propose(path, self.root, self.read_page)

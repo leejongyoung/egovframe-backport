@@ -46,3 +46,16 @@ jobs:
             build/advisory-evidence.json
           if-no-files-found: error
           retention-days: 14
+      - name: Compare public Spring OSS and Enterprise support months
+        shell: bash
+        run: |
+          python3 -m tools.support_calendar --online --output build/phase8/17/support-proposed.csv >> "$GITHUB_STEP_SUMMARY"
+          if ! cmp -s compatibility/support.csv build/phase8/17/support-proposed.csv; then
+            echo '::warning::Spring 공개 지원 일정이 달라졌습니다. 종료 공지와 갱신안을 대조하세요.'
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spring-support-review
+          path: build/phase8/17/support-proposed.csv
+          if-no-files-found: error
+          retention-days: 14

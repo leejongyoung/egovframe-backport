@@ -3,32 +3,22 @@
 import argparse
 import csv
 import json
+import re
 from collections import Counter
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
-from . import catalog, classpath_parity, phase2, provenance, review_packet, reviews, sbom_diff, verification_summary
+from . import (cache, catalog, classpath_parity, phase2, platform_results, provenance, reactor43,
+               rebuild_report, review_packet, reviews, rights_gate, sbom_diff, verification_summary)
 
-# 아래는 지정 실행의 시험 결과가 아니라 해당 잠금 기준에서 사람이 확인한 미해결 사항이다.
-# 디렉터리 존재, 문안 동의, 자동 검사 결과로 이 목록에서 항목을 제거하지 않는다.
-RUNTIME_HOLDS = {
-    '4.3.2': 'Git 원본 30/31: validation 0.9에 FieldChecks가 없어 MVC 컴파일 실패. '
-             '센터 JAR로 대체한 Maven 대조군 30/30은 원본 성공이 아니다. '
-             '원본 JAR 전체 SHA-256 일치 0/27. validation 조립 입력을 확인하고 대체 없이 다시 비교한다.',
-    '5.1.0-Beta-2': 'Git 원본 패키징 34/34(시험 생략), 별도 MVC 4건 통과. 클래스 일치 31/31이나 '
-                   'JAR 전체 SHA-256 일치 0/31. Beta-2 커밋과 센터 5.1.0의 빌드·ZIP 설정을 대조한다.',
-}
-COMMON_HOLDS = {
-    '수정 소스': '센터 포크별 기준 커밋·수정 순서·생성 입력과 배포 해시를 연결하는 빌드 기록 미확인. '
-             '소스 JAR만으로 대체하지 않는다. `upstream/origins.csv`와 공급자 기록을 대조한다.',
-    '권리': '수정·재배포 승인 근거 없음. 대상 파일별 라이선스, 변경 표시, 저작권·NOTICE, '
-          '제3자 조건과 허용 범위를 확인한다(`upstream/rights.md`).',
-    '패치': '이식 패치와 독립 검토 승인 없음. 권리 확인 후 원본·수정 커밋, 이식 차이, '
-          '변경 전후 회귀 결과 및 후보 산출물 해시와 SBOM을 연결한다(`CONTRIBUTING.md`).',
-    '교차 OS': '별도 Linux·Windows 2/4만 관측. Windows 실제 JVM 결과가 필요하다(`verification/platform.md`).',
-    '최종 결정': '후보 채택·외부 전달·배포 승인 근거 없음. 검토 범위와 파일별 해시를 고정해 '
-             '각 결정을 별도로 확인한다. README 문안 동의로 대신할 수 없다.',
-}
+# 파일 대조나 README 문안 동의로 갈음할 수 없는 별도 결정이다.
+MANUAL_HOLDS = (
+    '빌드 출처: 원본 작업 트리·입력·명령·시험과 실제 후보 파일의 연결을 확인한다. '
+    '센터 대체 빌드를 원본으로 인정하지 않는다(`verification/runtime/`).',
+    '패치: 이식 패치와 독립 검토 승인 없음. 원본·수정 커밋, 이식 차이, 변경 전후 회귀 결과 및 '
+    '후보 산출물 해시와 SBOM을 연결한다(`CONTRIBUTING.md`).',
+    '최종 결정: 후보 채택·외부 전달·배포를 별도로 승인해야 한다. 대상·용도·해시별 권한과 철회 여부를 확인한다.',
+)
 
 
 def review_counts(current, decisions, line):
@@ -39,26 +29,99 @@ def review_counts(current, decisions, line):
     return counts
 
 
-def baseline_matches(source, run):
-    # Maven과 Gradle이 함께 바뀌면 두 도구 간 대조만으로는 이전 SBOM을 구분할 수 없다.
-    directory = source / run.directory
-    receipt = directory / classpath_parity.RECEIPT
-    if receipt.exists():
-        data = json.loads(receipt.read_text(encoding='utf-8'), object_pairs_hook=sbom_diff.unique_object)
-    else:
-        data = classpath_parity.snapshot(directory / classpath_parity.CLASSPATH, [run])
-    modules = classpath_parity.modules(data)
-    bom = sbom_diff.load(source / 'sbom' / f'verification-resolved-{run.line}.cdx.json')
-    if bom.line != run.line or bom.kind != 'verification-resolved' or len(modules) != len(bom.modules):
-        return False
-    for key, (version, digest) in modules.items():
-        versions = bom.modules.get(':'.join(key))
-        if not versions or versions.keys() != {version} or versions[version].hashes != {'SHA-256': digest}:
-            return False
-    return True
+def permission_counts(pins, repository, reviews_file):
+    if repository is None:
+        if reviews_file is not None:
+            raise ValueError('검토 기록 대조에는 --repository가 필요합니다.')
+        return {}
+    counts = {tag: Counter() for tag in phase2.CURRENT.values()}
+    remaining = {key for key in pins if not key[1].endswith('-bom')}
+    for row in rights_gate.assessments(repository, reviews_file):
+        key = tuple(row[k] for k in phase2.GAV)
+        if key not in remaining:
+            raise ValueError('중복 또는 잠금 범위 밖의 권리 검토 좌표')
+        remaining.remove(key)
+        for tag in pins[key]:
+            if tag in counts:
+                counts[tag]['match'] += row['pair'] == 'match'
+                counts[tag]['approved'] += row['status'] == 'approved'
+    if remaining:
+        raise ValueError('권리 대조 좌표 누락')
+    return counts
 
 
-def line_review(line, lock, pins, jars, sources, counts, bound):
+def check_jar(row, pin):
+    # 요약의 일치 수나 클래스 일치 여부가 아닌 파일 단위의 두 SHA-256을 대조한다.
+    official = row.official
+    if (official['status'] not in ('verified', 'cache-missing')
+            or official['url'] != phase2.MAVEN + pin.relative.as_posix()
+            or official['bytes'] != pin.size or official['sha256'] != pin.sha256):
+        raise ValueError(f'{row.gav}: 센터 JAR 근거 불일치')
+    target = row.target
+    if target is not None:
+        if (target['path'] != 'target/' + pin.relative.name
+                or type(target['bytes']) is not int or target['bytes'] <= 0
+                or not re.fullmatch('[0-9a-f]{64}', target['sha256'])):
+            raise ValueError(f'{row.gav}: 재빌드 JAR 근거 오류')
+    pair = row.binary
+    if target is None or official['status'] != 'verified':
+        if pair is not None:
+            raise ValueError(f'{row.gav}: 대조 입력 누락')
+        return
+    same = pin.sha256 == target['sha256']
+    if (pair['identical'] is not same or (same and pin.size != target['bytes'])
+            or any(pair[side][key] != evidence[key] for key in ('bytes', 'sha256')
+                   for side, evidence in (('official', official), ('rebuilt', target)))):
+        raise ValueError(f'{row.gav}: 재빌드 대조 결과 불일치')
+
+
+def rebuild_summary(record, release, pins):
+    tag = record['tag']
+    modules = [rebuild_report.Row(**item) for item in record['modules']]
+    if (record['reference_commit'] != release['commit'] or record['root_pom_sha256'] != release['sha256']
+            or not modules or modules[0].path != '.' or modules[0].packaging != 'pom'
+            or modules[0].pom_sha256 != release['sha256']):
+        raise ValueError(f'{tag}: 재빌드 기준 커밋·루트 POM 불일치')
+    if (len({m.path for m in modules}) != len(modules) or len({m.gav for m in modules}) != len(modules)
+            or not pins or {m.gav for m in modules if m.packaging == 'jar'} != pins.keys()):
+        raise ValueError(f'{tag}: 실행환경 모듈 중복 또는 JAR 대조 범위 불일치')
+    missing = []
+    for row in modules:
+        if row.packaging == 'jar':
+            check_jar(row, pins[row.gav])
+            if row.target is None:
+                missing.append(row.gav)
+        elif row.packaging != 'pom' or any(x is not None for x in (row.official, row.target, row.binary)):
+            raise ValueError(f'{tag}: 모듈 POM 누락 또는 종류 불일치')
+    totals = rebuild_report.summary(modules)
+    if totals != record['summary'] or any(type(n) is not int for n in record['summary'].values()):
+        raise ValueError(f'{tag}: 재빌드 요약과 모듈별 대조 결과 불일치')
+    return totals, missing
+
+
+def rebuilds(path, lock, root):
+    if path is None:
+        return {}
+    data = json.loads(path.read_bytes(), object_pairs_hook=provenance.unique_object)
+    if (type(data['schema_version']) is not int or data['schema_version'] != 1
+            or data['release_ledger'] != provenance.RELEASES
+            or data['center_ledger'] != 'artifacts/build-inputs.json#runtime_comparisons'
+            or not isinstance(data['lines'], list) or len(data['lines']) != len(phase2.CURRENT)):
+        raise ValueError('두 계열의 tools.rebuild_report JSON이 필요합니다.')
+    records = {r['tag']: r for r in data['lines']}
+    if records.keys() != set(phase2.CURRENT.values()):
+        raise ValueError('재빌드 태그 중복 또는 누락')
+    jars = [pin for pin in cache.runtime_pins(root) if pin.suffix == '.jar']
+    results = {}
+    for line, tag in phase2.CURRENT.items():
+        # 4.3.2 reactor에는 별도 버전의 validation도 포함된다. Beta-2의 Maven 버전에는 접미사가 없다.
+        pins = {':'.join(p.gav): p for p in jars
+                if p.gav[2] == (reactor43.project_version(p.gav[1]) if line == '4.3.2' else line.partition('-')[0])}
+        results[tag] = rebuild_summary(records[tag], lock['releases'][tag], pins)
+    return results
+
+
+def line_review(line, lock, pins, jars, sources, counts, bound, permissions, rebuild):
     tag = phase2.CURRENT[line]
     release = lock['releases'][tag]
     keys = [key for key, tags in pins.items() if tag in tags and not key[1].endswith('-bom')]
@@ -74,13 +137,37 @@ def line_review(line, lock, pins, jars, sources, counts, bound):
     if not total or total['reviewed'] != total.total():
         holds.append('공개 권고: `reviews/decisions.csv`에서 같은 CVE와 계열의 근거를 검토한다. '
                      '대기·검토 중·확인 필요·보류는 완료가 아니다.')
-    if line in RUNTIME_HOLDS:
-        holds.append('실행환경: ' + RUNTIME_HOLDS[line])
-    holds.extend(f'{name}: {detail}' for name, detail in COMMON_HOLDS.items())
+    platform = platform_results.platform_hold('line' + catalog.LINES[line])
+    if platform is not None:
+        holds.append('교차 OS: ' + platform)
+    rights = '미대조'
+    if permissions is not None:
+        rights = (f'캐시 일치 {permissions["match"]}/{len(keys)} · '
+                  f'세 항목 모두 충족 {permissions["approved"]}/{len(keys)}')
+    if permissions is None or not keys or permissions['approved'] != len(keys):
+        holds.append('권리: 원장과 같은 POM·기본 JAR·소스 JAR에 대한 소스 대응, 라이선스, 재배포 '
+                     '검토 근거를 모두 확인한다(`upstream/permissions.md`).')
+    runtime = '미대조'
+    if rebuild is None:
+        holds.append('실행환경: 대체 없는 두 계열의 재빌드 대조 JSON을 지정한다.')
+    else:
+        totals, missing = rebuild
+        size = totals['jar_projects']
+        runtime = (f'target {totals["targets"]}/{size} · 대조 {totals["compared"]}/{size} · '
+                   f'JAR 전체 SHA-256 일치 {totals["identical"]}/{totals["compared"]}')
+        if missing:
+            holds.append('실행환경 target 누락: ' + ', '.join(f'`{gav}`' for gav in missing))
+        if totals['identical'] != size:
+            holds.append('실행환경: 전체 JAR의 센터 대조와 파일 해시 일치가 필요하다. '
+                         '클래스 일치만으로 대신하지 않는다(`artifacts/jar-comparison.md`).')
+    holds.extend(MANUAL_HOLDS)
     rows = [f'## {line} · {"보류" if holds else "내부 근거 충족"}', '',
             f'- 기준: [{tag}]({release["url"]}) · 실행환경 커밋 `{release["commit"]}`',
             f'- 관리 모듈 중 바이너리·소스 JAR 원장 쌍: {pairs}/{len(keys)} (POM 전용 BOM 제외)',
             f'- 기준 Maven ↔ 검증 SBOM: {"미대조" if bound is None else "일치" if bound else "불일치"}',
+            f'- 교차 OS 공통 시험: {"통과" if platform is None else "보류"}',
+            f'- 실행환경 재빌드: {runtime}',
+            f'- 소스 대응·라이선스·재배포: {rights}',
             f'- 핵심 공개 권고 검토 완료: {total["reviewed"]}/{total.total()} (Boot 별도)', '',
             '| 제품 | pending | reviewing | needs-confirmation | deferred | reviewed |',
             '| --- | ---: | ---: | ---: | ---: | ---: |']
@@ -91,55 +178,72 @@ def line_review(line, lock, pins, jars, sources, counts, bound):
     return rows, not holds
 
 
-def report(source):
+def evaluate(source, *, repository=None, reviews_file=None, rebuild=None):
+    """검토서, 내부 근거 충족 여부, 지정 실행의 통합 검증·의존성·SBOM 대조 통과 여부를 반환한다."""
     root = catalog.ROOT
     if not source.is_dir():
         raise ValueError('한 실행의 검증 결과 디렉터리가 필요합니다.')
-    lock, pins, jars = provenance.check(root)
+    lock, pins, tables = provenance.checked_tables(root)
     if lock['snapshot_sha256'] != review_packet.SNAPSHOT:
-        raise ValueError('잠금 기준이 변경됐습니다. 재빌드 관측값과 보류 사유를 다시 검토하세요.')
-    sources = phase2.evidence(root, '-sources.jar', pins)
+        raise ValueError('잠금 기준이 변경됐습니다. 후보 검토 범위를 다시 확인하세요.')
     _, current, previous = catalog.load(root)
     notes = reviews.load_reviews(current, root)
     decisions = reviews.load_decisions(notes, root)
+    approved = reviews.check_history(current, notes, decisions, root)
     reviews.check_boot(current, previous, root)
+    runtime = rebuilds(rebuild, lock, root)
+    permissions = permission_counts(pins, repository, reviews_file)
     # 저장된 summary.md나 다른 실행의 통과 표시를 신뢰하지 않는다.
     verification, verified = verification_summary.report(source)
     runs = classpath_parity.plan()
-    parity, matched = classpath_parity.report(source, runs)
+    parity, matched, inventories = classpath_parity.report(source, runs)
     bindings = {}
     if verified and matched:
-        bindings = {run.line: baseline_matches(source, run) for run in runs if run.scope == 'baseline'}
+        for run in runs:
+            if run.scope == 'baseline':
+                bom = sbom_diff.load(source / 'sbom' / f'verification-resolved-{run.line}.cdx.json')
+                bindings[run.line] = classpath_parity.baseline_matches(inventories[run.directory], run.line, bom)
     complete = True
     lines = ['# 내부 릴리스 후보 검토 · 비공식 · 배포 금지', '',
              f'원장 {len(lock["files"])}개 잠금 대조 · 스냅샷 `{lock["snapshot_sha256"]}`', '',
+             f'핵심 공개 권고 독립 승인: {approved}/{len(notes)} (CVE·계열별, 패치 승인 아님)', '',
              '## 지정 실행의 공통 필수 조건', '',
              f'- JUnit·검증 SBOM·빌드 영수증: {"통과" if verified else "미통과 — 아래 실패 조합과 영수증 확인"}',
              f'- Maven·Gradle 시험 JAR: {"일치" if matched else "미통과 — 아래 누락·버전·해시 차이 확인"}', '',
              '세부 결과는 아래 계열별 표를 따른다. 두 검사 모두 필요하며 성공해도 보안 조치나 배포를 승인하지 않는다. '
-             '실행환경 재빌드·권리·패치·교차 OS 근거는 지정 실행과 별도인 2026-12-29 검토 기록이다.', '']
+             '교차 OS 보관본, 권리 검토와 실행환경 재빌드 대조는 지정 실행과 별도다.', '']
     for line in catalog.LINES:
-        rows, ready = line_review(line, lock, pins, jars, sources, review_counts(current, decisions, line),
-                                  bindings.get(line))
+        tag = phase2.CURRENT[line]
+        rows, ready = line_review(line, lock, pins, tables['.jar'], tables['-sources.jar'],
+                                  review_counts(current, decisions, line), bindings.get(line),
+                                  permissions.get(tag), runtime.get(tag))
         lines.extend(rows)
         complete &= ready
     lines.extend(['## 지정 실행 재집계', '', verification.removeprefix('# '), parity])
-    return '\n'.join(lines), complete
+    return '\n'.join(lines), complete, all(bindings.get(line, False) for line in catalog.LINES)
+
+
+def report(source, *, repository=None, reviews_file=None, rebuild=None):
+    return evaluate(source, repository=repository, reviews_file=reviews_file, rebuild=rebuild)[:2]
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--input', type=Path, required=True, help='한 실행의 검증 결과 디렉터리')
+    parser.add_argument('--repository', type=Path, help='소스 대응·권리 대조용 Maven 캐시')
+    parser.add_argument('--reviews', type=Path, help='권리 담당자의 비공개 최신 검토 CSV')
+    parser.add_argument('--rebuild', type=Path, help='tools.rebuild_report로 생성한 두 계열의 재빌드 JSON')
     parser.add_argument('--output', type=Path, required=True, help='입력 밖의 저장소 build/ 아래 .md')
     parser.add_argument('--strict', action='store_true', help='검토 미완료 시 보고서를 남기고 1로 종료')
     args = parser.parse_args(argv)
     try:
         target = review_packet.local_file(catalog.ROOT, args.output, '.md')
-        if target.is_relative_to(args.input.resolve()):
+        inputs = (args.input, args.repository, args.reviews, args.rebuild)
+        if any(target.is_relative_to(p.resolve()) for p in inputs if p is not None):
             raise ValueError('검증 입력 밖에 검토서를 저장하세요.')
-        text, complete = report(args.input)
+        text, complete = report(args.input, repository=args.repository, reviews_file=args.reviews, rebuild=args.rebuild)
         review_packet.save(target, text.encode('utf-8'))
-    except (OSError, ValueError, KeyError, TypeError, csv.Error, ParseError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, csv.Error, ParseError) as exc:
         parser.exit(2, f'후보 검토서 생성 실패: {exc}\n')
     print(f'내부 검토 {"근거 충족" if complete else "보류"} · 배포 승인 아님')
     return int(args.strict and not complete)

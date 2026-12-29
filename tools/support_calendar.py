@@ -1,18 +1,24 @@
-"""실행환경의 Spring 관리 버전과 공개 지원 일정을 기준일에 맞춰 오프라인으로 대조한다."""
+"""검토한 Spring 지원 일정을 기준일별로 표시하거나 공개 지원표에서 갱신안을 만든다."""
 
 import argparse
 import csv
+import json
 import re
+from contextlib import contextmanager
+from http.client import HTTPException
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import catalog
 from .catalog import require
+from .provenance import unique_object
+from .release_history import fetch
 from .triage import iso_date
 
 REVIEWED = '2026-12-29'
 PROJECTS = ('Spring Boot', 'Spring Framework', 'Spring Security', 'Spring Integration')
 FIELDS = 'project generation initial oss_end enterprise_end oss_date notice enterprise_example'.split()
+MONTHS = {'initial': 'initialRelease', 'oss_end': 'ossSupportEnd', 'enterprise_end': 'enterpriseSupportEnd'}
 # 공개 spring-boot-dependencies POM의 관리값을 PROJECTS[1:] 순으로 기록한다.
 BOMS = {
     '2.7.18': ('5.3.31', '5.7.11', '5.5.20'),
@@ -31,6 +37,25 @@ def generation(version):
     return match[1] + '.x'
 
 
+def source(project):
+    return f"https://spring.io/page-data/projects/{project.lower().replace(' ', '-')}/page-data.json"
+
+
+def validate_period(at, row):
+    initial, oss, enterprise = row['initial'], row['oss_end'], row['enterprise_end']
+    for month in (initial, oss, enterprise):
+        require(isinstance(month, str), at, '지원 월 누락')
+        iso_date(month + '-01')
+    require(initial <= oss <= enterprise, at, '지원 기간 순서 오류')
+    day, notice = row['oss_date'], row['notice']
+    if day == '-':
+        require(notice == '-', at, '종료 공지의 날짜 누락')
+    else:
+        iso_date(day)
+        require(initial <= day[:7] <= enterprise and notice.startswith('https://spring.io/blog/'),
+                at, '종료 공지 날짜 또는 출처 오류')
+
+
 def schedules(root):
     rows = {}
     for at, row in catalog.table(root, 'compatibility/support.csv', FIELDS):
@@ -38,17 +63,7 @@ def schedules(root):
         require(project in PROJECTS and re.fullmatch(r'[1-9][0-9]*\.(0|[1-9][0-9]*)\.x', series),
                 at, '제품 또는 계열 오류')
         require(key not in rows, at, '제품·계열 중복')
-        initial, oss, enterprise = row['initial'], row['oss_end'], row['enterprise_end']
-        for month in (initial, oss, enterprise):
-            iso_date(month + '-01')
-        require(initial <= oss <= enterprise, at, '지원 기간 순서 오류')
-        day, notice = row['oss_date'], row['notice']
-        if day == '-':
-            require(notice == '-', at, '종료 공지의 날짜 누락')
-        else:
-            iso_date(day)
-            require(initial <= day[:7] <= enterprise and notice.startswith('https://spring.io/blog/'),
-                    at, '종료 공지 날짜 또는 출처 오류')
+        validate_period(at, row)
         example = row['enterprise_example']
         require(example == '-' or re.fullmatch(re.escape(series[:-1]) + r'[0-9]+(?:\.[0-9]+)?', example),
                 at, 'Enterprise 예시 계열 불일치')
@@ -66,9 +81,26 @@ def status(as_of, end, initial=None):
     return '종료 전' if point < end else '종료'
 
 
-def render(as_of, root=catalog.ROOT):
+def managed(root):
     versions, _ = catalog.compatibility(root)
     rows = schedules(root)
+    linked = set()
+    for line in catalog.LINES:
+        for project in PROJECTS:
+            version = versions.get((line, project))
+            require(version, line, f'{project} 관리 버전 누락')
+            if project == 'Spring Boot':
+                require(version in BOMS, version, '공개 Boot BOM 재대조 필요')
+            linked.add((project, generation(version)))
+    for boot, deps in BOMS.items():
+        for project, version in zip(PROJECTS, (boot, *deps), strict=True):
+            linked.add((project, generation(version)))
+    require(linked == rows.keys(), 'support.csv', f'관리 버전·Boot BOM과 지원표 불일치: {sorted(linked ^ rows.keys())}')
+    return versions, rows
+
+
+def render(as_of, root=catalog.ROOT):
+    versions, rows = managed(root)
     report = [
         '# Spring 계열별 지원 일정', '',
         f'기준일 {as_of} · 공개 자료 확인일 {REVIEWED}. 기준일은 일정 비교에만 쓰며 과거 배포 상태를 복원하지 않는다.', '',
@@ -76,17 +108,11 @@ def render(as_of, root=catalog.ROOT):
         '| 실행환경 | 센터 서비스 종료 | 제품 | 관리 버전 | Spring 계열 | Enterprise 문서 예시 |',
         '| --- | --- | --- | --- | --- | --- |',
     ]
-    linked = set()
     for line in catalog.LINES:
         family, end = CENTER[line]
         for project in PROJECTS:
-            version = versions.get((line, project))
-            require(version, line, f'{project} 관리 버전 누락')
+            version = versions[line, project]
             key = project, generation(version)
-            require(key in rows, key, '지원표에 없는 관리 계열')
-            if project == 'Spring Boot':
-                require(version in BOMS, version, '공개 Boot BOM 재대조 필요')
-            linked.add(key)
             slug = project.lower().replace(' ', '-')
             example = rows[key]['enterprise_example']
             ref = f'[{example}](https://enterprise.spring.io/page-data/projects/{slug}/page-data.json)' \
@@ -99,23 +125,18 @@ def render(as_of, root=catalog.ROOT):
         '| Boot 원본 POM | Framework | Security | Integration |', '| --- | --- | --- | --- |',
     ])
     for boot, deps in BOMS.items():
-        for project, version in zip(PROJECTS, (boot, *deps), strict=True):
-            linked.add((project, generation(version)))
         url = f'https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/{boot}/spring-boot-dependencies-{boot}.pom'
         report.append(f'| [{boot}]({url}) | ' + ' | '.join(deps) + ' |')
-    require(linked == rows.keys(), 'support.csv', f'관리 버전·Boot BOM과 지원표 불일치: {sorted(linked ^ rows.keys())}')
     report.extend([
         '', '## Spring 공개 지원표와 종료 공지', '',
         '| 제품 | 계열 | 최초 공개 | OSS 종료 월 | OSS 종료일·발표일 | OSS 비교 | Enterprise 종료 월 | Enterprise 비교 |',
         '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ])
     for (project, series), row in rows.items():
-        slug = project.lower().replace(' ', '-')
         initial, oss, enterprise = row['initial'], row['oss_end'], row['enterprise_end']
         day = row['oss_date']
-        source = f'https://spring.io/page-data/projects/{slug}/page-data.json'
         event = f"[{day}]({row['notice']})" if day != '-' else '미확인'
-        report.append(f'| [{project}]({source}) | {series} | {initial} | {oss} | {event} | '
+        report.append(f'| [{project}]({source(project)}) | {series} | {initial} | {oss} | {event} | '
                       f"{status(as_of, day if day != '-' else oss, initial)} | {enterprise} | "
                       f'{status(as_of, enterprise, initial)} |')
     report.extend([
@@ -129,26 +150,81 @@ def render(as_of, root=catalog.ROOT):
     return '\n'.join(report)
 
 
-def export(output, as_of, root=catalog.ROOT):
+@contextmanager
+def pending_output(output, suffix, root):
     target = output.resolve()
-    require(target.is_relative_to(root.resolve() / 'build') and target.suffix == '.md' and not output.is_symlink(),
-            output, '저장소 build/ 아래의 .md 파일 필요')
-    text = render(as_of, root)
+    require(target.is_relative_to(root.resolve() / 'build') and target.suffix == suffix and not output.is_symlink(),
+            output, f'저장소 build/ 아래의 {suffix} 파일 필요')
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent) as directory:
         pending = Path(directory) / target.name
-        pending.write_text(text, encoding='utf-8', newline='\n')
+        yield pending
         pending.replace(target)
+
+
+def export(output, as_of, root=catalog.ROOT):
+    with pending_output(output, '.md', root) as pending:
+        pending.write_text(render(as_of, root), encoding='utf-8', newline='\n')
+
+
+def published(project, raw):
+    try:
+        fields = json.loads(raw, object_pairs_hook=unique_object)['result']['data']['page']['fields']
+        slug = fields['slug']
+        generations = fields['support']['generations']
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f'{project}: 공개 지원표 형식 오류') from exc
+    require(slug == project.lower().replace(' ', '-'), project, '공개 지원표 제품 불일치')
+    require(isinstance(generations, list) and generations, project, '공개 지원 계열 누락')
+    result = {}
+    for item in generations:
+        series = item.get('generation') if isinstance(item, dict) else None
+        require(isinstance(series, str) and series and series not in result, project, '공개 지원 계열 누락 또는 중복')
+        result[series] = item
+    return result
+
+
+def propose(output, root=catalog.ROOT, reader=fetch):
+    with pending_output(output, '.csv', root) as pending:
+        _, rows = managed(root)
+        tables = {project: published(project, reader(source(project), 'application/json')) for project in PROJECTS}
+        changes = []
+        for (project, series), row in rows.items():
+            at = f'{project} {series}'
+            item = tables[project].get(series)
+            require(item is not None, at, '공개 지원표에서 관리 계열 누락')
+            for field, key in MONTHS.items():
+                new = item.get(key)
+                if row[field] != new:
+                    changes.append(f"| {at} | `{field}` | {row[field]} | {new} | {row['oss_date']} |")
+                    row[field] = new
+            validate_period(at, row)
+        with pending.open('w', encoding='utf-8', newline='') as stream:
+            writer = csv.DictWriter(stream, fieldnames=FIELDS, lineterminator='\n')
+            writer.writeheader()
+            writer.writerows(rows.values())
+    report = ['## Spring 공개 지원표 대조', '',
+              ' · '.join(f'[{project}]({source(project)})' for project in PROJECTS), '',
+              f'원장 {len(rows)}개 계열 중 변경 제안 {len(changes)}항목. 원장과 종료 공지는 변경하지 않습니다.']
+    if changes:
+        report.extend(['', '| 제품·계열 | 항목 | 기존 | 공개표 | 우선 적용하는 OSS 공지일 |',
+                       '| --- | --- | --- | --- | --- |', *changes])
+    return '\n'.join(report)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--as-of', required=True, type=iso_date, metavar='YYYY-MM-DD')
-    parser.add_argument('--output', required=True, type=Path, help='저장소 build/ 아래의 지원 일정 Markdown 경로')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--as-of', type=iso_date, metavar='YYYY-MM-DD', help='원장 기준 오프라인 일정 생성')
+    mode.add_argument('--online', action='store_true', help='Spring 공개 지원표 대조 및 원장 갱신안 생성')
+    parser.add_argument('--output', required=True, type=Path, help='저장소 build/ 아래의 일정(.md) 또는 갱신안(.csv)')
     args = parser.parse_args(argv)
     try:
+        if args.online:
+            print(propose(args.output))
+            return
         export(args.output, args.as_of)
-    except (OSError, ValueError, csv.Error) as exc:
+    except (OSError, HTTPException, ValueError, csv.Error) as exc:
         parser.exit(1, f'지원 일정 생성 실패: {exc}\n')
     print(f'지원 일정 생성 완료 · {args.as_of} · {args.output}')
 

@@ -12,7 +12,7 @@ jobs:
   health:
     if: github.repository == 'leejongyoung/egovframe-backport'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,11 +20,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Check the latest scheduled runs and required jobs on main
+      - name: Check workflow state and two weeks of scheduled runs on main
         env:
           GH_TOKEN: ${{ github.token }}
           GH_PROMPT_DISABLED: '1'
-        run: python3 -m tools.weekly_health --online >> "$GITHUB_STEP_SUMMARY"
-      - name: Flag missing, unsuccessful or unverified work
+        run: python3 -m tools.weekly_health --online --weeks 2 >> "$GITHUB_STEP_SUMMARY"
+      - name: Flag inactive workflows, missing runs or unverified jobs
         if: failure()
-        run: echo '::error title=주간 예약 실행 점검 실패::실행 요약과 실패 단계를 확인하세요. 수동 성공은 예약 기록을 대신하지 않습니다.'
+        run: echo '::error title=주간 예약 실행 점검 실패::Summary에서 현재 활성 상태와 최근 2주의 예약·시도별 실패를 확인하세요. 요약이 없으면 점검 단계 로그를 확인하세요.'

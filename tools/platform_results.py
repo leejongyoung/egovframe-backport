@@ -2,19 +2,29 @@
 
 import argparse
 import csv
+import hashlib
+import io
 import json
+import os
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from zipfile import BadZipFile, ZipFile
 
-from . import jdks, matrix, verification_summary
+from . import jdks, matrix, provenance, verification_summary, weekly_health
+
+PROJECT = verification_summary.PROJECT
+SNAPSHOT = PROJECT / 'platform-results.json'
 
 SYSTEMS = ('linux', 'windows')
 ARCHES = ('amd64', 'x86_64', 'aarch64')
 OUTCOMES = ('success', 'failure', 'skipped', 'cancelled')
 COUNTS = ('tests', 'failures', 'errors', 'skipped')
 VERSION = re.compile(r'[0-9]{1,3}(?:[._][0-9]{1,5}){1,4}')
+FIELDS = {'os', 'profile', 'maven', 'observed', 'arch', 'jdk', 'temurin', 'inventory', 'clean', *COUNTS}
+READ_ERRORS = (OSError, KeyError, TypeError, ValueError, RecursionError, csv.Error)
 
 
 def baselines():
@@ -63,8 +73,11 @@ def collect(source, system, baseline, maven, expected):
     }
 
 
-def valid(data, system, profile):
-    return (isinstance(data, dict) and data.get('os') == system and data.get('profile') == profile
+def valid(data, system, profile, run=None):
+    return (isinstance(data, dict) and data.keys() == (FIELDS | {'run'} if run else FIELDS)
+            and (not run or data['run'] == run and all(type(data['run'][key]) is int
+                                                      for key in ('run_id', 'run_attempt')))
+            and data.get('os') == system and data.get('profile') == profile
             and data.get('maven') in OUTCOMES and data.get('observed') in (*SYSTEMS, None)
             and data.get('arch') in (*ARCHES, None)
             and (data.get('jdk') is None or isinstance(data['jdk'], str) and VERSION.fullmatch(data['jdk']))
@@ -93,15 +106,16 @@ def verdict(data, baseline, expected):
     return ', '.join(reasons)
 
 
-def report(source, plan, expected):
+def report(source, plan, expected, run=None):
     passed = executed = 0
     rows = []
     for system in SYSTEMS:
         for profile, baseline in plan.items():
             prefix = f"| {system} | {baseline['line']} | {baseline['test_jdk']} | {expected} |"
             try:
-                data = json.loads((source / f'{system}-{profile}.json').read_text(encoding='utf-8'))
-                if not valid(data, system, profile):
+                data = json.loads((source / f'{system}-{profile}.json').read_bytes(),
+                                  object_pairs_hook=provenance.unique_object)
+                if not valid(data, system, profile, run):
                     raise ValueError('조합 형식 오류')
             except FileNotFoundError:
                 rows.append(f'{prefix} — | — | — | — | — | — | 자료 누락 |')
@@ -125,6 +139,133 @@ def report(source, plan, expected):
     return '\n'.join(lines), passed == len(rows)
 
 
+def identity(run_id, run_attempt, head_sha):
+    if (any(type(value) is not int or value <= 0 for value in (run_id, run_attempt))
+            or not re.fullmatch('[0-9a-f]{40}', head_sha)):
+        raise ValueError('실행·시도·커밋 형식 오류')
+    return {'run_id': run_id, 'run_attempt': run_attempt, 'head_sha': head_sha}
+
+
+def actions_run():
+    if os.environ['GITHUB_REPOSITORY'] != weekly_health.REPO:
+        raise ValueError('다른 저장소의 실행')
+    return identity(int(os.environ['GITHUB_RUN_ID']), int(os.environ['GITHUB_RUN_ATTEMPT']),
+                    os.environ['GITHUB_SHA'])
+
+
+def inputs_digest(revision=None):
+    # Compare the tested tree with the current project, not with HEAD: the snapshot
+    # itself necessarily lands after the tested commit. Ignore checkout CRLF only.
+    def digest(files):
+        hashes = {name: hashlib.sha256(raw.replace(b'\r\n', b'\n')).hexdigest() for name, raw in files}
+        return hashlib.sha256(provenance.encode(hashes)).hexdigest()
+
+    paths = ('verification/pom.xml', 'verification/jdks.csv', 'verification/src')
+    if revision:
+        raw = subprocess.run(['git', 'archive', '--format=zip', revision, '--', *paths], cwd=PROJECT.parent,
+                             check=True, capture_output=True, timeout=20).stdout
+        with ZipFile(io.BytesIO(raw)) as tree:
+            return digest((item.filename, tree.read(item)) for item in tree.infolist() if not item.is_dir())
+    files = [PROJECT.parent / path for path in paths[:2]]
+    files.extend(path for path in (PROJECT / 'src').rglob('*') if path.is_file())
+    return digest((path.relative_to(PROJECT.parent).as_posix(), path.read_bytes()) for path in files)
+
+
+def download(artifact, run):
+    source = artifact['workflow_run']
+    number = artifact['id']
+    if (type(number) is not int or number <= 0 or artifact['expired'] is not False
+            or not 0 < artifact['size_in_bytes'] <= 16384
+            or source['id'] != run['run_id'] or source['head_sha'] != run['head_sha']):
+        raise ValueError('산출물 출처 오류')
+    raw = subprocess.run(['gh', 'api', '--hostname', 'github.com', '--method', 'GET',
+                          f'repos/{weekly_health.REPO}/actions/artifacts/{number}/zip'],
+                         check=True, capture_output=True, timeout=20).stdout
+    filename = artifact['name'].removeprefix(f"platform-{run['run_attempt']}-") + '.json'
+    return unpack(raw, artifact, filename)
+
+
+def unpack(raw, artifact, filename):
+    digest = hashlib.sha256(raw).hexdigest()
+    if len(raw) != artifact['size_in_bytes'] or artifact['digest'] != f'sha256:{digest}':
+        raise ValueError('산출물 해시 불일치')
+    with ZipFile(io.BytesIO(raw)) as archive:
+        if archive.namelist() != [filename] or archive.getinfo(filename).file_size > 4096:
+            raise ValueError('영수증 파일 구성 오류')
+        receipt = json.loads(archive.read(filename), object_pairs_hook=provenance.unique_object)
+    return {'id': artifact['id'], 'zip_sha256': digest, 'receipt': receipt}
+
+
+def ingest(run, plan):
+    path = f"runs/{run['run_id']}"
+    attempt = run['run_attempt']
+    job = weekly_health.get(f'{path}/attempts/{attempt}')
+    if (identity(job['id'], job['run_attempt'], job['head_sha']) != run
+            or job['repository']['full_name'] != weekly_health.REPO
+            or job['head_repository']['full_name'] != weekly_health.REPO
+            or job['path'] != '.github/workflows/platform.yml' or job['event'] != 'workflow_dispatch'
+            or job['status'] != 'completed' or job['conclusion'] != 'success'):
+        raise ValueError('검토한 워크플로·시도가 아니거나 미통과')
+    listing = weekly_health.get(f'{path}/artifacts?per_page=100')
+    selected = {}
+    for item in weekly_health.page(listing, 'artifacts'):
+        name = item['name']
+        if isinstance(name, str) and name.startswith(f'platform-{attempt}-'):
+            if name in selected:
+                raise ValueError('중복 산출물')
+            selected[name] = item
+    if selected.keys() != artifact_names(attempt, plan).keys():
+        raise ValueError('시도별 산출물 구성 오류')
+    artifacts = {name: download(item, run) for name, item in selected.items()}
+    evidence = {'run': run, 'inputs_sha256': inputs_digest(run['head_sha']), 'artifacts': artifacts}
+    return {'evidence': evidence, 'sha256': hashlib.sha256(provenance.encode(evidence)).hexdigest()}
+
+
+def artifact_names(attempt, plan):
+    return {f'platform-{attempt}-{system}-{profile}': (system, profile)
+            for system in SYSTEMS for profile in plan}
+
+
+def assess(snapshot, plan, expected):
+    evidence = snapshot['evidence']
+    if snapshot['sha256'] != hashlib.sha256(provenance.encode(evidence)).hexdigest():
+        raise ValueError('보관본 무결성 오류')
+    if evidence['inputs_sha256'] != inputs_digest():
+        raise ValueError('공통 시험 입력 변경')
+    run = identity(**evidence['run'])
+    artifacts = evidence['artifacts']
+    names = artifact_names(run['run_attempt'], plan)
+    if not isinstance(artifacts, dict) or artifacts.keys() != names.keys():
+        raise ValueError('조합 누락 또는 시도 불일치')
+    # Legacy receipts have no run field. Only the API-bound import above can
+    # supply their provenance. Do not mix tagged and untagged cells.
+    tagged = any('run' in item['receipt'] for item in artifacts.values())
+    seen = set()
+    holds = {}
+    for name, (system, profile) in names.items():
+        item = artifacts[name]
+        number, data = item['id'], item['receipt']
+        if (type(number) is not int or number <= 0 or number in seen
+                or not re.fullmatch('[0-9a-f]{64}', item['zip_sha256'])
+                or not valid(data, system, profile, run if tagged else None)):
+            raise ValueError('산출물 식별자·해시·실행 또는 조합 불일치')
+        seen.add(number)
+        if reason := verdict(data, plan[profile], expected):
+            holds[profile] = f'{system} 공통 시험 미통과: {reason}'
+    return holds
+
+
+def platform_hold(profile):
+    try:
+        plan = baselines()
+        if profile not in plan:
+            return '교차 OS 시험 대상 계열을 확인하세요.'
+        snapshot = json.loads(SNAPSHOT.read_bytes(), object_pairs_hook=provenance.unique_object)
+        return assess(snapshot, plan, len(methods())).get(profile)
+    except READ_ERRORS:
+        return '교차 OS 근거 누락·불일치: 같은 커밋·시도의 네 조합과 시험 입력을 확인하세요(verification/platform.md).'
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='운영체제별 공통 Maven 회귀 시험 대조')
     try:
@@ -140,22 +281,47 @@ def main(argv=None):
     for command in (cell, summary):
         command.add_argument('--input', type=Path, required=True)
         command.add_argument('--output', type=Path, required=True)
+        command.add_argument('--actions', action='store_true', help='현재 Actions 실행·시도·커밋과 연결')
+    fetch = commands.add_parser('ingest', help='gh api로 지정한 시도의 네 영수증을 검증해 보관')
+    fetch.add_argument('--run', type=int, required=True)
+    fetch.add_argument('--attempt', type=int, required=True)
+    fetch.add_argument('--revision', required=True)
+    fetch.add_argument('--output', type=Path, required=True, help='build/ 아래의 JSON')
+    check = commands.add_parser('check', help='보관본과 현재 공통 시험 입력을 오프라인 대조')
+    check.add_argument('--input', type=Path, default=SNAPSHOT)
     args = parser.parse_args(argv)
     try:
         expected = methods()
+        if args.command in ('ingest', 'check'):
+            if args.command == 'ingest':
+                snapshot = ingest(identity(args.run, args.attempt, args.revision), plan)
+            else:
+                snapshot = json.loads(args.input.read_bytes(), object_pairs_hook=provenance.unique_object)
+            if assess(snapshot, plan, len(expected)):
+                raise ValueError('교차 OS 시험 미통과')
+            if args.command == 'ingest':
+                provenance.save(args.output, snapshot)
+            run = snapshot['evidence']['run']
+            print(f"실행 {run['run_id']} · 시도 {run['run_attempt']} · {run['head_sha']} · "
+                  f"통과 4/4 · 총 {4 * len(expected)}건")
+            return 0
+        run = actions_run() if args.actions else None
         if args.command == 'collect':
             baseline = plan[args.profile]
             data = collect(args.input, args.os, baseline, args.maven, expected)
+            if run:
+                data['run'] = run
             args.output.mkdir(parents=True, exist_ok=True)
             with (args.output / f'{args.os}-{args.profile}.json').open('x', encoding='utf-8') as stream:
                 json.dump(data, stream, sort_keys=True)
             return int(bool(verdict(data, baseline, len(expected))))
-        text, passed = report(args.input, plan, len(expected))
+        text, passed = report(args.input, plan, len(expected), run)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(text, encoding='utf-8', newline='\n')
         return int(not passed)
-    except (OSError, ValueError):
-        print('공통 시험 소스·입출력 경로·기존 결과 파일을 확인하세요.', file=sys.stderr)
+    except (*READ_ERRORS, subprocess.SubprocessError, BadZipFile, RuntimeError):
+        print('공통 시험 입력·영수증·실행 정보와 경로를 확인하세요. 반입 시 gh 읽기 권한과 커밋도 필요합니다.',
+              file=sys.stderr)
         return 1
 
 

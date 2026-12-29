@@ -8,7 +8,7 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
-from tools import board_ci, web43, web_compatibility, web_sample
+from tools import board_ci, board_database, web43, web_compatibility, web_sample
 
 
 class BoardCiTest(unittest.TestCase):
@@ -75,6 +75,21 @@ class BoardCiTest(unittest.TestCase):
     def test_legacy_missing_api_requires_separate_variant_check(self):
         with self.assertRaisesRegex(ValueError, 'servlet-api-2.5.jar'):
             self.check_legacy(changes={'WEB-INF/lib/servlet-api-2.5.jar': None})
+
+    def test_server_db_refuses_legacy_war_remote_hosts_and_mismatched_drivers(self):
+        war = self.root / 'legacy.war'
+        with self.assertRaisesRegex(ValueError, 'line51'):
+            board_ci.run(self.root, war, self.screens, 'line43', database='postgresql')
+        jar = self.root / 'driver.jar'
+        jar.write_bytes(b'unverified')
+        env = {'WEB_DB_USER': 'temporary', 'WEB_DB_PASSWORD': 'ephemeral', 'WEB_DB_JAR': str(jar),
+               'WEB_DB_DRIVER': 'org.postgresql.Driver'}
+        for address in ('localhost:4000/test', '127.0.0.1:65536/test', '127.0.0.1:4500/test?host=other'):
+            with self.subTest(address=address), self.assertRaisesRegex(ValueError, '루프백'):
+                board_database.configure(war, 'postgresql', dict(env, WEB_DB_URL='jdbc:postgresql://' + address))
+        env['WEB_DB_URL'] = 'jdbc:postgresql://127.0.0.1:4500/test'
+        with self.assertRaisesRegex(ValueError, 'SHA-256'):
+            board_database.configure(war, 'postgresql', env)
 
     def test_baseline_option_cannot_select_legacy_for_default_line(self):
         with self.assertRaisesRegex(ValueError, 'line43'):

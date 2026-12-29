@@ -20,6 +20,21 @@ python3 -m unittest discover -s tests -p 'test_rights_gate.py'
 
 [센터 Maven](https://maven.egovframe.go.kr/maven/)에 접속하지 않고 [POM](../artifacts/poms.csv)·[기본 JAR](../artifacts/checksums.csv)·[소스 JAR](sources.csv)의 원장과 캐시를 [소스 대응표](pairing.md)와 [귀속 고지 조사](attribution.md) 방식으로 다시 대조합니다. 출력의 세 SHA-256은 **원장값**입니다. `pair`가 `match`가 아니거나 실제 해시 확인 실패, 라이선스 선언 미확정, 고지 읽기 실패가 있으면 검토 기록으로 덮어쓸 수 없습니다. 현재 자동 대조 가능한 선언은 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) 직접 선언과 확인한 부모 근거에 한정합니다.
 
+## SPDX 선언과 LICENSE·NOTICE 근거 분리
+
+```sh
+python3 -m tools.license_evidence --repository build/phase3/maven
+python3 -m unittest discover -s tests -p 'test_license_evidence.py'
+```
+
+`build/phase8/11/license-evidence.csv`는 [귀속 고지 조사](attribution.md)의 좌표·파일 해시·본문 경로·본문 해시를 유지합니다. 검토표와 연결할 때는 GAV와 세 파일의 SHA-256을 모두 대조하세요. 2026-12-29에 같은 캐시로 확인한 결과는 다음과 같습니다.
+
+- `declared_spdx`: 모듈 POM의 이름과 공식 주소가 함께 맞는 318개만 [Apache-2.0](https://spdx.org/licenses/Apache-2.0.html)입니다. [부모만 확인한 4개](notices.md#직접-라이선스-선언이-없는-spring-data-4건)는 `parent_spdx`에만 표시합니다. `NOASSERTION`은 해당 열에서 식별자를 확정하지 않았다는 뜻입니다. 복수 선언이나 이름·주소 불일치, 미확인 선언을 JAR 문구로 보충하지 않습니다.
+- `binary_apache_text`·`sources_apache_text`: LICENSE 계열 본문 하나에 Apache 2.0과 [제4조 관련 네 문구](notices.md)가 함께 있는 `phrases`는 각각 271개·40개입니다. 전문 일치를 뜻하지 않습니다. `absent`는 후보 미발견(51개·280개), `unknown`은 조사 불가(각 0개)입니다. 소스 2개의 `insufficient`는 `JSCH_LICENSE.txt`만 있어 주 라이선스 사본을 별도로 확인해야 합니다. NOTICE의 Apache 표기는 세지 않습니다.
+- `review_reasons`의 `evidence-gaps` 320개는 `evidence_gaps`에서 파일별 미발견·미식별·제목 불일치 등을 확인합니다. 나머지 2개도 부모 적용 범위와 제3자 조건 확인이 필요합니다. `third-party-clues`는 내장 코드나 조건의 단서이지 해당 라이선스의 확정이 아닙니다. `follow_up`에 따라 **322개 모두 수동 검토**합니다.
+
+이 표는 SPDX 문서나 최종 적용 라이선스 판정이 아닙니다. 검토 결정을 읽거나 만들지 않으며 `--reviews` 입력으로 사용할 수 없습니다.
+
 ## 담당자에게 요청할 근거
 
 한 GAV의 POM·기본 JAR·소스 JAR **세 파일 모두**에 대해 아래 세 판단을 각각 받습니다. `evidence_gaps`와 `follow_up`을 함께 전달합니다. 고지 파일 미발견은 읽기 실패와 다릅니다. 미발견·제목 불일치·제3자 조건 등은 별도 원문과 적용 여부를 담당자가 확인하고 근거에 남겨야 합니다.

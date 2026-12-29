@@ -1,8 +1,32 @@
 # Windows·Linux 공통 회귀 시험
 
-**2026-12-29 기준: 로컬 Linux arm64에서 두 계열 모두 27건씩 통과했다. Windows는 미실행이며 [전용 Actions](../.github/workflows/platform.yml)의 호스팅 결과는 아직 없다.** 로컬 결과를 새 워크플로의 통과 수에 넣지 않는다.
+**2026-12-29 · [비공개 Actions 실행 52443783513, 시도 1](https://github.com/leejongyoung/egovframe-backport/actions/runs/52443783513/attempts/1)에서 4/4 조합, 총 108건이 통과했다.** [검증 커밋 `5d7e178a`](https://github.com/leejongyoung/egovframe-backport/commit/5d7e178afc925a7a7532c92c48e9d017b301a79b)의 [영수증 보관본](platform-results.json) 기준이다. 로컬 실행이나 공개 포크 결과를 더하지 않았다.
+
+| 관측 OS·CPU | 실행환경 | 관측 JDK | 실행 / 예정 | 실패 / 오류 / 건너뜀 |
+| --- | --- | --- | ---: | --- |
+| Linux amd64 | 4.3.2 | `1.8.0_514` | 27 / 27 | 0 / 0 / 0 |
+| Windows amd64 | 4.3.2 | `1.8.0_514` | 27 / 27 | 0 / 0 / 0 |
+| Linux amd64 | 5.1.0-Beta-2 | `17.0.21.1` | 27 / 27 | 0 / 0 / 0 |
+| Windows amd64 | 5.1.0-Beta-2 | `17.0.21.1` | 27 / 27 | 0 / 0 / 0 |
 
 [공통 시험](regression.md)은 신청서 바인딩, 한글 MVC 요청과 UTF-8 응답, 권한 위임·복원, 메시지 순서, H2 트랜잭션을 비교한다. [기준 JDK](jdks.csv)와 Maven 3.9.16을 사용하며 배포판은 Temurin으로 한정한다. 같은 계열끼리 OS만 비교하며 [배포판 비교](vendors.md), Gradle 탐색, 실제 웹 서버·외부 DB 시험과 구분한다.
+
+## 보관본 확인과 갱신
+
+저장소 루트에서 `python -m tools.platform_results check`로 네 영수증의 무결성, 시도·조합, JVM·시험 결과를 오프라인으로 확인한다. 검증한 커밋의 `verification/pom.xml`, `verification/jdks.csv`, `verification/src/`와 현재 입력의 SHA-256을 대조한다(줄바꿈 CRLF는 LF로 통일). 시험 수가 같아도 입력이 바뀌면 다시 실행해야 한다. 후보 검토에서는 이 보관본이 없거나 서로 다른 시도의 자료가 섞이면 교차 OS 근거를 보류한다. 이 검사는 운영 환경 지원이나 배포 승인이 아니다.
+
+새 결과는 성공한 **한 시도**의 전체 커밋 ID와 실행·시도 번호를 검토한 뒤, 해당 커밋이 있는 로컬 저장소에서 반입한다. GitHub CLI에 이 비공개 저장소의 Actions 읽기 권한이 필요하다. 예시의 세 값을 함께 교체한다.
+
+```sh
+python -m tools.platform_results ingest --run 52443783513 --attempt 1 \
+  --revision 5d7e178afc925a7a7532c92c48e9d017b301a79b \
+  --output build/phase8/01/platform-results.json
+python -m tools.platform_results check --input build/phase8/01/platform-results.json
+```
+
+`ingest`는 로컬 디렉터리에 실행 번호를 붙이지 않는다. GitHub API로 저장소·워크플로·커밋·시도와 결과를 대조하고, 그 실행의 `platform-시도-OS-계열` 네 ZIP을 ID별로 내려받아 API의 SHA-256과 파일 구성을 검사한다. 위 첫 실행은 JSON 안에 실행 정보가 없어 이 연결이 출처 근거다. 이후에는 `collect --actions`가 기록한 실행·시도·커밋도 대조한다. 보관본의 해시는 변경 감지용이지 GitHub의 서명이 아니다. 14일 보관 기간이 지나면 원본 ZIP을 다시 확인하지 못할 수 있다.
+
+검사와 원본 대조가 끝난 결과만 `cp build/phase8/01/platform-results.json verification/platform-results.json`으로 교체하고 위 실행 링크·표도 함께 갱신한다. 실패·누락 시 기존 보관본은 이전 커밋의 근거일 뿐 새 실행의 성공으로 보지 않는다.
 
 ## 로컬 근거와 미확인 범위
 
@@ -16,7 +40,7 @@
 | Windows | 5.1.0-Beta-2 | — | 27 | — | — | 미실행 |
 
 - Linux 컨테이너 이미지: JDK 8 `maven@sha256:0f402712b7a469189cfea5ec69cdcadcb32b22aaf1ea62777ab925c3d8470175`, JDK 17 `maven@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584`.
-- 로컬 Windows ARM64 VM은 현재 Parallels 에디션에서 복원 가능한 시작과 `prlctl exec`를 사용할 수 없어 시작하지 않았다. 이는 시험 실패가 아니다. Windows 판정에는 실제 Windows JVM에서 얻은 두 조합의 결과가 필요하다.
+- 로컬 Windows ARM64 VM은 현재 Parallels 에디션에서 복원 가능한 시작과 `prlctl exec`를 사용할 수 없어 시작하지 않았다. 호스팅 Windows amd64 결과는 ARM64 검증을 대신하지 않는다.
 
 ## 수동 실행과 판정
 
@@ -24,7 +48,7 @@
 
 - 두 OS 모두 PowerShell 7에서 [Maven 3.9.16 압축 파일](https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz)의 SHA-512를 확인하고 `mvn` 또는 `mvn.cmd`를 직접 호출한다. 빈 사용자·전역 설정, 작업별 임시 저장소와 UTF-8을 사용한다. 의존성은 [Maven Central](https://repo.maven.apache.org/maven2/)과 [표준프레임워크 공개 저장소](https://maven.egovframe.go.kr/maven/)에서 받는다.
 - [집계 도구](../tools/platform_results.py)는 `src/test/java`의 JUnit 4 `@Test` 목록과 Surefire 클래스·메서드를 대조한다. 예정 수는 고정된 27이 아니라 해당 리비전의 목록에서 계산한다. 실행 수는 `testcase` 수에서 건너뜀을 뺀 값으로 실패와 오류를 포함한다. Maven 성공, 모든 XML의 `egov.line`·JDK·OS·배포판 일치, 목록·집계 일치, 중복·실패·오류·건너뜀 없음이 모두 필요하다. 실행 수만 같아도 메서드가 바뀌면 미통과다.
-- 작업 간 전달 자료는 조합별 JSON 한 개씩이며 14일 보관한다. OS·CPU 구분, 숫자형 JDK 버전, 조합·빌드 상태, 건수와 판정용 참·거짓 값만 담는다. 원본 XML, 로그, 경로, 클래스패스, 캐시, JAR은 업로드하지 않는다. `report` 작업의 요약에서 네 조합의 예정·실행·통과를 확인한다.
+- 작업 간 전달 자료는 조합별 JSON 한 개씩이며 14일 보관한다. 실행·시도 번호와 커밋, OS·CPU 구분, 숫자형 JDK 버전, 조합·빌드 상태, 건수와 판정용 참·거짓 값만 담는다. 원본 XML, 로그, 경로, 클래스패스, 캐시, JAR은 업로드하지 않는다. `report --actions` 작업의 요약에서 네 조합의 예정·실행·통과를 확인한다.
 - 자료가 없으면 누락으로 남긴다. Maven 준비·다운로드 문제는 시험 단언 실패와 구별하고 취소·러너 미배정은 작업 기록으로 확인한다. 전체 실행이 취소되면 요약도 없을 수 있다. 같은 실행의 **같은 시도** 자료만 읽으므로 재검증할 때는 실패한 작업만이 아니라 전체 작업을 다시 실행한다. 4/4가 아니면 교차 OS 통과로 기록하지 않는다.
 
 ## 로컬 재현

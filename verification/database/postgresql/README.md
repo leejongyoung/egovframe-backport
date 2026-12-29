@@ -1,4 +1,4 @@
-# 임시 PostgreSQL 17로 Spring JDBC 검증
+# 임시 PostgreSQL 17로 Spring JDBC와 웹 게시판 검증
 
 2026-12-29 기준. [Homebrew `postgresql@17`](https://formulae.brew.sh/formula/postgresql@17), Bash, Python 3 표준 라이브러리가 필요하다. `brew services`는 시작하지 않는다. [공통 실행 조건](../README.md)에 맞춰 저장소 루트에서 일반 사용자로 실행한다.
 
@@ -13,6 +13,23 @@ bash verification/database/postgresql/run.sh \
 ```
 
 각 실행의 `ServerDatabaseIT`가 **3건, 실패·오류·건너뜀 각 0건**인지 확인한다. 서버와 드라이버의 실제 버전은 시험 출력에서 확인한다. 다음 `clean`은 앞선 `verification/database/target/surefire-reports/`를 삭제한다.
+
+## 5.1 개발본 웹 게시판
+
+[웹 실행 준비](../../web-sample/weekly.md#로컬에서-같은-순서로-실행하기)에 따라 JDK 17, Tomcat 10.1(`home`), 개발본 WAR(`war`), Chrome과 Playwright를 준비한다. [POM](../pom.xml)의 PostgreSQL JDBC 42.7.15가 기본 로컬 Maven 저장소(`~/.m2/repository`)에 없으면 위의 `line51,postgresql` 명령으로 먼저 받는다. [web.sh](web.sh)와 [배포 사본 변환기](../../../tools/board_database.py)는 각각 [Maven Central 배포본](https://repo.maven.apache.org/maven2/org/postgresql/postgresql/42.7.15/)의 SHA-256과 대조한다.
+
+```sh
+bash verification/database/postgresql/web.sh python3 -m tools.board_ci \
+  --database postgresql --home "$home" --war "$war" \
+  --screenshots build/phase8/21/screens
+```
+
+`web.sh 명령 [인자 ...]`는 아래와 같은 임시 서버에서 [web.sql](web.sql)을 실행하고 명령에 `WEB_DB_URL`, `WEB_DB_USER`, `WEB_DB_PASSWORD`, `WEB_DB_DRIVER`(`org.postgresql.Driver`), `WEB_DB_JAR`(절대 경로)를 넘긴다. [원본 PostgreSQL 스키마](https://github.com/eGovFramework/egovframe-web-sample/blob/6e2493d4854118c4e36887424a53c361cc6a77f5/DATABASE/postgres/all_sample_ddl_postgres.sql)에 맞춰 첫 목록용 글 `SAMPLE-00001` 한 건과 `IDS`의 `SAMPLE` 시작값 2만 넣는다. [원본 매퍼](https://github.com/eGovFramework/egovframe-web-sample/blob/6e2493d4854118c4e36887424a53c361cc6a77f5/src/main/resources/egovframework/sqlmap/example/mappers/EgovSample_Sample_SQL.xml)의 `||` 검색과 `LIMIT ... OFFSET`은 그대로 쓴다.
+
+브라우저 명령이 성공해도 새 `psql` 연결에서 다음 조건을 만족하지 못하면 실행기는 실패한다. 화면 결과와 함께 **실행기 종료 코드**를 확인한다.
+
+- 초기 글을 넣은 뒤부터 트리거가 기록한 변경은 `SAMPLE-00002`의 등록 → 수정 → 삭제 각 한 건이다. 작성자는 같고 제목과 본문이 바뀌며 사용 여부는 `Y`에서 `N`으로 바뀐다. 삭제 직전 값은 수정 결과와 같다.
+- `SAMPLE`에는 초기 글만 남고 [10개씩 채번하는 설정](https://github.com/eGovFramework/egovframe-web-sample/blob/6e2493d4854118c4e36887424a53c361cc6a77f5/src/main/resources/egovframework/spring/context-idgen.xml)에 따라 `IDS.NEXT_ID`는 12다. 이력도 임시 DB와 함께 삭제한다.
 
 ## 격리와 종료
 

@@ -49,6 +49,25 @@ class ReadmeTrialTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '이미'):
             readme_trial.check_base(readme_trial.MAIN, preview)
 
+    def test_remote_requires_exact_branch_and_tag_snapshot_even_for_same_tree(self):
+        main = readme_trial.MAIN
+        beta = readme_trial.BETA_COMMIT
+        refs = (f'ref: refs/heads/main\tHEAD\n{main}\tHEAD\n'
+                f'{beta}\trefs/heads/5.1.x\n{main}\trefs/heads/main\n'
+                f'{beta}\trefs/tags/{readme_trial.BETA}\n')
+        readme_trial.check_remote(refs)
+        for changed in (
+            refs.replace('ref: refs/heads/main', 'ref: refs/heads/5.1.x'),
+            refs.replace(main, beta),
+            refs.replace(beta, main),
+            refs + f'{main}\trefs/heads/contribution\n',
+            refs.split(f'{beta}\trefs/tags/')[0],
+            refs + f'{main}\trefs/tags/{readme_trial.BETA}^{{}}\n',
+            refs + f'{main}\tHEAD\n',
+        ):
+            with self.subTest(refs=changed), self.assertRaisesRegex(ValueError, '원격 참조'):
+                readme_trial.check_remote(changed)
+
     def test_stale_commit_and_changed_source_are_distinct(self):
         with self.assertRaisesRegex(ValueError, '커밋'):
             readme_trial.check_base('0' * 40, self.original)

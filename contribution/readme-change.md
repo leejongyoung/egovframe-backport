@@ -12,15 +12,22 @@
 | `refs/heads/contribution` | 공식 원격 조회에 해당 행이 없었습니다. [기준 커밋의 CI](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/.github/workflows/ci.yml#L4-L8)는 `contribution` 푸시와 이 브랜치 대상 PR을 지정합니다. 포크에 같은 이름의 브랜치가 있어도 공식 제출 대상으로 삼지 않으며 `main`의 CI 통과로 해석하지 않습니다. |
 | `5.1.x` · `v5.1.0-Beta-2` | 둘 다 [617153f5854ed707b93a3783f2b95743035460b1](https://github.com/eGovFramework/egovframe-runtime/commit/617153f5854ed707b93a3783f2b95743035460b1)입니다. `main`과 [파일 트리](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/trees/e243504ce9e6cde056ee5866a3275cf84ab685c1?recursive=1)는 같지만 커밋은 다릅니다. 태그는 본문에 인용한 POM의 기준이지 분기점이 아닙니다. |
 
-**최신 여부는 온라인에서 따로 확인합니다.** 보관본에는 일부 브랜치만 있어 `contribution` 유무를 판정할 수 없습니다.
+**제출 준비 직전에 공식 원격을 다시 조회합니다.** 보관본에는 일부 브랜치만 있어 `contribution` 유무를 판정할 수 없습니다. 아래 명령은 저장소 루트에서 새 조회 결과를 저장한 뒤 아래의 오프라인 적용 시험까지 실행합니다. 보관본 경로는 필요에 따라 바꿉니다.
 
 ```sh
-git ls-remote --symref https://github.com/eGovFramework/egovframe-runtime.git \
-  HEAD refs/heads/main refs/heads/contribution refs/heads/5.1.x \
-  refs/tags/v5.1.0-Beta-2 'refs/tags/v5.1.0-Beta-2^{}'
+(
+  set -eu
+  mkdir -p build/phase8/29
+  out=$(mktemp -d build/phase8/29/check-XXXXXXXX)
+  git ls-remote --symref https://github.com/eGovFramework/egovframe-runtime.git \
+    HEAD refs/heads/main refs/heads/contribution refs/heads/5.1.x \
+    refs/tags/v5.1.0-Beta-2 'refs/tags/v5.1.0-Beta-2^{}' > "$out/refs"
+  python3 -m tools.readme_trial --git-dir build/phase5/runtime/objects.git \
+    --remote-refs "$out/refs"
+)
 ```
 
-조회에 실패하거나 위 결과와 다르면 제출 준비를 멈춥니다. [새 원문을 별도 경로에 받아](../upstream/runtime.md#별도-디렉터리에-원문-받기) 대상과 기여 안내, 예시 중복 여부, 삽입 위치와 링크를 재검토합니다. 다른 대상에 이전 시험 결과를 그대로 쓰지 않습니다.
+`--remote-refs`는 조회 결과의 다섯 행을 순서와 관계없이 대조합니다. 기본 브랜치 변경, 같은 트리의 다른 커밋, `contribution` 등장, 행 누락·중복도 불일치입니다. 파일만으로는 조회 시점이나 출처를 보증할 수 없습니다. 조회에 실패하거나 결과가 다르면 제출 준비를 멈추고 [새 원문을 별도 경로에 받아](../upstream/runtime.md#별도-디렉터리에-원문-받기) 대상과 기여 안내, 예시 중복 여부, 삽입 위치와 링크를 재검토합니다.
 
 ## 오프라인 적용 시험
 
@@ -40,7 +47,7 @@ python3 -m tools.readme_trial --git-dir "$dir/objects.git"
 | 변경본 README SHA-256 | `2d8627b5212355f914602ceb02857e559bdd1efe79cbcc5b59fc03a3bb725cea` |
 | 적용 전 → 후 Git 트리 ID | `e243504ce9e6cde056ee5866a3275cf84ab685c1` → `e1549fcd07d7e90aa1b3e9eb149c6c56cd3a0d32` |
 
-시험은 `refs/heads/main`의 커밋과 두 입력 해시를 대조합니다. 전체 트리의 파일 객체 크기를 조회하고 임시 Git 인덱스에 `git read-tree`로 기준을 읽어 `git apply --cached --whitespace=error`로 적용합니다. `git diff-tree -r`로 적용 전후 전체를 비교하고, 변경본이 예시 7줄만 삽입한 원문과 바이트 단위로 같은지 확인합니다. 누락된 객체, 문맥 불일치, 예상 밖의 경로·모드·내용 변경이 있으면 실패합니다.
+보관본의 `refs/heads/main`과 고정 커밋, 적용 전 트리 ID와 두 입력 해시를 대조합니다. 전체 트리의 파일 객체 크기를 조회하고 임시 Git 인덱스에 `git read-tree`로 고정 트리를 읽어 `git apply --cached --whitespace=error`로 적용합니다. **`git diff --cached --check`를 통과했고 적용 후 트리 ID도 위 기준과 일치했습니다.** `git diff-tree -r`로 적용 전후 전체를 비교하고, 변경본이 예시 7줄만 삽입한 원문과 바이트 단위로 같은지 확인합니다. 누락된 객체, 문맥 불일치, 예상 밖의 경로·모드·내용 변경이 있으면 실패합니다.
 
 새 객체와 인덱스는 임시 저장소와 함께 삭제합니다. 위 트리 ID는 파일 상태의 비교값이지 공개 커밋이 아닙니다. 보관본·기존 인덱스·작업 트리를 바꾸거나 네트워크에 접속하지 않습니다. 원격 최신 여부, 화면 표시, 링크 응답, 빌드와 JUnit은 이 시험의 판정 범위가 아닙니다.
 
@@ -49,8 +56,8 @@ python3 -m tools.readme_trial --git-dir "$dir/objects.git"
 ```sh
 (
   set -eu
-  mkdir -p build/phase7/07
-  out=$(mktemp -d build/phase7/07/preview-XXXXXXXX)
+  mkdir -p build/phase8/29
+  out=$(mktemp -d build/phase8/29/preview-XXXXXXXX)
   python3 -m tools.readme_trial --git-dir "$dir/objects.git" --preview > "$out/after.md"
   GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= GIT_NO_REPLACE_OBJECTS=1 \
     git -C "$dir/objects.git" cat-file blob 89b47b26edfc57d2033fe04412ddd9e45960fd31:README.md > "$out/before.md"

@@ -1,5 +1,10 @@
 #!/bin/bash
 set -euo pipefail
+web_sql=
+if [[ ${1-} == --web ]]; then
+    web_sql="$(dirname "$0")/web.sql"
+    shift
+fi
 if (( $# == 0 || EUID == 0 )); then
     echo '일반 사용자로 실행하세요: bash verification/database/mariadb/run.sh 명령 [인자 ...]' >&2
     exit 2
@@ -13,7 +18,7 @@ for program in mariadb-install-db mariadbd mariadb; do
 done
 
 # 표준 입력은 시험 명령에 전달하고, 임시 서버와 명령은 별도 프로세스 그룹으로 관리한다.
-exec python3 -I - "$prefix" "$@" 3<&0 <<'PY'
+exec python3 -I - "$prefix" "$web_sql" "$@" 3<&0 <<'PY'
 import os
 import pwd
 import re
@@ -28,6 +33,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 
 prefix = Path(sys.argv[1])
+web_sql = sys.argv[2]
 admin = pwd.getpwuid(os.geteuid()).pw_name
 if not re.fullmatch(r'[A-Za-z0-9_.-]+', admin):
     sys.exit('소켓 인증에 사용할 로컬 계정 이름을 확인하세요.')
@@ -123,19 +129,40 @@ with tempfile.TemporaryDirectory(dir='/tmp', prefix='egov-mariadb-') as work:
         account = f"'{user}'@'127.0.0.1'"
         sql = f"""CREATE DATABASE {db} CHARACTER SET utf8mb4;
 CREATE USER {account} IDENTIFIED BY '{password}';
-GRANT CREATE, DROP, SELECT, INSERT, UPDATE, DELETE ON {db}.visit TO {account};
 """
+        if web_sql:
+            sql += f"USE {db};\n" + Path(web_sql).read_text(encoding='utf-8')
+            sql += f"""
+SET GLOBAL sql_mode = CONCAT(@@GLOBAL.sql_mode, ',PIPES_AS_CONCAT');
+GRANT SELECT, INSERT, UPDATE, DELETE ON {db}.SAMPLE TO {account};
+GRANT SELECT, UPDATE ON {db}.IDS TO {account};
+"""
+        else:
+            sql += f"GRANT CREATE, DROP, SELECT, INSERT, UPDATE, DELETE ON {db}.visit TO {account};"
         # SQL 오류 메시지에는 비밀번호가 포함될 수 있으므로 출력하지 않는다.
         setup = sp.run(client, cwd=work, env=db_env, input=sql.encode(), timeout=10,
                        stdout=sp.DEVNULL, stderr=sp.DEVNULL)
         if setup.returncode:
             sys.exit('MariaDB 시험 DB·계정·테이블 권한 설정에 실패했습니다.')
         check_running(server)
-        env = dict(os.environ, EGOV_DB_URL=f'jdbc:mariadb://127.0.0.1:{port}/{db}',
-                   EGOV_DB_USER=user, EGOV_DB_PASSWORD=password)
-        with child(sys.argv[2:], env=env, stdin=3) as command:
+        key = 'WEB_DB_' if web_sql else 'EGOV_DB_'
+        env = os.environ.copy()
+        env[key + 'URL'] = f'jdbc:mariadb://127.0.0.1:{port}/{db}'
+        env[key + 'USER'] = user
+        env[key + 'PASSWORD'] = password
+        with child(sys.argv[3:], env=env, stdin=3) as command:
             status = wait(command, server)
             check_running(server)
+        if web_sql and status == 0:
+            audit = sp.run([*client, db], cwd=work, env=db_env, capture_output=True, timeout=10,
+                           input=b"""SELECT GROUP_CONCAT(OP ORDER BY SEQ SEPARATOR ''),
+                                     COUNT(DISTINCT ID), COUNT(DISTINCT NAME),
+                                     MIN(ID), (SELECT COUNT(*) FROM SAMPLE),
+                                     (SELECT ID FROM SAMPLE WHERE ID = 'SAMPLE-00001'),
+                                     (SELECT NEXT_ID FROM IDS WHERE TABLE_NAME = 'SAMPLE') FROM BOARD_AUDIT;""")
+            if audit.returncode or audit.stdout.strip() != b'IUD\t1\t2\tSAMPLE-00115\t1\tSAMPLE-00001\t125':
+                sys.exit('MariaDB에서 같은 글의 등록·제목 변경·삭제 이력 또는 최종 상태가 맞지 않습니다.')
+            print('MariaDB: SAMPLE-00115 등록 → 수정 → 삭제, 초기 글만 유지 · 다음 채번 125 확인')
 
 check_running()
 sys.exit(status if status >= 0 else 128 - status)

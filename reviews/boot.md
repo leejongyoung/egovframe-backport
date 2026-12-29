@@ -1,43 +1,43 @@
 # Spring Boot 지원 경로와 전환 조건
 
-2026-12-29 기준 두 실행환경의 Boot 기준판은 모두 해당 계열의 마지막 OSS 릴리스다. **같은 계열을 유지하려면 센터의 별도 조치 근거나 계약에 따른 지원 범위를 확인해야 한다.** Spring이 공개한 다른 계열의 수정판은 전환 검토 자료이지 표준프레임워크에서 지원하는 대체 버전이 아니다.
+2026-12-29 기준 **센터가 안내한 실행환경 5.1 베타의 Boot는 3.5.16이고, Spring의 OSS 지원이 남은 계열은 4.1.x와 4.2.x다.** [센터의 4.3.2 → 5.1.0 전환 가이드](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=75&bbsId=3&nttId=1824)도 Java 17·Boot 3.5.16·Framework 6.2.19-egov.2를 기준으로 한다. 이 가이드를 따라도 Boot의 OSS 지원은 재개되지 않는다. 반대로 Spring의 Boot 4 전환 안내는 센터의 조합 지원 근거가 아니다.
 
 ## 실행환경별 선택지
 
 | 기준과 공개 지원 종료 근거 | 현행 실행환경 유지 | 같은 계열의 상용 지원 | OSS 지원 계열로 전환 |
 | --- | --- | --- | --- |
-| [4.3.2 POM](https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/pom.xml#L85) · [2.7.18 종료 발표](https://spring.io/blog/2023/11/23/spring-boot-2-7-18-available-now) 2023-11-23 | Java 8·`javax.servlet` 기준을 유지할 때는 신규 8건과 이전 4건의 사용 조건 및 센터 반영 내역을 대조한다. | 2.7.x 지원표상 2029-06까지. 신규 11월분은 2.7.36, 12월분은 2.7.37이 권고에 표시된 동일 계열 수정판이다. | Java 17·Jakarta 이행부터 별도 계획한다. Boot 3은 전환 단계이며 3.5.16에서 멈춰도 OSS 지원은 재개되지 않는다. |
-| [5.1.0-Beta-2 POM](https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/pom.xml#L93) · [3.5.16 종료 발표](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now) 2026-06-25 | Java 17·`jakarta.servlet` 기준으로 신규 11건을 대조한다. 특히 #505의 두 권고를 구분한다. | 3.5.x 지원표상 2032-06까지. 11월분은 3.5.18, 12월분은 3.5.19다. 3.5.18도 12월 두 건의 범위에 든다. | Java 17만으로 충분하지 않다. Framework 7·Servlet 6.1·스타터 변경을 포함해 Boot 4 대응 실행환경을 확인한다. |
+| [4.3.2 POM](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/pom.xml#L85) · [2.7.18 종료 발표](https://spring.io/blog/2023/11/23/spring-boot-2-7-18-available-now) 2023-11-23 | Java 8·`javax.servlet` 기준으로 신규 8건과 이전 4건의 사용 조건 및 센터 반영 내역을 대조한다. | 2.7.x 종료 월은 2029-06. 신규 권고 중 2.7.18에 해당하는 11월분은 2.7.36, 12월분은 2.7.37이 동일 계열 수정판이다. | Java 17·Jakarta 이행과 Boot 4 전환을 나눠 검토한다. |
+| [5.1.0-Beta-2 POM](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L92-L93) · [3.5.16 종료 발표](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now) 2026-06-25 | Java 17·`jakarta.servlet` 기준으로 신규 11건을 대조한다. #505의 두 권고에 대한 답변만으로 나머지를 판정하지 않는다. | 3.5.x 종료 월은 2032-06. 3.5.16에 해당하는 11월분의 수정판은 3.5.18, 12월분은 3.5.19다. | Framework 7·Servlet 6.1·스타터 변경을 포함해 센터가 지원하는 조합이 있는지 확인한다. |
 
 [Spring 지원 정책](https://spring.io/support-policy/)상 Boot 마이너 계열의 지원 기간은 OSS 최소 13개월, 구독 시 최소 25개월이다. 메이저의 마지막 마이너(2.7·3.5 등)에 추가되는 5년은 **Enterprise 전용**이다. [Boot 지원표](https://spring.io/projects/spring-boot#support)와 [공개 데이터](https://spring.io/page-data/projects/spring-boot/page-data.json)의 `ossSupportEnd`·`enterpriseSupportEnd`는 계열별 종료 월이지 특정 패치나 센터 조합의 보장 기한이 아니다. 2.7.x의 OSS 종료 월은 2023-06으로 표시되지만 실제 종료를 명시한 2.7.18 발표는 11월이다.
 
 ## 5.1.0-Beta-2에서 3.5.16 이후 경로 선택
 
-**OSS 지원이 필요하면 4.0.x에서 전환을 끝내지 않는다.** 3.5.16 발표 당시에는 4.0.x·4.1.x를 안내했지만, [4.0.11 발표](https://spring.io/blog/2026/12/17/spring-boot-4-0-11-available-now)는 2026-12-17에 4.0.x의 OSS 종료와 4.1.x·4.2.x 전환을 안내했다.
+3.5.16 발표 당시 Spring은 4.0.x·4.1.x를 안내했지만, [2026-12-17의 4.0.11 발표](https://spring.io/blog/2026/12/17/spring-boot-4-0-11-available-now)에서 4.0.x의 OSS 종료와 4.1.x·4.2.x 전환을 안내했다. **권고의 OSS 수정판과 현재 지원 중인 계열을 구분한다.**
 
 | 계열 | OSS 종료 월 | Enterprise 종료 월 | 선택 조건 |
 | --- | --- | --- | --- |
-| 3.5.x | 2026-06 | 2032-06 | 센터 기준을 유지하면 권고별 반영 공지·배포 좌표를 확인한다. 상용 경로는 계약 자격과 `-egov.N` 혼용 시 지원 범위를 공급자에게 확인한다. |
-| 4.0.x | 2026-12 | 2027-12 | 4.0 전환 지침에 따라 변경점을 분리해 시험하는 단계로 쓴다. 운영 중인 4.0을 유지하려면 별도 지원 근거가 필요하다. |
-| 4.1.x | 2027-07 | 2028-07 | [4.1.4 발표](https://spring.io/blog/2026/12/17/spring-boot-4-1-4-available-now) 기준으로 아래 조합을 비교한다. OSS 기간 안에 다음 계열로 갈 수 있는지 함께 검토한다. |
-| 4.2.x | 2027-12 | 2028-12 | [4.2.1 발표](https://spring.io/blog/2026/12/17/spring-boot-4-2-1-available-now)도 비교 대상이다. 4.1 시험 결과를 그대로 적용하지 않는다. |
+| 3.5.x | 2026-06 | 2032-06 | 센터 경로는 권고별 반영 공지와 배포 좌표가 필요하다. [Enterprise](https://enterprise.spring.io/lts-releases/) 경로는 구독 자격과 `-egov.N` 혼용 시 지원 범위를 공급자에게 확인한다. |
+| 4.0.x | 2026-12 | 2027-12 | #505에서 언급한 4.0.10도 OSS 지원이 끝난 계열이다. 4.0 전환 지침은 변경점 파악에 쓰며, 이 계열로 운영 배포할 필요가 있다는 뜻이 아니다. |
+| 4.1.x | 2027-07 | 2028-07 | [4.1.4 발표](https://spring.io/blog/2026/12/17/spring-boot-4-1-4-available-now) 기준으로 아래 조합과 다음 전환 시점을 검토한다. |
+| 4.2.x | 2027-12 | 2028-12 | [4.2.1 발표](https://spring.io/blog/2026/12/17/spring-boot-4-2-1-available-now) 기준으로 Framework·Security·Batch 등 4.1과 다른 조합을 별도 시험한다. |
 
-3.5.x 유지 근거가 없으면 담당자·재검토일·미확인 권고를 기록하고 전환 시험을 병행한다. 상용판 번호는 공개 권고에서만 대조하며 상용 소스·바이너리·비공개 자료를 반입하거나 재배포하지 않는다. 11월 권고의 4.0.10·4.1.3은 당시 수정판이다. 4.1.4와 4.2.1 발표에는 12월 권고 4건이 실렸다. 채택 시점에 지원표와 해당 계열의 최신 패치 공지를 다시 확인한다.
+3.5.x 유지 근거가 없으면 담당자·재검토일·미확인 권고를 기록하고 전환 시험을 병행한다. 상용판은 [공개 버전 목록](https://enterprise.spring.io/page-data/projects/spring-boot/page-data.json)과 권고의 수정판 표기만 대조한다. 상용 소스·바이너리·비공개 자료는 반입하거나 재배포하지 않는다.
 
 ### 부모 POM과 실행 조건 비교
 
-[센터 스타터 부모](https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/Parent/org.egovframe.boot.starter.parent/pom.xml)는 `spring-boot-starter-parent:3.5.16`을 상속하고 [Spring 버전을 재정의](https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/Parent/org.egovframe.boot.starter.parent/pom.xml#L70-L75)한다. **Boot 버전만 바꾸면 안 된다.** 아래 4.x 두 열은 Spring 원본 BOM의 관리값이며 센터의 대체 BOM이 아니다.
+[FAQ 0944](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944)의 5.1 Boot 예시는 `org.egovframe.boot:egovframe-boot-starter-parent:5.1.0`을 쓴다. [Beta 2의 이 부모](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Parent/org.egovframe.boot.starter.parent/pom.xml#L5-L24)는 `spring-boot-starter-parent:3.5.16`을 상속하고 [Spring 버전을 재정의](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Parent/org.egovframe.boot.starter.parent/pom.xml#L70-L75)한다. 루트의 `spring.boot.version`만으로 앱의 실제 의존성을 판단할 수 없다. 아래 4.x 두 열은 비교용 Spring 원본 BOM이며 센터의 대체 BOM이 아니다.
 
-| 항목 | 센터 5.1 Beta 2 | [4.0.11 BOM](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.0.11/spring-boot-dependencies-4.0.11.pom) | [4.1.4 BOM](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.1.4/spring-boot-dependencies-4.1.4.pom) |
+| 항목 | 센터 5.1 Beta 2 | [4.1.4 BOM](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.1.4/spring-boot-dependencies-4.1.4.pom) | [4.2.1 BOM](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.1/spring-boot-dependencies-4.2.1.pom) |
 | --- | --- | --- | --- |
-| Framework / Security | 6.2.19-egov.2 / 6.5.11-egov.2 | 7.0.12 / 7.0.10 | 7.0.12 / 7.1.4 |
-| Batch / Integration | 5.2.6-egov.2 / 6.5.10-egov.2 | 6.0.7 / 7.0.9 | 6.0.7 / 7.1.4 |
-| Spring Data BOM | 2025.0.13 | 2025.1.10 | 2026.0.4 |
-| 최소 Java / 외부 Servlet 컨테이너 | [3.5 기준 17 / 5.0 이상](https://docs.spring.io/spring-boot/3.5/system-requirements.html) | [17 / 6.1 이상](https://docs.spring.io/spring-boot/4.0/system-requirements.html) | [17 / 6.1 이상](https://docs.spring.io/spring-boot/4.1/system-requirements.html) |
+| Framework / Security | 6.2.19-egov.2 / 6.5.11-egov.2 | 7.0.12 / 7.1.4 | 7.1.1 / 7.2.1 |
+| Batch / Integration | 5.2.6-egov.2 / 6.5.10-egov.2 | 6.0.7 / 7.1.4 | 6.1.1 / 7.2.1 |
+| Spring Data BOM | 2025.0.13 | 2026.0.4 | 2026.1.1 |
+| 최소 Java / 외부 Servlet 컨테이너 | [3.5 기준 17 / 5.0 이상](https://docs.spring.io/spring-boot/3.5/system-requirements.html) | [17 / 6.1 이상](https://docs.spring.io/spring-boot/4.1/system-requirements.html) | [17 / 6.1 이상](https://docs.spring.io/spring-boot/4.2/system-requirements.html) |
 
-- Servlet 행은 Boot 자체의 요구 조건이다. 내장 Tomcat 기준은 3.5의 10.1에서 4.0·4.1의 11.0으로 바뀐다. Java 17과 `jakarta.servlet`이 같아도 Servlet 6.0 전용 WAS는 4.x 요건을 충족하지 않는다.
-- Cloud 사용 시 [센터의 2025.0.3](https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/Parent/org.egovframe.boot.starter.parent/pom.xml#L37)을 그대로 가져가지 않는다. [Spring Cloud 호환표](https://spring.io/projects/spring-cloud)는 3.5에 2025.0.x, 4.0에 2025.1.x를 연결하며 4.1은 2025.1.2부터 표시한다.
-- [4.0 전환 지침](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide)에 따라 이용 가능한 최신 3.5.x에서 폐기 예정 API를 정리한다. Jakarta EE 11과 모듈 분리에 맞춰 MVC 앱의 `spring-boot-starter-webmvc`, `spring-boot-starter-webmvc-test`, 보안 시험의 `spring-boot-starter-security-test` 등 실제 필요한 의존성과 자동 설정을 대조한다. [4.1 변경 사항](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.1-Release-Notes)에 따라 4.0에서 폐기 예고 후 삭제된 API·속성, 이미지 빌드의 `layertools` 사용도 확인한다.
+- Servlet 행은 Boot 자체의 요구 조건이다. 내장 Tomcat 기준은 3.5의 10.1에서 4.1·4.2의 11.0으로 바뀐다. Java 17과 `jakarta.servlet`이 같아도 Servlet 6.0 전용 WAS는 두 후보의 요건을 충족하지 않는다.
+- Cloud 사용 시 [센터의 2025.0.3](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Parent/org.egovframe.boot.starter.parent/pom.xml#L37)도 별도 대조한다. [Spring Cloud 호환표](https://spring.io/projects/spring-cloud)는 Boot 3.5에 2025.0.x, 4.1에 2025.1.2부터의 2025.1.x를 연결한다. [Cloud 2026.0.1 발표](https://spring.io/blog/2026/12/18/spring-cloud-2026-0-1-has-been-released/)는 Boot 4.2.1 기반임을 명시한다.
+- [4.0 전환 지침](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide)에 따라 이용 가능한 최신 3.5.x에서 폐기 예정 API를 정리한다. Jakarta EE 11과 모듈 분리에 맞춰 MVC·보안 스타터와 테스트 의존성, 자동 설정을 대조한다. [4.1](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.1-Release-Notes)에서는 `layertools` 삭제에 따른 이미지 빌드 변경을, [4.2](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.2-Release-Notes)에서는 `RestTemplate` 지원의 폐기 예고와 전달 헤더 설정 변경을 확인한다.
 
 ## 권고 대조표 읽기
 
@@ -47,12 +47,16 @@
 - [CVE-2026-59411](https://spring.io/security/cve-2026-59411/)은 두 기준 중 3.5.16만 해당한다. Cloud Foundry·Servlet·Actuator와 기본 웹 보안의 결합을 확인한다. 즉시 전환이 어렵다면 원문의 자체 보안 구성 대안을 검토하되 적용 전 정상 인가 동작을 검증한다.
 - [CVE-2026-59414](https://spring.io/security/cve-2026-59414/)는 두 기준 모두 해당한다. `EndpointRequest`·`PathRequest` 사용과 경로 처리 기준이 관건이다. 앞 권고의 자체 보안 구성 대안을 이 건에 적용된 조치로 보지 않는다.
 
-## 센터와 확인할 경계
+위 두 권고의 3.5.x 범위는 3.5.0–3.5.17이고, 3.5.18은 Enterprise 전용이다. 당시 OSS 수정판은 4.0.10·4.1.3이다. **3.5.18도** 12월의 [CVE-2026-59463](https://spring.io/security/cve-2026-59463/)·[CVE-2026-59464](https://spring.io/security/cve-2026-59464/) 범위에 들어간다. 이 두 건의 수정판은 3.5.19(Enterprise)와 4.0.11·4.1.4·4.2.1(OSS)이다. 11월 두 건의 반영 여부와 구분해 확인한다.
 
-[실행환경 #408의 2026-09-20 답변](https://github.com/eGovFramework/egovframe-runtime/issues/408#issuecomment-5748071038)은 3.5.16 상향 제안을 차기 버전에 반영할 수 있도록 검토한다는 내용이다. 실제 기준은 위 태그의 POM으로 확인한다. [#181의 답변](https://github.com/eGovFramework/egovframe-runtime/issues/181#issuecomment-3230577867)은 센터 스타터와 예제 안내다. 어느 쪽도 Boot 4 호환이나 후속 보안 조치를 승인한 답변은 아니다.
+## 센터에 확인할 사항
 
-- [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503) (2026-12-20)은 `-egov.N`별 변경 내역·상위 커밋·소스 위치·Maven 저장소 안내 요청이다. Framework·Security에 붙은 `-egov.2`를 Boot의 반영 근거로 쓰지 않는다.
-- [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505) (2026-12-22)는 위 두 Critical 권고의 반영 여부, 3.5.18 상당 백포트 계획과 일정, Boot 4 지원 여부를 묻는다. 확인일 현재 두 이슈 모두 공개 댓글이 없다. 제안 본문의 5.1.0 표기를 이 검토의 Beta 2 태그와 동일시하거나 일정을 추정하지 않는다.
+[11월 17일 배포 공지](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)와 [11월 26일 베타 안내](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1975)는 5.1 베타의 Boot 3.5.16 지원을 명시한다. [#408 답변](https://github.com/eGovFramework/egovframe-runtime/issues/408#issuecomment-5748071038)은 상향 제안 검토, [#181 답변](https://github.com/eGovFramework/egovframe-runtime/issues/181#issuecomment-3230577867)은 스타터와 예제 안내다. 어느 쪽도 후속 권고의 조치 내역이나 Boot 4 지원 일정은 아니다.
+
+[#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)는 12월 22일 등록된 제안으로 확인일 현재 [공개 댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/comments)이 없다. [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)의 자체 빌드 출처 요청이나 다른 모듈의 `-egov.2` 표기를 Boot 조치 근거로 쓰지 않는다. [센터 공지](https://www.egovframe.go.kr/home/ntt/nttList.do?menuNo=74&bbsId=6)와 [기술지원 → 묻고 답하기](https://www.egovframe.go.kr/home/sub.do?menuNo=69)에서 다음을 구분해 확인한다.
+
+- **3.5.x 유지:** [Beta 2](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)와 후속 배포별로 권고가 반영된 모듈·버전, 적용 조건과 임시 지침은 무엇인가? 별도 백포트 계획과 일정이 공지됐는가? 부모 POM의 `5.1.0`만으로 정식판이나 조치 여부를 추정하지 않는다.
+- **4.x 전환:** 센터가 지원하는 실행환경·스타터·Boot 마이너·외부 WAS 조합과 전환 가이드가 있는가? [표준프레임워크 5.x 지원 종료 월](../compatibility/support.md)은 Boot 4 지원 개시일이나 3.5.x 패치 제공 기한이 아니다.
 
 ## 전환 승인 전 확인 사항
 
