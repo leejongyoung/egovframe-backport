@@ -16,6 +16,12 @@
 
 322개 모듈의 [수정 소스 출처 단서](origins.md)와 [재배포 전 귀속 고지 점검표](attribution.md)는 POM과 소스·바이너리를 함께 봅니다. 위 파일명 통계 대신 해당 GAV의 근거와 미확인 항목을 확인하세요.
 
+## 제품별 공개 원본
+
+[Spring Framework](framework.md) · [Spring Security](security.md) · [Spring Integration](integration.md) · [Micrometer](micrometer.md)
+
+각 제품의 공개 태그는 비교 기준입니다. 같은 버전 접두사나 매니페스트의 리비전만으로 센터 수정본의 커밋을 확정하지 마세요. [모듈별 이용 조건 검토](rights.md)에서 미확인 항목을 찾고, [빌드 환경 명세](../artifacts/build-environment.md)와 [공급자에게 확인할 질문](../contribution/supplier.md)을 대조합니다.
+
 ## 로컬 캐시 대조
 
 저장소 루트에서 Python 3.12 이상으로 실행합니다. Maven을 호출하거나 파일을 내려받지 않습니다.

@@ -106,10 +106,12 @@ def main() -> None:
     args.screenshots.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome")
-        page = browser.new_page(locale="ko-KR", viewport={"width": 1440, "height": 1000}, service_workers="block")
-        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(ROOT) else route.abort())
-        board(page, args.screenshots)
-        browser.close()
+        try:
+            page = browser.new_page(locale="ko-KR", viewport={"width": 1440, "height": 1000}, service_workers="block")
+            page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(ROOT) else route.abort())
+            board(page, args.screenshots)
+        finally:
+            browser.close()
 
 
 if __name__ == "__main__":

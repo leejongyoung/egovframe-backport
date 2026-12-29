@@ -6,7 +6,11 @@
 
 [웹 예제 원본 `6e2493d4`](https://github.com/eGovFramework/egovframe-web-sample/tree/6e2493d4854118c4e36887424a53c361cc6a77f5)는 최신 릴리스 태그 `v5.0.0`과 별개다. [버전 비교](versions.md)에서 부모 POM, 시험 클래스 경로와 WAR에 포함되는 파일의 차이를 확인한다. 이 개발본은 **보조 POM, Servlet 버전 재정의, 시험 JVM 분리 옵션 없이** 빌드한다.
 
-5.1.0 부모 POM과 MVC 모듈 POM을 HTTP로 직접 조회했을 때 `400 Request Blocked`가 반환됐다. 이 응답으로 미배포를 단정하지 않는다. 아래는 센터에서 배포한 5.1.0 바이너리를 사용했다고 가정하지 않고, [고정 실행환경 원본](../../upstream/runtime.md)으로 부모와 필요한 모듈을 먼저 만들어 전용 로컬 Maven 저장소에만 설치하는 방법이다.
+**센터 배포 파일로 검증할 때는 [주간 웹 검증](weekly.md)을 따른다.** 2026-12-29 HTTPS로 조회한 센터의 웹 부모·실행환경 루트·MVC POM 세 개는 [고정 실행환경 원본](../../upstream/runtime.md)의 각 POM과 바이트가 같았다. [센터 파일 관측값](center.csv)의 `path`는 [공식 Maven 저장소](https://maven.egovframe.go.kr/maven/) 아래의 경로다. `tools.web_compatibility --repository`는 별도 캐시의 POM 3개·실행환경 JAR 9개를 대조하고, 이 JAR들이 실제 시험 경로에 있는지와 WAR의 바이트를 확인한다. WAR의 `-egov.N` JAR은 [기존 원장](../../artifacts/checksums.csv)과 비교한다. 파일이 바뀌면 기존 값을 자동 갱신하지 않는다.
+
+### 소스 빌드와 구분하기
+
+앞선 웹 조회에서 부모·MVC POM이 `400 Request Blocked`를 반환했을 때는 실행환경 원본으로 부모와 필요한 모듈을 먼저 만들어 전용 로컬 저장소에만 설치했다. 아래 절차에는 `--repository`를 붙이지 않는다. 두 방법은 **서로 다른 새 캐시**에서 실행해야 하며, POM이 일치해도 로컬 JAR과 센터 JAR이 같은 것은 아니다.
 
 ### 실행환경과 예제 빌드
 

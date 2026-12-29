@@ -2,13 +2,14 @@
 
 [검토 대기열](../advisories/triage.md)에서 버전과 BOM이 일치한 **후보**만 대상으로 한다. 원문에서 확인할 조건과 유지보수자가 볼 자료를 계열별로 분리한다. 서비스 환경을 조회하지 않으며 이 표로 실제 노출이나 패치 적용을 판정하지 않는다.
 
-| 제품 | 공개 권고 | 4.3.2 | 5.1.0-Beta-2 | 사용 조건·확인 사항 |
-| --- | ---: | ---: | ---: | --- |
-| [Framework](framework.md) | 19 | 16 | 19 | [근거](framework.csv) |
-| [Security](security.md) | 4 | 4 | 4 | [근거](security.csv) |
-| [Integration](integration.md) | 15 | 11 | 15 | [근거](integration.csv) |
+| 제품 | 공개 권고 | 4.3.2 | 5.1.0-Beta-2 | 검토 단위 | 배정할 때 찾을 역할과 확인 자료 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [Framework](framework.md) | 19 | 16 | 19 | 35 | 애플리케이션 구성 담당자 · [바인딩·웹 처리·메시징 등 기능별 설정](framework.csv) |
+| [Security](security.md) | 4 | 4 | 4 | 8 | 인증·인가 설정 담당자 · [인증 방식·접근 정책·클라이언트 등록 정보 처리](security.csv) |
+| [Integration](integration.md) | 15 | 11 | 15 | 26 | 메시지 연계 담당자 · [어댑터·메시지 흐름·저장소 구성](integration.csv) |
+| 합계 | **38** | **31** | **38** | **69** | |
 
-두 계열에 공통인 31건은 각각 검토한다. 따라서 38개 권고에 69개 검토 단위가 있다. [Boot 지원 경로](boot.md)와 [Boot 대조표](boot.csv)는 별도다. 이전 조치 대조는 [기존 이력](../history/README.md)을 사용한다.
+두 계열에 공통인 31건은 각각 검토한다. 나머지 7건은 `5.1.0-Beta-2`만 대상이다. [Boot 지원 경로](boot.md)와 [Boot 대조표](boot.csv)는 별도다. 이전 조치 대조는 [기존 이력](../history/README.md)을 사용한다.
 
 ## 담당자별로 나눠 보기
 
@@ -16,14 +17,20 @@
 
 ```sh
 python3 -m tools.reviews check
-python3 -m tools.review_queue --output build/phase4/review-queue.csv
+python3 -m tools.review_queue --output build/phase4/review-queue.csv --scope-output build/phase6/review-scope.csv
 ```
+
+**먼저 `review-scope.csv`에서 제품과 역할을 고른다.** [공개 권고 원장](../advisories/egov.3.csv)의 핵심 후보를 제품 → 공개 등급(높은 순) → CVE 순으로 한 권고당 한 행씩 모은다. `role`은 필요한 업무 지식에 따른 추천 역할이지 실제 배정이나 승인이 아니다. `--scope-output`을 생략하면 기존 대기열만 만든다.
+
+- `units`는 `lines`에 나열한 대상 계열 수다. `advisory`는 Spring 공개 원문, `evidence`는 `(cve, line)`으로 찾을 제품별 조건표다.
+- `_43`은 `4.3.2`, `_51`은 `5.1.0-Beta-2`다. 각 계열의 상태(`state`), 관리 버전(`version`), 모듈(`modules`), 버전 근거(`version_source`), 확인할 질문(`check`)을 따로 읽는다. **빈 계열은 대상이 아니며 `pending`은 대상이지만 상태 기록이 없는 경우**다.
+- 예를 들어 [CVE-2026-59394](https://spring.io/security/cve-2026-59394/)는 `5.1.0-Beta-2` 한 건만 대기열에서 찾는다. [CVE-2026-59331](https://spring.io/security/cve-2026-59331/)은 같은 인증 설정을 묻더라도 두 계열의 버전과 근거를 각각 대조한다.
 
 `review-queue.csv`는 **완료·보류를 포함한 전체 검토 단위**를 실행환경 → 제품 → 공개 등급(높은 순) → CVE 순으로 보여 준다. `line`과 `project`로 담당 범위를 좁히고 `state`로 다음 작업을 고른다. 새 권고를 수집하는 [주간 대조표](../advisories/triage.md)와는 다르다. 출력은 `build/` 아래의 UTF-8 CSV로만 만든다. 표 계산기에서는 모든 열을 텍스트로 가져온다.
 
 - `version`, `modules`, `range`, `fixes`, `version_source`는 [권고 원장](../advisories/egov.3.csv)에서 해당 계열의 값만 가져온다. `version_source`는 버전 근거이지 담당자의 검토 기록이 아니다.
 - `condition`, `check`, `advisory`는 위 제품별 근거에서 가져온다. `state`, `reason`, `source`는 [decisions.csv](decisions.csv)에서 같은 `(cve, line)`으로만 연결한다. 기록이 없으면 `pending`과 빈 근거 두 칸으로 표시한다.
-- 출력 파일은 조회용이다. 수정·커밋하거나 원장으로 다시 가져오지 않는다. 같은 입력으로 다시 만들면 같은 결과가 나온다. 검사가 실패하면 이전 출력은 최신 자료가 아니므로 원장부터 바로잡고 다시 실행한다.
+- 두 출력 파일은 같은 원장에서 만든 조회용 자료다. 수정·커밋하거나 원장으로 다시 가져오지 않는다. 같은 입력으로 다시 만들면 같은 결과가 나온다. 검사가 실패하면 이전 출력은 최신 자료가 아니므로 원장부터 바로잡고 다시 실행한다.
 
 ## 한 건을 맡고 승인하기
 

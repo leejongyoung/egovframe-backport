@@ -67,13 +67,15 @@ def report(source):
     baselines = [run for run in plan if run.scope == 'baseline']
     common = inventory(PROJECT)
     tomcat = inventory(PROJECT / 'tomcat')
+    database = inventory(PROJECT / 'database')
     rows = []
     for run in plan:
         row, ok = test_row(run, common)
         rows.append(('공통', row, ok, run.scope != 'excluded'))
     for baseline in baselines:
         sample = inventory(PROJECT / 'sample', baseline.profile)
-        for module, label, suites in [('tomcat', 'Tomcat', tomcat), ('sample', '공식 예제 일부', sample)]:
+        for module, label, suites in [('tomcat', 'Tomcat', tomcat), ('database', 'H2·HSQLDB', database),
+                                      ('sample', '공식 예제 일부', sample)]:
             run = matrix.Run(baseline.line, baseline.profile, baseline.test_jdk, baseline.target,
                              baseline.servlet_api, baseline.scope)
             run.collect(source, directory=f'{module}-{run.profile}', required=suites.keys())

@@ -1,0 +1,13 @@
+path,sha256,bytes
+org/egovframe/web/egovframe-web-config-parent/5.1.0/egovframe-web-config-parent-5.1.0.pom,4a3ec428d6572a457a0640b3b225ef3e11980ab74a8459f0da3b395184da5531,65871
+org/egovframe/rte/egovframe-rte-root/5.1.0/egovframe-rte-root-5.1.0.pom,f687c2a674d0436f02fe762e0d9034251d6c7894a0bd7d96870a78b0c78bc907,56804
+org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.pom,ad9fa32acf4e56aaa13ea685afb0f9fb4a4c934663d13d893fceb84e25926df6,5578
+org/egovframe/rte/egovframe-rte-fdl-cmmn/5.1.0/egovframe-rte-fdl-cmmn-5.1.0.jar,46d395024387bebd1f2a163d84801d5812b3a7af7e9b51f12514f766c3c8d7dd,55457
+org/egovframe/rte/egovframe-rte-fdl-filehandling/5.1.0/egovframe-rte-fdl-filehandling-5.1.0.jar,846eb93fec0eb8905eb0e0fdcd4cf7e189cdf75ad455ac4bcc8462b0fda2c47d,48640
+org/egovframe/rte/egovframe-rte-fdl-idgnr/5.1.0/egovframe-rte-fdl-idgnr-5.1.0.jar,14dce47b0a789e6b307ac8d60469fa575a1301dafa80300253cc086b0f49226d,32079
+org/egovframe/rte/egovframe-rte-fdl-logging/5.1.0/egovframe-rte-fdl-logging-5.1.0.jar,6c0139ca2c12b0fb39fe99dc4977c6437952862f13af87bb3a659e724e8bccc1,7971
+org/egovframe/rte/egovframe-rte-fdl-property/5.1.0/egovframe-rte-fdl-property-5.1.0.jar,d109e895d6cfa616994f2a0ad9704c36103214ab6fd4ee3546f3e1c15489807e,15807
+org/egovframe/rte/egovframe-rte-fdl-string/5.1.0/egovframe-rte-fdl-string-5.1.0.jar,d4b70b6de4b53aa51eabae33fbdb68ec3d41d94fcd3936e15e8d7545f166b352,35474
+org/egovframe/rte/egovframe-rte-psl-dataaccess/5.1.0/egovframe-rte-psl-dataaccess-5.1.0.jar,d4507cbb06639370bce8cc1a5efbe1807c351b8aea47f5c819904352c1dcda29,46908
+org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.jar,6b7bd0bbfd2a32aea4eba0a1e229873bbb4ac378b41b2e8fac408eb94449f512,63743
+org/egovframe/rte/egovframe-rte-ptl-reactive/5.1.0/egovframe-rte-ptl-reactive-5.1.0.jar,dc7587e74e849628a0a950d1e3b87f780a0471577df735769784580badfd51e9,41207

@@ -11,6 +11,8 @@ from .phase2 import rows
 
 LEDGER = 'contribution/document-reviews.csv'
 PR = 'contribution/readme-pr.md'
+LETTER = 'contribution/center-letter.md'
+SEPARATE = (PR, LETTER)
 FIELDS = ('recorded_at', 'document', 'sha256', 'state', 'reviewer', 'reason', 'checksum')
 STATES = ('reviewing', 'changes-requested', 'deferred', 'approved')
 TIME = '%Y-%m-%dT%H:%M:%S.%fZ'
@@ -24,7 +26,7 @@ def regular_file(root, name):
 
 
 def digest(root, document):
-    if document not in submission.DRAFTS and document != PR:
+    if document not in submission.DRAFTS and document not in SEPARATE:
         raise ValueError(f'검토 대상이 아닙니다: {document}')
     path = regular_file(root, document)
     with path.open('rb') as stream:
@@ -44,7 +46,7 @@ def checksum(row, previous):
         raise ValueError('검토 기록에 빈 값, 앞뒤 공백 또는 제어 문자가 있습니다.')
     if len(row['reviewer']) > 64 or len(row['reason']) > 1024:
         raise ValueError('검토자는 64자, 판단 이유는 1024자 이내로 기록하세요.')
-    if row['document'] not in submission.DRAFTS and row['document'] != PR:
+    if row['document'] not in submission.DRAFTS and row['document'] not in SEPARATE:
         raise ValueError('검토 대상이 아닌 문서입니다.')
     if row['state'] not in STATES or not re.fullmatch('[a-f0-9]{64}', row['sha256']):
         raise ValueError('검토 상태 또는 문서 SHA-256 오류')
@@ -97,7 +99,7 @@ def record(root, document, state, sha256, reviewer, reason):
 
 def check(root, document=None):
     latest = {row['document']: row for row in history(root)}
-    for name in (document,) if document else (*submission.DRAFTS, PR):
+    for name in (document,) if document else (*submission.DRAFTS, *SEPARATE):
         current = digest(root, name)
         decision = latest.get(name)
         stale = decision is not None and decision['sha256'] != current
@@ -108,7 +110,7 @@ def check(root, document=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest='command', required=True)
-    documents = (*submission.DRAFTS, PR)
+    documents = (*submission.DRAFTS, *SEPARATE)
     status = commands.add_parser('check', help='현재 상태 대조', allow_abbrev=False)
     status.add_argument('document', nargs='?', choices=documents)
     status.add_argument('--require-approved', action='store_true', help='미승인 문서가 있으면 실패')

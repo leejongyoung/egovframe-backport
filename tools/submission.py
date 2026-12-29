@@ -13,7 +13,7 @@ MAX_DRAFT = 64 * 1024
 # 초안의 경로와 바이트만 고정하며 검토자 승인을 뜻하지 않는다.
 DRAFTS = {
     'contribution/issue-503.md': '6d97afab96ac462e42e664a566b1ccbebe95983fb0c57aeefc73814c6b66f358',
-    'contribution/issue-505.md': '0be195dc8dcbb0852bd2377f650da4b1aa0a7b27305a0278d4466e6a1d4e1b98',
+    'contribution/issue-505.md': 'db933c1776f03c0562a039be7f531099c67ac314b05447f0c71ed8c7a130b91b',
     'contribution/brief.ko.md': '23a9d4fe88c0e5e8eb1b6545d2903f6a67b5e7ea1baaa0cc0db0bc5cdf786b60',
     'contribution/brief.en.md': 'f388b6059bbecd1a232d50848cf619f12977abef43dd8d2dd5d900e5d8c36c32',
     'contribution/runtime-readme.patch': '75789e4a1e243856ee87693ad725f84f2082504df3b49532e62656d11f4e5c9e',

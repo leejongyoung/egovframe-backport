@@ -12,6 +12,7 @@
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <maven.install.skip>true</maven.install.skip>
     <maven.deploy.skip>true</maven.deploy.skip>
+    <tomcat.output>${project.basedir}/target</tomcat.output>
     <line43.active>false</line43.active>
     <line51.active>false</line51.active>
     <selected.lines>${line43.active}:${line51.active}</selected.lines>
@@ -99,6 +100,7 @@
   </dependencies>
 
   <build>
+    <directory>${tomcat.output}</directory>
     <plugins>
       <plugin>
         <artifactId>maven-clean-plugin</artifactId>

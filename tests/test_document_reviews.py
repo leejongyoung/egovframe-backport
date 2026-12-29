@@ -22,7 +22,7 @@ class DocumentReviewTests(unittest.TestCase):
         self.first = 'contribution/issue-503.md'
         self.second = 'contribution/issue-505.md'
         self.sha = hashlib.sha256(b'draft').hexdigest()
-        for name in (self.first, self.second, reviews.PR):
+        for name in (self.first, self.second, *reviews.SEPARATE):
             (self.root / name).write_bytes(b'draft')
         self.pins = {self.first: self.sha, self.second: self.sha}
         self.enterContext(patch.object(submission, 'DRAFTS', self.pins))
@@ -43,7 +43,8 @@ class DocumentReviewTests(unittest.TestCase):
     def test_same_bytes_do_not_transfer_approval_and_later_decision_supersedes_it(self):
         self.decide('approved')
         first = self.ledger.read_bytes()
-        self.assertEqual(self.status(), {self.first: 'approved', self.second: 'pending', reviews.PR: 'pending'})
+        self.assertEqual(self.status(), {self.first: 'approved', self.second: 'pending',
+                                         reviews.PR: 'pending', reviews.LETTER: 'pending'})
         self.decide('changes-requested')
         self.assertTrue(self.ledger.read_bytes().startswith(first))
         self.assertEqual(self.status()[self.first], 'changes-requested')
@@ -116,7 +117,7 @@ class DocumentReviewTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), before)
 
     def test_cli_gate_is_scoped_and_history_includes_superseded_decisions(self):
-        self.assertIn('미승인 문서 3건', self.cli('check'))
+        self.assertIn(f'미승인 문서 {len(self.status())}건', self.cli('check'))
         self.assertIn('과거 결정 0건', self.cli('history'))
         self.cli('record', self.first, 'reviewing', '--sha256', self.sha, '--reviewer', 'reviewer',
                  '--reason', '대조 중')

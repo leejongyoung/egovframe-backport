@@ -67,19 +67,21 @@ def run(integrations):
             sbom.save(folder, source.name, sbom.resolved(line, classpath, Path.home() / '.m2/repository'))
             provenance.save(folder / f'receipt-{line}.json', provenance.receipt(ROOT, line, source))
             if integrations:
-                for project, target in [('tomcat', Path('target')), ('sample', Path('target') / profile)]:
+                for project in ('tomcat', 'database', 'sample'):
+                    target = Path('target') / profile if project == 'sample' else Path('target')
                     print(f'\n== {project}-{profile} ==', flush=True)
                     subprocess.run(maven, cwd=PROJECT / project, env=env, check=True)
                     copy_results(PROJECT / project / target / 'surefire-reports', output / f'{project}-{profile}')
     module, filename = ('tools.verification_summary', 'summary.md') if integrations else ('tools.matrix', 'matrix.md')
     subprocess.run([sys.executable, '-m', module, '--input', output,
                     '--output', output / filename], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, '-m', 'tools.classpath_parity', '--input', output], cwd=ROOT, check=True)
     print(f'검증 보고서: {(output / filename).relative_to(ROOT)}')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--integrations', action='store_true', help='기준 JVM에서 Tomcat·예제도 실행하고 통합 보고서 생성')
+    parser.add_argument('--integrations', action='store_true', help='기준 JVM에서 Tomcat·DB·예제도 실행하고 통합 보고서 생성')
     args = parser.parse_args()
     try:
         run(args.integrations)

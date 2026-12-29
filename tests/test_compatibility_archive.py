@@ -42,7 +42,7 @@ class CompatibilityArchiveTests(unittest.TestCase):
         after, ok = verification_summary.report(self.source)
         self.assertFalse(ok)
         self.assertEqual(after, before)
-        self.assertIn('시험 조합 9/11 통과', after)
+        self.assertEqual(after.count('| 미통과:'), 2)
 
     def test_stale_green_report_cannot_retain_missing_tests_or_mismatched_receipts(self):
         green, passed = verification_summary.report(self.source)

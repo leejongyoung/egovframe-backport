@@ -1,11 +1,11 @@
-"""검토용 ZIP 원문과 별도 README PR 문안의 공개 범위를 오프라인으로 점검한다."""
+"""검토용 ZIP 원문, 별도 README PR 문안과 센터 문의문의 공개 범위를 오프라인으로 점검한다."""
 
 import argparse
 import re
 from pathlib import Path
 
 from . import briefs, catalog, submission
-from .document_reviews import PR, regular_file
+from .document_reviews import LETTER, PR, SEPARATE, regular_file
 
 PATCH = 'contribution/runtime-readme.patch'
 MAIN = f'{briefs.RUNTIME}/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31'
@@ -18,15 +18,16 @@ LINKS = {
     'contribution/brief.en.md': BRIEF_LINKS,
     'contribution/issue-503.md': {*briefs.EXAMPLE, SETUP, f'{briefs.ARTIFACT}.jar'},
     'contribution/issue-505.md': {
-        f'{briefs.RUNTIME}/issues/505', f'{briefs.POM}#L73-L93',
+        f'{briefs.POM}#L73-L93',
         f'{MAIN}/README.md#L152', f'{MAIN}/Parent/org.egovframe.boot.starter.parent/pom.xml#L21-L25',
         'https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now',
-        'https://spring.io/projects/spring-boot#support', 'https://spring.io/support-policy/',
+        'https://spring.io/support-policy/',
         'https://spring.io/blog/2026/12/17/spring-boot-4-0-11-available-now',
         'https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide',
-        *(f'https://spring.io/security/cve-2026-{number}/' for number in (59411, 59414, 59463, 59464)),
+        *(f'https://spring.io/security/cve-2026-{number}/' for number in (59411, 59414)),
     },
     PR: {f'{briefs.RUNTIME}/issues/503', f'{MAIN}/README.md#L127-L154', SETUP},
+    LETTER: {*briefs.EXAMPLE, SETUP, f'{briefs.ARTIFACT}.jar', f'{briefs.RUNTIME}/issues/503'},
 }
 
 # 인라인 링크를 걷어낸 본문에서는 경로·다른 링크 표기·저장소 식별자를 허용하지 않는다.
@@ -79,9 +80,9 @@ def check_text(name, text):
 
 
 def check(root=catalog.ROOT, archive=None):
-    if submission.DRAFTS.keys() != LINKS.keys() - {PR}:
+    if submission.DRAFTS.keys() != LINKS.keys() - set(SEPARATE):
         raise ValueError('ZIP 원문 목록과 문서별 공개 범위가 다릅니다.')
-    for name in (*submission.DRAFTS, PR):
+    for name in (*submission.DRAFTS, *SEPARATE):
         with regular_file(root, name).open('rb') as stream:
             data = stream.read(submission.MAX_DRAFT + 1)
         if len(data) > submission.MAX_DRAFT:
@@ -102,7 +103,7 @@ def main():
     except (OSError, ValueError) as exc:
         parser.exit(1, f'공개 범위 점검 실패: {exc}\n')
     status = '전달본 일치' if args.verify else '전달본 미대조'
-    print(f'ZIP 원문 {len(submission.DRAFTS)}개({status}) · PR 문안 별도 점검 · PDF 미검사 · 공개 승인 아님')
+    print(f'ZIP 원문 {len(submission.DRAFTS)}개({status}) · PR 문안·센터 문의문 별도 점검 · PDF 미검사 · 공개 승인 아님')
 
 
 if __name__ == '__main__':

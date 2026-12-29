@@ -19,10 +19,13 @@ python3 -m tools.verification_summary --input "$ROOT" --output "$ROOT/summary.md
 | --- | --- |
 | `line43-jdk8-maven/` 등 [JDK 계획](jdks.csv)의 기준·탐색 디렉터리 | 공통 회귀 시험 7개 조합의 `TEST-*.xml` |
 | `tomcat-line43/`, `tomcat-line51/` | 기준 JDK에서 실행한 [Tomcat 시험](tomcat/README.md)의 `TEST-*.xml` |
+| `database-line43/`, `database-line51/` | 기준 JDK에서 [H2와 HSQLDB](database/README.md)를 함께 시험한 `TEST-*.xml` |
 | `sample-line43/`, `sample-line51/` | 기준 JDK에서 실행한 [공식 예제 일부](sample/README.md)의 `TEST-*.xml` |
 | `sbom/verification-resolved-{실행환경}.cdx.json`, `sbom/receipt-{실행환경}.json` | `4.3.2`, `5.1.0-Beta-2` 각각의 기준 Maven 시험 클래스 경로와 [빌드 영수증](../artifacts/integrity.md) |
 
 XML은 각 디렉터리 아래를 재귀적으로 읽습니다. 이전 실행의 파일을 섞으면 중복되거나 다른 실행의 결과를 잘못 대조할 수 있습니다. 파일만으로 동일 실행 여부를 증명하지는 못합니다.
+
+검증 대상은 공통 7개와 두 계열의 Tomcat·DB·렌더러 각 2개로 총 13개 조합입니다. DB 시험 도입 전의 11개 조합 기록은 그때의 코드로만 재집계합니다. Maven과 Gradle의 [의존성 대조](parity.md)는 이 집계와 별도로 통과해야 합니다.
 
 ## 미통과일 때
 

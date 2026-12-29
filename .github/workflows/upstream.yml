@@ -41,6 +41,22 @@ jobs:
           else
             echo '비교할 이전 관측이 없어 릴리스·공지 목록만 기록했습니다.' >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Compare the official runtime branch, tree and release names with the reviewed baseline
+        run: |
+          python3 -m tools.runtime_watch --online > build/observed/runtime.json
+          jq -r '"실행환경 `\(.head.commit)` · 모듈 \(.changes.modules | length)개 · 문서 \(.changes.documents | length)개 변경"' \
+            build/observed/runtime.json >> "$GITHUB_STEP_SUMMARY"
+          if jq -e 'any(.drift[]; . == true or (type == "array" and length > 0))' build/observed/runtime.json > /dev/null; then
+            echo '::warning::실행환경의 기준과 달라졌습니다. runtime.json을 검토하세요.'
+          fi
+      - name: Compare official notice and FAQ entries without changing reviewed evidence
+        run: |
+          report=build/observed/notice-drift.json
+          python3 -m tools.notice_drift --online > "$report"
+          jq -er '"공지: \(.notice.status) · FAQ: \(.faq.status) · 기존 차이: \(.reviewed.status)"' "$report" >> "$GITHUB_STEP_SUMMARY"
+          if jq -e '.notice.status != "unchanged" or .faq.status != "unchanged" or .reviewed.status != "retained"' "$report" >/dev/null; then
+            echo "::warning::공지·FAQ 조치 목록 변경 또는 조회 미확인 — notice-drift.json을 수동 대조하세요."
+          fi
       - name: Compare Maven files with the locked ledger
         run: |
           current=$(python3 -m tools.maven_changes snapshot --history build/observed --online)

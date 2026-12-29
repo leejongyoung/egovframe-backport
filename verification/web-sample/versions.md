@@ -14,7 +14,7 @@
 | Compiler / Surefire / WAR | 3.14.0 / 3.5.2 / 3.4.0 | 3.16.0 / 3.6.0 / 3.5.1 |
 | Javadoc / PMD | 3.11.2 / 3.26.0 | 3.12.0 / 3.28.0 |
 
-5.1.0의 [웹 부모](https://maven.egovframe.go.kr/maven/org/egovframe/web/egovframe-web-config-parent/5.1.0/egovframe-web-config-parent-5.1.0.pom)와 [MVC 모듈](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.pom) POM 조회는 HTTP 400이었다. 이 응답으로 배포 여부를 단정할 수 없다. 개발본 열은 [고정한 실행환경 소스](../../upstream/runtime.md)에서 부모와 필요한 실행환경 모듈을 전용 로컬 저장소에 설치하는 조건이다. Maven 배포물과 동일하다고 가정하지 않는다.
+5.1.0의 [웹 부모](https://maven.egovframe.go.kr/maven/org/egovframe/web/egovframe-web-config-parent/5.1.0/egovframe-web-config-parent-5.1.0.pom)와 [MVC 모듈](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.pom)은 최초 웹 조회에서 HTTP 400을 반환했다. 2026-12-29 별도 HTTPS GET으로 받은 두 POM과 실행환경 루트 POM은 [고정한 실행환경 소스](../../upstream/runtime.md)와 각각 일치했다. [센터 관측값](center.csv)은 소스에서 직접 만든 JAR과 구분한다.
 
 ## 직접 의존성의 버전과 범위
 

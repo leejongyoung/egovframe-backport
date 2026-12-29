@@ -6,7 +6,7 @@
 
 [예약 작업](../.github/workflows/upstream.yml)은 월요일 07:17 KST 또는 수동으로 실행합니다. 같은 워크플로의 `main` 최근 성공 실행에서 보관 중인 `upstream-observations`가 있으면 목록과 [Maven 관측 기록](../artifacts/changes.md)을 대조합니다. 첫 실행이거나 보관 기한이 지나면 현재 목록을 수집하고 이전 자료가 없다고 표시합니다. 별도 승인 없이 원장이나 저장소 파일을 수정하지 않습니다.
 
-새 비공개 산출물은 30일 보관합니다. `releases.json`은 수집한 목록, `changes.json`은 두 시점이 있을 때만 만드는 차이입니다. GitHub 작업 요약은 공개 제목 원문 대신 출처별 개수를 보여 줍니다.
+새 비공개 산출물은 30일 보관합니다. `releases.json`은 수집한 목록, `changes.json`은 두 시점이 있을 때만 만드는 차이입니다. 목록 집계와 별도로 `runtime.json`은 [실행환경 트리·태그](runtime.md)를, `notice-drift.json`은 [공지·FAQ 조치 목록](../history/reconciliation.md)을 검토 기준과 대조합니다. 게시판에서 상세 링크를 따라가는 대신 고정 URL 두 곳의 조치 항목만 확인합니다. GitHub 작업 요약에는 원문 대신 개수와 대조 상태를 남깁니다. 항목 변경이나 조회 실패 경고는 사람이 검토하며 원장 수정이나 신규 릴리스 판정을 뜻하지 않습니다.
 
 ## 수집과 비교
 

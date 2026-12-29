@@ -87,8 +87,10 @@ public class TomcatTest {
         boolean line43 = "4.3.2".equals(line);
         assertTrue("egov.line=" + line, line43 || "5.1.0-Beta-2".equals(line));
         assertEquals(line43 ? "1.8" : "17", System.getProperty("java.specification.version"));
-        assertEquals(System.getProperty("egov.framework"), SERVLET.getClass().getPackage().getImplementationVersion());
-        assertEquals("Apache Tomcat/" + System.getProperty("tomcat.version"), SERVLET.getServletContext().getServerInfo());
+        String spring = SERVLET.getClass().getPackage().getImplementationVersion();
+        String server = SERVLET.getServletContext().getServerInfo();
+        assertEquals(System.getProperty("egov.framework"), spring);
+        assertEquals("Apache Tomcat/" + System.getProperty("tomcat.version"), server);
         assertEquals(line43 ? 4 : 6, SERVLET.getServletContext().getMajorVersion());
         assertEquals(0, SERVLET.getServletContext().getMinorVersion());
         String api = line43 ? "javax.servlet.Servlet" : "jakarta.servlet.Servlet";
@@ -96,6 +98,7 @@ public class TomcatTest {
         ClassLoader loader = SERVLET.getClass().getClassLoader();
         assertTrue(api, Class.forName(api, false, loader).isInstance(SERVLET));
         assertNull(other, loader.getResource(other));
+        System.out.println("EGOV_TOMCAT_RUNTIME " + server + " " + spring);
     }
 
     @Test
