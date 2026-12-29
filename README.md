@@ -15,6 +15,38 @@
 | 이전 권고가 다른 계열에서만 조치됐나? | [이전 권고 재검토](advisories/prior.csv) | 별도로 선별한 28건입니다. 공식 목록에 없다는 이유만으로 미조치로 판정하지 않습니다. |
 | 어떤 버전과 모듈을 비교했나? | [실행환경 기준](compatibility/runtime.csv) · [BOM 모듈](compatibility/bom.csv) | 릴리스 태그의 관리 버전과 실제 애플리케이션에 포함된 라이브러리는 다를 수 있습니다. |
 
+## Phase 2 · 배포 근거와 재현 검증
+
+[네 릴리스의 원본](artifacts/provenance.md)에서 `-egov.1`·`-egov.2`가 붙은 고유 관리 좌표 334개를 추렸습니다. **모듈 322개와 BOM 12개**입니다. 실제 설치 목록, 보안 패치의 효과, 재배포 권한을 뜻하지 않습니다.
+
+| 확인할 내용 | 시작점 |
+| --- | --- |
+| 01–03 배포 파일과 출처 | [Maven POM](artifacts/README.md) · [소스 및 고지 파일](upstream/README.md) · [바이너리 SHA-256](artifacts/checksums.md) |
+| 04 공지와 FAQ 차이 | [같은 차수끼리 대조](history/reconciliation.md) · 공식 이력은 공지 기준 유지 |
+| 05–08 Java 호환성 | [JDK 8·17·21·25](verification/jdks.md) · [Maven·Gradle로 두 실행환경의 Spring API 검증](verification/README.md) |
+| 09–10 새 공개 권고 검토 | [Spring 자료 동기화](advisories/sync.md) · [조치 이력·버전 대조](advisories/triage.md) |
+| 11–12 자동 산출물 | [CycloneDX SBOM](sbom/README.md) · [오프라인 검토 화면](reports/README.md) |
+
+저장소 루트에서 Python 3.12 이상으로 아래 명령을 실행합니다. 별도 패키지 설치나 외부 통신 없이 증거 목록을 검사하고, `build/`에 로컬 검토 자료를 만듭니다.
+
+```sh
+python3 -m tools.phase2 check
+python3 -m tools.reconcile --check
+python3 -m tools.sbom --output build/sbom
+python3 -m tools.report --output build/reports/index.html
+```
+
+[![공개 권고 검토 대시보드 실행 화면](reports/dashboard.png)](reports/README.md)
+
+`build/reports/index.html`은 검토자가 확정한 CSV를 보여 줍니다. **새 권고 대기열과 기존 판정을 자동 병합하지 않습니다.** 새 권고는 아래처럼 별도로 생성합니다. 첫 명령만 Spring 공개 인덱스에 접속합니다.
+
+```sh
+python3 -m tools.sync --online --output build/advisories.json
+python3 -m tools.triage --input build/advisories.json --since 2026-11-17 --output build/review.csv
+```
+
+[주간 검토](.github/workflows/advisories.yml)는 월요일 08:27 KST 또는 수동 실행 시 대기열을 생성합니다. [Java 검증](.github/workflows/verification.yml)은 검증 프로젝트 변경 또는 수동 실행 시 JUnit 결과를 수집합니다. 두 작업 모두 저장소에 쓰거나 외부에 배포하지 않습니다.
+
 ## 로컬에서 확인하기
 
 저장소 루트에서 Python 3.12 이상으로 실행합니다. 별도 패키지 설치, Maven 인증, 네트워크 연결은 필요하지 않습니다.

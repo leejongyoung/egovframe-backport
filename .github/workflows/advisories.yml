@@ -1,0 +1,39 @@
+name: Spring disclosure review
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '27 23 * * 0' # 월요일 08:27 KST
+
+permissions:
+  contents: read
+
+jobs:
+  disclosures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Read the public Spring advisory index
+        run: python3 -m tools.sync --online --output build/advisories.json
+      - name: Compare published versions and recorded actions
+        shell: bash
+        run: |
+          python3 -m tools.triage --input build/advisories.json --since 2026-11-17 --output build/review.csv | tee build/review.txt
+          {
+            echo '## 공지일 이후 Spring 공개 권고 대조'
+            echo '공개 자료 기반의 검토 대기열입니다. 기존 판정과 조치 이력은 변경하지 않습니다.'
+            echo
+            sed 's/^/    /' build/review.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spring-disclosure-review
+          path: build/review.csv
+          if-no-files-found: error
+          retention-days: 14

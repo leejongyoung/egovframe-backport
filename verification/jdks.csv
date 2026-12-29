@@ -1,0 +1,9 @@
+line,profile,test_jdk,target,servlet_api,scope
+4.3.2,line43,8,8,javax.servlet:javax.servlet-api:4.0.1,baseline
+4.3.2,line43,17,8,javax.servlet:javax.servlet-api:4.0.1,exploratory
+4.3.2,line43,21,8,javax.servlet:javax.servlet-api:4.0.1,exploratory
+4.3.2,line43,25,8,javax.servlet:javax.servlet-api:4.0.1,exploratory
+5.1.0-Beta-2,line51,8,17,jakarta.servlet:jakarta.servlet-api:6.0.0,excluded
+5.1.0-Beta-2,line51,17,17,jakarta.servlet:jakarta.servlet-api:6.0.0,baseline
+5.1.0-Beta-2,line51,21,17,jakarta.servlet:jakarta.servlet-api:6.0.0,exploratory
+5.1.0-Beta-2,line51,25,17,jakarta.servlet:jakarta.servlet-api:6.0.0,exploratory
