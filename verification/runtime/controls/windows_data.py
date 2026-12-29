@@ -1,14 +1,20 @@
-"""4.3.2 실행 폴더에서 Data Access의 시험 순서·파일과 두 후속 모듈만 대조한다."""
+"""4.3.2 Data Access의 보관 근거 또는 격리한 MyBatis 삽입 두 건을 대조한다."""
 
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
+from zipfile import BadZipFile
 
-from tools import runtime43_tests
+from tools import native_compare, receipt_archive, runtime43_tests
+from tools.phase2 import ROOT
+from tools.recovery43 import COMMIT
 from verification.runtime.native.run import read_log
 
 
@@ -22,6 +28,163 @@ INPUTS = {
     'iBATIS-SqlMaps-2_en.pdf': 'ff9a896dc7f75f44961595e6b3b8e47f852848aeb498803bbf7034d6469aea18',
     'index-all.html': '49fa920be7cf9734d071b59defdb857ac83e94b71835170306bace1cf334cd7e',
 }
+
+
+SUITE = DATA + '.mybatis.ParameterMapTest'
+METHODS = {'testParameterMapInsert': 96, 'testParameterMapInsertWithNullValue': 120}
+JAVA = Path('Persistence') / DATA / 'src/test/java' / (SUITE.replace('.', '/') + '.java')
+# 34c80d0f: 소스와 Surefire 클래스 경로의 입력 양쪽을 확인한다.
+RESOURCES = {
+    'sqlmap/mappers/testcase-parametermap.xml': 'c0a2ebb0c27983ee90e46f3e94da5a3aa34875416838827014037e1bd7fad846',
+    'testdata/sample_schema_ddl_hsql.sql': 'e9c9b682e793f9aca789349356674cf73edab84ae5f2be5cb27f273cd0110635',
+    'testdata/sample_schema_initdata_hsql.sql': '793d1c2d03953b54c034469adca38b2ec3481a22a0bdf896604a34047321e059',
+    'spring/jdbc.properties': 'bb10fd031a1404aa10c1dc13cf0979b3a2c39e75903fe2722fd66f0616d1484d',
+}
+
+
+def hosted(path):
+    pins = native_compare.sources()
+    record = receipt_archive.approved('52477356831', '1', pins)
+    job = record['jobs']['diagnostic-windows-line43-1']
+    summary, data = receipt_archive.read_job(path, record, job, pins['line43'])
+    projects = summary['projects']
+    diagnostic = data.pop('diagnostic')
+    native_compare.check_cases(data, projects, 'windows', 'line43', native_compare.patches('line43'))
+    cases = {}
+    for issue in data['issues']:
+        if issue['module'] != DATA:
+            continue
+        method = issue['name']
+        if (method not in METHODS or method in cases or issue['classname'] != SUITE or
+                issue['line'] != METHODS[method] or issue['status'] != 'error' or
+                issue['type'] != 'org.springframework.jdbc.BadSqlGrammarException' or
+                issue['cause'] != 'org.hsqldb.HsqlException' or diagnostic[method] != ['sql-execute']):
+            raise ValueError('Windows 삽입 오류 근거 불일치')
+        cases[method] = dict(status='error', line=issue['line'], stage='sql-execute', sqlstate=None, vendor=None)
+    if cases.keys() != METHODS.keys():
+        raise ValueError('Windows 삽입 오류 누락')
+    return dict(evidence='hosted-windows-x64', run=record['run'], exit_code=job['maven_exit'],
+                projects={name: projects[name] for name in PROJECTS}, cases=cases)
+
+
+def insert_marker(case, method, status):
+    markers = [line for node in case.iterfind('system-err') for line in (node.text or '').splitlines()
+               if 'EGOV_SQL' in line]
+    if not markers:
+        return None
+    if len(markers) != 1 or status != 'error':
+        raise ValueError('삽입 표식 중복 또는 상태 불일치')
+    match = re.fullmatch(r'EGOV_SQL (\w+) ([0-9A-Z]{5}|-) (-|0|-?[1-9][0-9]{0,9})', markers[0])
+    if not match or match[1] != method or (match[3] == '-' and match[2] != '-'):
+        raise ValueError('삽입 표식 형식·사례 불일치')
+    vendor = None if match[3] == '-' else int(match[3])
+    if vendor is not None and not -(2**31) <= vendor < 2**31:
+        raise ValueError('JDBC 오류 번호 범위 초과')
+    return dict(sqlstate=None if match[2] == '-' else match[2], vendor=vendor)
+
+
+def sql_report(xml, exit_code):
+    suite = ET.fromstring(xml)
+    props = {p.get('name'): p.get('value', '') for p in suite.iterfind('properties/property')}
+    if (suite.tag != 'testsuite' or suite.get('name') != SUITE or suite.get('flakes', '0') != '0'
+            or not props.get('java.version', '').startswith('1.8.') or props.get('test') != SUITE):
+        raise ValueError('JDK 8 선별 시험 근거 필요')
+    cases = {}
+    for case in suite.iterfind('testcase'):
+        method = case.get('name')
+        outcomes = [node.tag for node in case if node.tag not in ('system-out', 'system-err')]
+        if (case.get('classname') != SUITE or method not in METHODS or method in cases or 'status' in case.attrib
+                or len(outcomes) > 1 or (outcomes and outcomes[0] not in ('failure', 'error', 'skipped'))):
+            raise ValueError('사례·상태·재시도 불일치')
+        status = outcomes[0] if outcomes else 'passed'
+        cases[method] = dict(status=status, insert=insert_marker(case, method, status))
+    counts = {field: sum(c['status'] == status for c in cases.values())
+              for field, status in [('errors', 'error'), ('failures', 'failure'), ('skipped', 'skipped')]}
+    if (cases.keys() != METHODS.keys() or suite.get('tests') != str(len(cases))
+            or any(suite.get(field) != str(n) for field, n in counts.items())
+            or exit_code != int(bool(counts['errors'] or counts['failures']))):
+        raise ValueError('삽입 사례·Maven 종료·XML 집계 불일치')
+    system = props.get('os.name', '')
+    os_name = 'Windows' if system.startswith('Windows ') else 'Linux' if system == 'Linux' else 'other'
+    return dict(os=os_name, exit_code=exit_code, cases=cases)
+
+
+RUN = r'''
+set -euo pipefail
+export JAVA_HOME=/opt/java/openjdk HOME=/tmp/home LC_ALL=C.UTF-8 TZ=Asia/Seoul MAVEN_SKIP_RC=true
+export PATH="$JAVA_HOME/bin:/usr/share/maven/bin:/usr/bin:/bin"
+export JAVA_TOOL_OPTIONS="-Duser.home=$HOME -Dfile.encoding=UTF-8 -Duser.language=en -Duser.country=US -Duser.timezone=Asia/Seoul"
+mkdir "$HOME" /tmp/source /tmp/repo
+cd /tmp/source
+tar -xf /source.tar
+cp /test.java "$1"
+cp -R /cache/. /tmp/repo/
+cp -Rn /surefire/. /tmp/repo/org/apache/maven/surefire/
+module="Persistence/$2"
+check() { (cd "$module/$1/META-INF" && printf '%s\n' "$2" | sha256sum --check --status -); }
+check src/test/resources "$4"
+status=0
+mvn -V -B -ntp -o -fae -Dstyle.color=never -s /settings.xml -gs /settings.xml \
+    -Dmaven.repo.local=/tmp/repo -pl ":$2" -am "-Dtest=$3" -Dsurefire.failIfNoSpecifiedTests=false \
+    clean test >/tmp/maven.log 2>&1 || status=$?
+grep -q '^Apache Maven 3\.9\.16 ' /tmp/maven.log
+check target/test-classes "$4"
+reports=(*/*/target/surefire-reports/TEST-*.xml)
+test "${#reports[@]}" = 1
+cat "$module/target/surefire-reports/TEST-$3.xml"
+exit "$status"
+'''
+
+
+def compare(duplicate):
+    build = ROOT / 'build'
+    image = (build / 'phase9/12/line43-arm64.iid').read_text().strip()
+    if not os.getuid() or not os.getgid() or not re.fullmatch('sha256:[a-f0-9]{64}', image):
+        raise ValueError('일반 사용자와 로컬 이미지 필요')
+    parent = build / 'phase12/10'
+    parent.mkdir(parents=True, exist_ok=True)
+    runs = {}
+    with tempfile.TemporaryDirectory(dir=parent) as directory:
+        work = Path(directory)
+        archive = work / 'source.tar'
+        subprocess.run(['git', '-C', build / 'phase5/runtime/objects.git', 'archive',
+                        f'--output={archive}', COMMIT], check=True, stderr=subprocess.DEVNULL)
+        subprocess.run(['tar', '-xf', archive, '-C', work, JAVA], check=True, stderr=subprocess.DEVNULL)
+        command = ['docker', 'run', '--rm', '--pull=never', '--platform', 'linux/arm64', '--network=none',
+                   '--log-driver=none', '--read-only', '--user', f'{os.getuid()}:{os.getgid()}', '--cap-drop=ALL',
+                   '--security-opt=no-new-privileges', '--tmpfs', '/tmp:rw,nosuid,nodev,size=1g,mode=1777']
+        for src, dst in [(archive, 'source.tar'), (work / 'test.java', 'test.java'),
+                         (ROOT / 'verification/web-sample/settings.xml', 'settings.xml'),
+                         (build / 'phase7/maven43', 'cache'),
+                         (build / 'phase7/maven-control43/org/apache/maven/surefire', 'surefire')]:
+            command.extend(['--mount', f'type=bind,src={src},dst=/{dst},readonly'])
+        inputs = '\n'.join(f'{digest}  {name}' for name, digest in RESOURCES.items())
+        command.extend(['--entrypoint', '/usr/bin/env', image, '-i', '/bin/bash', '-c', RUN,
+                        'bash', JAVA, DATA, SUITE, inputs])
+        for label in ('baseline', 'diagnostic'):
+            if label == 'diagnostic':
+                subprocess.run(['git', 'apply', '--whitespace=error', Path(__file__).with_name('windows-sql.patch')],
+                               cwd=work, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(parent)},
+                               check=True, stderr=subprocess.DEVNULL)
+            source = (work / JAVA).read_bytes()
+            if duplicate:
+                # 음성 대조만: 같은 트랜잭션에서 동일 호출을 한 번 더 해 실제 키 제약 오류를 관찰한다.
+                source, n = re.subn(rb'(?m)^ +empMapper\.insertEmp\([^\n]+;\n', rb'\g<0>\g<0>', source)
+                if n != (2 if label == 'baseline' else 1):
+                    raise ValueError('음성 대조 호출 수 불일치')
+            (work / 'test.java').write_bytes(source)
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            runs[label] = sql_report(result.stdout, result.returncode)
+            if runs[label]['os'] != 'Linux':
+                raise ValueError('격리 OS 불일치')
+    if duplicate and any(not case['insert'] or case['insert']['vendor'] is None
+                         for case in runs['diagnostic']['cases'].values()):
+        raise ValueError('음성 대조 진단 누락')
+    return dict(evidence='local-linux-arm64', commit=COMMIT, duplicate=duplicate, runs=runs)
+
+
+def report_status(result):
+    return int(result['exit_code'] != 0 or any(c['status'] != 'passed' for c in result['cases'].values()))
 
 
 def fixture(path, *, count_lines=False):
@@ -66,25 +229,43 @@ def diagnose(source, kind, text, exit_code):
             'test_classes': inputs, 'source_after': final}
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--source', required=True, type=Path)
-    parser.add_argument('--kind', required=True, choices=('original', 'native'))
-    parser.add_argument('--log', required=True, type=Path)
-    parser.add_argument('--exit-code', required=True, type=int, choices=(0, 1))
-    args = parser.parse_args()
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--source', type=Path, help='기존 전체 시험 루트')
+    mode.add_argument('--artifact', type=Path, help='보관한 Windows 4.3.2 진단 ZIP')
+    mode.add_argument('--sql-xml', type=Path, help='두 삽입만 선별한 Surefire XML')
+    mode.add_argument('--compare', action='store_true', help='로컬 격리 사본에서 계측 전후 비교')
+    parser.add_argument('--duplicate', action='store_true', help='양쪽에서 같은 삽입을 반복하는 별도 음성 대조')
+    parser.add_argument('--kind', choices=('original', 'native'))
+    parser.add_argument('--log', type=Path)
+    parser.add_argument('--exit-code', type=int, choices=(0, 1))
+    args = parser.parse_args(argv)
+    if (args.duplicate and not args.compare or bool(args.source) != bool(args.kind)
+            or bool(args.source) != bool(args.log) or bool(args.source or args.sql_xml) != (args.exit_code is not None)):
+        parser.error('실행별 입력 옵션을 확인하세요.')
     try:
-        result = diagnose(args.source, args.kind, read_log(args.log), args.exit_code)
-    except (OSError, ValueError, ET.ParseError) as error:
+        if args.artifact:
+            result = hosted(args.artifact)
+            status = report_status(result)
+        elif args.sql_xml:
+            result = sql_report(args.sql_xml.read_bytes(), args.exit_code)
+            status = report_status(result)
+        elif args.compare:
+            result = compare(args.duplicate)
+            status = max(map(report_status, result['runs'].values()))
+        else:
+            result = diagnose(args.source, args.kind, read_log(args.log), args.exit_code)
+            status = int(result['build'] != 'SUCCESS' or
+                         any(row['classification'] != 'passed' for row in result['projects'].values()) or
+                         sorted(result['handler_order']) != sorted(HANDLERS) or
+                         not all(item.get('tag_bytes') for item in result['test_classes'].values()) or
+                         result['source_after'].get('bytes', 0) <= 1_000_000 or result['source_after']['tag_bytes'])
+    except (OSError, ValueError, KeyError, TypeError, BadZipFile, subprocess.CalledProcessError, ET.ParseError) as error:
         print(f'실행 입력·로그·XML 대조 불가: {type(error).__name__}', file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    # 진단 종료 코드는 전체 Maven 실패를 상쇄하지 않는다.
-    return int(result['build'] != 'SUCCESS' or
-               any(row['classification'] != 'passed' for row in result['projects'].values()) or
-               sorted(result['handler_order']) != sorted(HANDLERS) or
-               not all(item.get('tag_bytes') for item in result['test_classes'].values()) or
-               result['source_after'].get('bytes', 0) <= 1_000_000 or result['source_after']['tag_bytes'])
+    return status
 
 
 if __name__ == '__main__':

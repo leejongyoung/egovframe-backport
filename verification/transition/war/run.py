@@ -13,13 +13,15 @@ from verification.maven.run import check_versions, session
 from verification.transition.run import results
 
 ROOT = Path(__file__).resolve().parent
+REQUIRED = {'packagedServletMatchesBuild', 'packagedServletRespondsOnLoopback',
+            'redeployStartsWithFreshSessions'}
 
 
 def run(args):
     mvn = args.maven.resolve(strict=True) / 'bin' / ('mvn.cmd' if os.name == 'nt' else 'mvn')
     settings = mvn.parents[1] / 'conf/settings.xml'
     jdk = Path(os.environ['JAVA_HOME']).resolve(strict=True)
-    base = ROOT.parents[2] / 'build/phase11/27'
+    base = ROOT.parents[2] / 'build/phase12/33'
     base.mkdir(parents=True, exist_ok=True)
     work = Path(mkdtemp(dir=base, prefix=args.boot + '-'))
     print(work, flush=True)
@@ -42,9 +44,14 @@ def run(args):
         if status:
             return 1
         upgrade.reader([repo], False)((upgrade.BOOT, 'spring-boot-dependencies', args.boot), '.pom')
-    counts = results(module / 'target/surefire-reports')
+    reports = module / 'target/surefire-reports'
+    counts = results(reports)
     print(args.boot, counts)
-    return int(counts['tests'] != 1 or any(counts[key] for key in ('failures', 'errors', 'skipped')))
+    suite = ET.parse(reports / 'TEST-org.egovframe.backport.WarTest.xml')
+    methods = {case.attrib['name'].split('(')[0] for case in suite.iterfind('testcase')}
+    if missing := REQUIRED - methods:
+        raise ValueError(f'WAR 필수 시험 누락: {sorted(missing)}')
+    return int(any(counts[key] for key in ('failures', 'errors', 'skipped')))
 
 
 def main():

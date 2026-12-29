@@ -1,0 +1,175 @@
+"""두 원본 반복 빌드의 설정·도구·JAR을 재대조한다. 센터 일치는 별도 집계한다."""
+
+import argparse
+import csv
+import json
+import re
+import zlib
+from datetime import datetime
+from pathlib import Path
+from xml.etree import ElementTree as ET
+from zipfile import BadZipFile
+
+from . import cache, phase2, repeat_build
+
+
+# macOS arm64 원본 전체 빌드용. 시험·파생 빌드나 Linux 재포장 기록과 섞지 않는다.
+JDK = {'line43': ('1.8.0_514', 'Azul Systems, Inc.'), 'line51': ('17.0.21.1', 'Eclipse Adoptium')}
+COMPILER = {'line43': '3.14.0', 'line51': '3.16.0'}
+VALIDATION = 'org.egovframe.rte:spring-modules-validation:0.9'
+MAVEN = '3.9.16'
+JAR_PLUGIN = '3.5.0'
+FIXED = datetime.fromisoformat(repeat_build.TIMESTAMP)
+CENTRAL_TIME = FIXED.timetuple()[:6]
+# APPNOTE §4.3.7: 로컬 헤더의 DOS 시각(하위 16비트)과 날짜.
+LOCAL_TIME = ((FIXED.year - 1980) << 25 | FIXED.month << 21 | FIXED.day << 16 |
+              FIXED.hour << 11 | FIXED.minute << 5 | FIXED.second // 2)
+
+
+def settings(line, work, receipt):
+    releases = phase2.ROOT / 'artifacts/releases.csv'
+    tag = repeat_build.TAGS[line]
+    digest = phase2.releases(releases)[tag]
+    commit = next(r['commit'] for r in phase2.rows(releases, ('tag', 'commit', 'sha256')) if r['tag'] == tag)
+    expected = {'schema_version': 1, 'comparison': 'independent-builds', 'line': line, 'module': None,
+                'settings_sha256': repeat_build.sha256(repeat_build.SETTINGS), 'timezone': 'UTC',
+                'outputTimestamp': repeat_build.TIMESTAMP, 'umask': '022', 'tests': 'skipped'}
+    source = {'tag': tag, 'commit': commit, 'root_pom_sha256': digest,
+              'archive_sha256': repeat_build.sha256(work / 'source.tar')}
+    for actual, required in ((receipt, expected), (receipt['source'], source)):
+        for key, value in required.items():
+            if actual[key] != value:
+                raise ValueError(f'{tag}: 반복 빌드 조건 불일치: {key}')
+    seed = receipt['seed']['sha256']
+    if not re.fullmatch(r'[0-9a-f]{64}', seed):
+        raise ValueError(f'{tag}: 초기 캐시 지문 오류')
+    return {**expected, **source, 'seed_sha256': seed}
+
+
+def toolchain(line, log, build, rows):
+    """로그의 자유 형식 값·경로는 보고서에 넣지 않는다."""
+    java, vendor = JDK[line]
+    if (build['exit'] not in (0, 1) or build['maven'] != MAVEN or build['java'] != java):
+        raise ValueError(f'{line}: Maven·JDK 또는 종료 코드 불일치')
+    outcome = 'SUCCESS' if build['exit'] == 0 else 'FAILURE'
+    markers = {'Apache Maven ': rf'{re.escape(MAVEN)} \([0-9a-f]{{40}}\)',
+               'Java version: ': rf'{re.escape(java)}, vendor: {re.escape(vendor)}, runtime: .+',
+               'Default locale: ': 'ko_KR, platform encoding: UTF-8',
+               'OS name: ': r'"mac os x", version: "[0-9.]+", arch: "aarch64", family: "mac"',
+               '[INFO] BUILD ': outcome}
+    for prefix, pattern in markers.items():
+        values = re.findall('^' + re.escape(prefix) + '(.*)$', log, re.M)
+        if len(values) != 1 or not re.fullmatch(pattern, values[0]):
+            raise ValueError(f'{line}: 로그 불일치: {prefix}')
+    compiler, jar = [], []
+    for row in rows:
+        name = row.gav.split(':')[1]
+        compiler.append((name, '3.15.0' if row.gav == VALIDATION else COMPILER[line]))
+        if row.target:
+            jar.append((name, JAR_PLUGIN))
+    for plugin, goal, expected in (('compiler', 'compile', compiler), ('jar', 'jar', jar)):
+        pattern = rf'^\[INFO\] --- {plugin}:([^:\s]+):{goal} \(default-{goal}\) @ (\S+) ---$'
+        if sorted((name, version) for version, name in re.findall(pattern, log, re.M)) != sorted(expected):
+            raise ValueError(f'{line}: {goal} 플러그인 실행 모듈 또는 버전 불일치')
+    return {'java': java, 'vendor': vendor, 'maven': MAVEN, 'compiler_plugins': sorted({v for _, v in compiler}),
+            'jar_plugin': JAR_PLUGIN, 'locale': 'ko_KR', 'encoding': 'UTF-8', 'os': 'macOS arm64', 'exit': build['exit']}
+
+
+def observation(line, gav, jar, pin):
+    if jar is None:
+        return None
+    spec, release = (b'1.8', b'8') if line == 'line43' else (b'17', b'17')
+    manifest_ok = (jar.main.get('created-by') == f'Maven JAR Plugin {JAR_PLUGIN}'.encode() and
+                   jar.main.get('build-jdk-spec') == spec and
+                   jar.main.get('java-version') == (None if gav == VALIDATION else release))
+    central = sum(entry.date_time != CENTRAL_TIME for entry in jar.entries.values())
+    local = sum(entry.local_date_time != LOCAL_TIME for entry in jar.local.values())
+    return {'sha256': jar.summary['sha256'], 'entries': len(jar.entries), 'manifest_match': manifest_ok,
+            'central_time_mismatch': central, 'local_time_mismatch': local,
+            'center_match': (jar.summary['sha256'], jar.summary['bytes']) == (pin.sha256, pin.size)}
+
+
+def summarize(builds, modules):
+    pairs = modules.values()
+    same = sum(pair['a'] is not None and pair['b'] is not None and pair['a']['sha256'] == pair['b']['sha256']
+               for pair in pairs)
+    summary = {'expected': len(pairs), 'identical': same}
+    for key in ('a', 'b'):
+        present = [pair[key] for pair in pairs if pair[key] is not None]
+        summary[key] = {'generated': len(present), 'manifest_match': sum(r['manifest_match'] for r in present),
+                        'center_match': sum(r['center_match'] for r in present),
+                        **{k: sum(r[k] for r in present) for k in
+                           ('entries', 'central_time_mismatch', 'local_time_mismatch')}}
+    summary['local_pass'] = (bool(pairs) and same == len(pairs) and all(b['exit'] == 0 for b in builds) and
+                             all(summary[k]['manifest_match'] == len(pairs) and
+                                 not summary[k]['central_time_mismatch'] and not summary[k]['local_time_mismatch']
+                                 for k in ('a', 'b')))
+    return summary
+
+
+def profile(line, work, repository, pins):
+    receipt = json.loads((work / 'result.json').read_text(encoding='utf-8'))
+    config = settings(line, work, receipt)
+    rows, builds = [], []
+    for arm, build in zip(('a', 'b'), receipt['builds'], strict=True):
+        source = work / arm / 'source'
+        projects = repeat_build.projects(source, config['root_pom_sha256'])
+        selected = repeat_build.selected(projects, None)
+        if {row.gav for row in selected} != pins.keys():
+            raise ValueError(f'{line}: 원장과 기본 JAR 대상 불일치')
+        log = (work / arm / 'package.log').read_text(encoding='utf-8')
+        builds.append(toolchain(line, log, build, selected))
+        rows.append(selected)
+    modules = {}
+    seen = set()
+    for left, right, saved in zip(*rows, receipt['jars'], strict=True):
+        gav = left.gav
+        pin = pins[gav]
+        if not (gav == right.gav == saved['gav'] and left.pom_sha256 == right.pom_sha256 == saved['pom_sha256']):
+            raise ValueError(f'{line}: 모듈 좌표 또는 POM 기록 불일치')
+        cache.check(repository, pin, None)
+        center = repository / pin.relative
+        pair = {'center_sha256': pin.sha256}
+        for arm, key, row in (('a', 'left', left), ('b', 'right', right)):
+            source = work / arm / 'source'
+            if row.target and center.samefile(source / row.path / row.target['path']):
+                raise ValueError(f'{gav}: 센터 파일 재사용')
+            jar = repeat_build.observe(source, row, seen)
+            if (jar.summary if jar else None) != saved[key]:
+                raise ValueError(f'{gav}: {arm} JAR과 반복 기록 불일치')
+            pair[arm] = observation(line, gav, jar, pin)
+        modules[gav] = pair
+    return {'settings': config, 'builds': builds, 'modules': modules, 'summary': summarize(builds, modules)}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    for name in ('line43', 'line51', 'repository', 'output'):
+        parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--strict', action='store_true', help='로컬 전체 반복 조건을 충족하지 못하면 종료 1')
+    args = parser.parse_args(argv)
+    try:
+        output = args.output.resolve()
+        roots = (args.line43.resolve(), args.line51.resolve(), args.repository.resolve())
+        if (output.suffix != '.json' or args.output.is_symlink() or output.exists() or
+                not output.is_relative_to(phase2.ROOT / 'build') or any(output.is_relative_to(p) for p in roots)):
+            parser.error('입력과 분리된 build/ 아래 새 JSON 파일이 필요합니다.')
+        pins = cache.runtime_pins(phase2.ROOT)
+        report = {}
+        for line, versions in (('line43', ('4.3.2', '0.9')), ('line51', ('5.1.0',))):
+            selected = {':'.join(p.gav): p for p in pins if p.suffix == '.jar' and p.gav[2] in versions}
+            report[line] = profile(line, getattr(args, line).resolve(), roots[2], selected)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open('x', encoding='utf-8', newline='\n') as stream:
+            json.dump(report, stream, indent=2, sort_keys=True)
+            stream.write('\n')
+    except (OSError, ValueError, csv.Error, KeyError, TypeError, ET.ParseError, BadZipFile, RuntimeError,
+            EOFError, zlib.error) as exc:
+        parser.exit(2, f'반복 빌드 근거 대조 실패: {exc}\n')
+    for line, row in report.items():
+        print(line, json.dumps(row['summary'], sort_keys=True))
+    return int(args.strict and not all(row['summary']['local_pass'] for row in report.values()))
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

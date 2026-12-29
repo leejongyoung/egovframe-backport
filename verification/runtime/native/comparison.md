@@ -36,3 +36,19 @@ mise exec python@3.12.16 -- python -m tools.native_compare \
 [대조 도구](../../../tools/native_compare.py)는 실행별 `original-` 또는 `control-`로 시작하는 `linux`, `macos`, `windows` × `line43`, `line51`의 시도 `1` 폴더 6개를 요구한다. `revision.json`에서 저장소·실행 번호·시도와 검증 커밋(원본 `7b41f0c5ccadb4356bd694e6c215be93cbef88a7`, 대조군 `5c039e6f5f0d9a9e0f9d8dd20c14854052443c33`), OS·아키텍처, [릴리스](../../../artifacts/releases.csv)와 소스 트리·파일 수·아카이브 해시를 확인한다. 대조군의 `work/cases.json`은 LF 기준 수정안 해시, 프로젝트별 미통과 사례 수와 Windows 조건부 기록을 확인한다. 폴더 옆의 보관용 ZIP·메타데이터는 읽지 않는다. 내려받은 JSON 사이의 대조이지 ZIP 출처 인증이나 원시 XML의 재판독은 아니다.
 
 `work/result.json`의 준비·시험 종료 코드, 프로젝트 31개·34개의 상태와 분류, XML·사례 합계를 대조한다. `runner-failure`, 누락, 중복 키, 불일치는 종료 2로 중단한다. **종료 0은 비교 완료**다. 결과의 `pairs`에는 OS·계열별 `original`, `control`, `delta`(프로젝트 `reactor`와 사례 `totals`의 차이), `changes`(프로젝트 상태 전환)가 있다. 같은 실패 상태에서 달라진 사례 수는 두 `projects`를 직접 비교한다. 시험 실패나 보류를 성공으로 바꾸지 않는다.
+
+## 원본 ZIP까지 확인하는 오프라인 대조
+
+**2026-12-29 보관본 대조 결과:** 원본 6개, 1차 대조군 6개, [별도 진단 52477356831 · 시도 1](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1) 3개 모두 [실행 원장](runs.csv)의 SHA-256과 일치했고, ZIP 안의 JSON과 추출본도 바이트 단위로 같았다. 진단 커밋은 `b15792aaca3c8da279a65e5e06dbb3803711e7f1`이다. Windows 두 계열과 macOS Beta-2의 **진단은 모두 Maven 실패**이며 위 여섯 쌍의 전후 집계에는 넣지 않았다. 호스팅 러너에서 새로 시험한 결과가 아니다.
+
+`--diagnostic`을 지정하면 **세 실행 모두** 다음 자료가 필요하다. 각 실행 폴더에 내려받을 당시의 산출물 목록 `artifacts.json`, 산출물별 원본 `<이름>.zip`과 추출 폴더 `<이름>/`를 나란히 둔다. `gh run download`로 얻은 추출본만 있거나 다시 압축했다면 이 검증을 대신할 수 없다. `base`는 보관 위치에 맞춘다.
+
+```bash
+base=build/phase12/49/capture
+mise exec python@3.12.16 -- python -m tools.native_compare \
+  --original "$base/52468091367" --control "$base/52474598740" \
+  --diagnostic "$base/52477356831" --output build/phase12/49/comparison.json
+```
+
+- 원장의 실행·시도·커밋과 산출물 목록의 ID·이름·크기·다이제스트를 확인하고, [ZIP 판독기](../../../tools/receipt_archive.py)로 원본 해시와 항목, `revision.json`, Maven 종료 코드·사례·XML 합계를 대조한다. 대조군과 진단은 `work/cases.json`도 확인한다. 진단은 OS별 추가 수정안과 미통과 사례의 진단 분류를 구분한다.
+- 결과의 `archives`에 실행별 원장 정보와 프로젝트 집계를 남긴다. `pairs`는 기존 여섯 쌍만 담는다. 출력은 입력 폴더 밖의 **새 JSON**이어야 한다. 누락·불일치나 기존 출력 경로는 종료 2다. 종료 0은 보관본 사이의 일치를 뜻하며, 서명된 출처 증명이나 원본 XML 재검증이 아니다. **HOLD 유지.**

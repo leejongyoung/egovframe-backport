@@ -22,7 +22,27 @@
 - [판독기](macos_ai.py)는 위 네 메서드의 `failure`에서 `org.opentest4j.AssertionFailedError`와 `org.junit.jupiter.api.AssertTimeoutPreemptively$ExecutionTimeoutException` 원인이 함께 있고, 시험 행이 있다면 제한 호출 행과 일치할 때만 `junit_timeout_signal=true`로 표시한다. 스레드 시작 전이거나 원인이 기록되지 않으면 `false`도 시간 초과를 배제하지 못한다. 시간 초과가 확인돼도 장비 부하와 코드 성능은 구분되지 않는다.
 - 다른 메서드도 누락하지 않는다. 예컨대 `EgovDocxTextExtractorTest:46`, `EgovHwpTextExtractorTest:100·103`, `EgovHwpxTextExtractorTest:98`, `EgovMarkdownTextExtractorTest:34·37`은 한글 파일명에서 얻은 ID·메타데이터 비교다. 이 행이라면 `Path.getFileName()`에서 온 문자열과 `EgovDocumentIds`의 공백·확장자 처리부터 구분한다. 해당 구현에 유니코드 정규화는 없지만 이것만으로 파일 시스템 문제라고 볼 수 없다.
 
-## 실행
+## 12단계 18 · 로컬 원본 반복
+
+2026-12-29, macOS 27.3 arm64·Apple M5 Pro(논리 CPU 15개)·Java와 javac 17.0.21.1(`release 17`)·Maven 3.9.16에서 AI core만 원본 그대로 세 번 직렬 실행했다. 아래 네 열은 위 표 순서대로 **메서드 전체 시간**(초)이다. Maven 시간은 컴파일을 포함한 경과 시간이다.
+
+| 회차 | 통과 | JUnit 시간 초과 신호 | Maven(초) | 링크 | 마스킹 | 문장 | 청크 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 134/134 | 0 | 6.144 | 0.550 | 0.064 | 0.039 | 0.001 |
+| 2 | 134/134 | 0 | 4.783 | 0.518 | 0.061 | 0.039 | 0.001 |
+| 3 | 134/134 | 0 | 4.536 | 0.479 | 0.068 | 0.038 | 0.001 |
+
+링크 메서드는 최소 0.479초·중앙 0.518초·최대 0.550초였다. 호스트 부하와 OS 캐시는 통제하지 않았다. 이 표본으로 Intel 호스팅 실패의 원인이나 재발률을 추정하지 않는다. 별도 준비 시도(Maven 3.9.12)는 오프라인 캐시에 resources 플러그인 3.3.1이 없어 시험 전에 중단됐다. **HOLD**다.
+
+저장소 루트에서 `MVN`을 Maven 3.9.16의 `bin/mvn` 경로로 지정한다. [실행기](ai-timing/run.py)는 `build/phase5/runtime/objects.git`에서 고정 커밋의 부모 POM·모듈 POM·소스를 매회 새로 풀고 원본 시험 해시를 대조한다. `build/phase7/maven51`은 읽기 전용이며 매회 별도 홈·임시 폴더·JVM에서 [macOS 통신·쓰기 제한](../native/macos.md)과 Maven `-o`를 적용한다.
+
+```bash
+MVN="${MVN:?}" mise exec python@3.12.16 -- python -m verification.runtime.controls.ai-timing.run --runs 3
+```
+
+2–5회 중 미리 정한 횟수만 실행한다. 실패한 시험을 재시도하거나 통과로 덮지 않는다. `build/phase12/18` 아래 새 디렉터리의 `summary.json`에 회차별 결과와 네 메서드의 최소·중앙·최대를 남긴다. 원시 로그와 XML은 공개하지 않는다. 종료 0은 전부 통과, 1은 미통과 또는 Maven 실패, 2는 인자 오류·수집 불완전·회차당 프로세스 120초 초과다. 불완전하거나 프로세스 제한에 걸리면 중단하며 JUnit 시간 초과로 세지 않는다.
+
+## 보존 자료 판독
 
 저장소 루트에서 기존 자료만 읽는다. 새 Maven 실행·모델 호출·서비스 기동은 없다. 두 번째 명령의 `CONTROL`은 [호스팅 대조군](../native/README.md)의 검증된 `control-macos-line51-<시도>` 압축 해제 디렉터리다.
 

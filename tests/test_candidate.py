@@ -16,7 +16,7 @@ from verification.maven.run import VERSION
 
 class CandidateTests(unittest.TestCase):
     def setUp(self):
-        scratch = catalog.ROOT / 'build/phase11/47'
+        scratch = catalog.ROOT / 'build/phase12/51'
         scratch.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(tmp.cleanup)
@@ -87,6 +87,42 @@ class CandidateTests(unittest.TestCase):
         self.assertIn('validation 조립 입력', old)
         self.assertNotIn('validation 조립 입력', new)
         self.assertIn('게시 시점별 수정 커밋', new)
+        self.assertNotIn('스타터', old)
+        self.assertIn('미대조(`--starters`)', new)
+
+    def test_starter_migration_cannot_replace_partial_or_failed_steps(self):
+        self.complete_run()
+        evidence = {'revision': candidate.starter_run.REVISION, 'runs': []}
+        for module in candidate.starter_run.SOURCES:
+            for phase, boot in candidate.starter_run.PHASES.items():
+                compile_only = phase == 'unchanged'
+                code = int(compile_only and module == 'access')
+                skipped = int(phase == 'baseline' and module == 'logging')
+                counts = dict(tests=0 if compile_only else 2, failures=0, errors=0, skipped=skipped)
+                evidence['runs'].append(dict(module=module, phase=phase, boot=boot, exit=code, counts=counts,
+                                             passed=not (code or skipped), jar_sha256=None if compile_only else 'a' * 64))
+        with patch.object(candidate.starter_run, 'verify', return_value=evidence):
+            text, complete, verified = candidate.evaluate(self.source, starters=self.source.parent / 'starters')
+        self.assertFalse(complete)
+        self.assertTrue(verified)
+        old, new = text.split('## 5.1.0-Beta-2')
+        self.assertNotIn('스타터', old)
+        self.assertIn('Boot 3.5.16 기준 패키징·시험 미통과 — logging', new)
+        self.assertIn('Boot 4.1.4 무수정 컴파일 미통과 — access', new)
+        self.assertNotIn('이행 후 패키징·시험 미통과', new)
+        size = len(candidate.starter_run.SOURCES)
+        self.assertIn(f'| Boot 4.1.4 이행 후 패키징·시험 | {size}/{size} | 없음 | {2 * size} | 0 / 0 / 0 |', new)
+        self.assertIn('이식 패치와 독립 검토 승인 없음', new)
+
+    def test_starter_summary_alone_cannot_replace_evidence_or_overwrite_report(self):
+        folder = self.source.parent / 'starters'
+        folder.mkdir()
+        (folder / 'results.json').write_text('{"runs": []}', encoding='utf-8')
+        self.output.write_bytes(b'previous')
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            candidate.main(['--input', str(self.source), '--starters', str(folder), '--output', str(self.output)])
+        self.assertEqual(error.exception.code, 2)
+        self.assertEqual(self.output.read_bytes(), b'previous')
 
     def test_incomplete_or_duplicated_line_cannot_establish_readiness(self):
         self.complete_run()

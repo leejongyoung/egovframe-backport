@@ -1,0 +1,45 @@
+diff --git a/Persistence/org.egovframe.rte.psl.dataaccess/src/test/java/org/egovframe/rte/psl/dataaccess/mybatis/ParameterMapTest.java b/Persistence/org.egovframe.rte.psl.dataaccess/src/test/java/org/egovframe/rte/psl/dataaccess/mybatis/ParameterMapTest.java
+--- a/Persistence/org.egovframe.rte.psl.dataaccess/src/test/java/org/egovframe/rte/psl/dataaccess/mybatis/ParameterMapTest.java
++++ b/Persistence/org.egovframe.rte.psl.dataaccess/src/test/java/org/egovframe/rte/psl/dataaccess/mybatis/ParameterMapTest.java
+@@ -93,7 +93,7 @@
+         EmpVO vo = makeVO();
+ 
+         // insert
+-        empMapper.insertEmp("org.egovframe.rte.psl.dataaccess.EmpMapper.insertEmpUsingParameterMap", vo);
++        insertWithDiagnostic(vo, "testParameterMapInsert");
+ 
+         // select
+         EmpVO resultVO = empMapper.selectEmp("org.egovframe.rte.psl.dataaccess.EmpMapper.selectEmp", vo);
+@@ -119,5 +119,5 @@
+         // insert
+-        empMapper.insertEmp("org.egovframe.rte.psl.dataaccess.EmpMapper.insertEmpUsingParameterMap", vo);
++        insertWithDiagnostic(vo, "testParameterMapInsertWithNullValue");
+ 
+         // select
+         EmpVO resultVO = empMapper.selectEmp("org.egovframe.rte.psl.dataaccess.EmpMapper.selectEmp", vo);
+@@ -136,4 +136,25 @@
+         //assertNull(resultVO.getComm());
+     }
+ 
++    private void insertWithDiagnostic(EmpVO vo, String method) {
++        try {
++            empMapper.insertEmp("org.egovframe.rte.psl.dataaccess.EmpMapper.insertEmpUsingParameterMap", vo);
++        } catch (RuntimeException failure) {
++            String state = "-";
++            String vendor = "-";
++            Throwable cause = failure;
++            for (int depth = 0; depth < 12 && cause != null; depth++, cause = cause.getCause()) {
++                if (cause instanceof java.sql.SQLException) {
++                    java.sql.SQLException sql = (java.sql.SQLException) cause;
++                    String code = sql.getSQLState();
++                    state = code != null && code.matches("[0-9A-Z]{5}") ? code : "-";
++                    vendor = Integer.toString(sql.getErrorCode());
++                    break;
++                }
++            }
++            System.err.println("EGOV_SQL " + method + " " + state + " " + vendor);
++            throw failure;
++        }
++    }
++
+ }

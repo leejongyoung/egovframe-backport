@@ -20,10 +20,11 @@ def dump(path, data):
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
 
-def prepare(work):
-    default = work / 'default/source'
+def prepare(work, *, services_only=False):
     services = work / 'services/source'
-    controls = apply_controls(default, 'line51')
+    plan = {}
+    if not services_only:
+        plan['default_controls'] = apply_controls(work / 'default/source', 'line51')
     modules = reactor51.projects(services)
     expected = {}
     paths = []
@@ -49,7 +50,7 @@ def prepare(work):
         if not cases or len(cases) != len(set(cases)):
             raise ValueError(f'{name}: 원본 사례 누락 또는 중복')
         expected[name] = cases
-    dump(work / 'expected.json', {'default_controls': controls, 'services': expected})
+    dump(work / 'expected.json', {**plan, 'services': expected})
     (work / 'projects').write_text(','.join(paths) + '\n', encoding='utf-8')
 
 
@@ -57,6 +58,27 @@ def cases(module):
     return Counter(f"{case.get('classname')}#{case.get('name')}"
                    for path in (module / 'target/surefire-reports').glob('TEST-*.xml')
                    for case in ET.parse(path).iterfind('testcase'))
+
+
+def service_coverage(modules, rows, inventory, issues):
+    if inventory.keys() != BETA_SKIPS:
+        raise ValueError('서비스 시험 대상 모듈 불일치')
+    totals = Counter()
+    for name in sorted(BETA_SKIPS):
+        actual = cases(modules[name])
+        expected = Counter(inventory[name])
+        if not expected or any(count != 1 for count in expected.values()):
+            raise ValueError(f'{name}: 원본 사례 누락 또는 중복')
+        row = rows[name]
+        row['case_ids'] = sorted(actual.elements())
+        if actual != expected:
+            row['missing'] = sorted((expected - actual).elements())
+            row['unexpected'] = sorted((actual - expected).elements())
+            issues.append(f'{name}: 원본 사례와 XML 불일치')
+        if row['passed'] != len(expected):
+            issues.append(f'{name}: 서비스 시험 미통과')
+        totals.update({key: row[key] for key in (*reactor51.FIELDS, 'passed', 'xml')})
+    return totals
 
 
 def measure(work, group):
@@ -89,18 +111,9 @@ def measure(work, group):
         print('기본 시험:', dict(data['totals']), 'POM 생략:', len(data['pom_skips']))
     else:
         inventory = json.loads((work / 'expected.json').read_text(encoding='utf-8'))['services']
-        totals = Counter()
-        for name in sorted(BETA_SKIPS):
-            actual = cases(modules[name])
-            expected_cases = Counter(inventory[name])
-            if actual != expected_cases:
-                rows[name]['missing'] = sorted((expected_cases - actual).elements())
-                rows[name]['unexpected'] = sorted((actual - expected_cases).elements())
-                issues.append(f'{name}: 원본 사례와 XML 불일치')
-            totals.update({k: rows[name][k] for k in data['totals']})
-        data['service_totals'] = totals
-        print('서비스 시험(선행 모듈 제외):', dict(totals))
-    data.update(exit_code=status, issues=issues)
+        data['service_totals'] = service_coverage(modules, rows, inventory, issues)
+        print('서비스 시험(선행 모듈 제외):', dict(data['service_totals']))
+    data.update(scope=group, exit_code=status, issues=issues)
     dump(out / 'results.json', data)
     for issue in issues:
         print(issue, file=sys.stderr)
@@ -111,10 +124,12 @@ if __name__ == '__main__':
     work = Path(sys.argv[1])
     action = sys.argv[2]
     try:
-        if action == 'prepare':
-            prepare(work)
-        else:
+        if action in ('prepare', 'prepare-services'):
+            prepare(work, services_only=action == 'prepare-services')
+        elif action in ('default', 'services'):
             sys.exit(measure(work, action))
+        else:
+            raise ValueError('실행 범위를 확인하세요.')
     except (OSError, ValueError, ET.ParseError) as exc:
         print(f'Beta-2 시험 근거 오류: {exc}', file=sys.stderr)
         sys.exit(2)

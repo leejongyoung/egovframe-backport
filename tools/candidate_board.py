@@ -7,6 +7,9 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
+
+from verification.transition.starters import run as starter_run
 
 from . import (candidate, catalog, native_compare, phase2, phase9_report, reactor43, report,
                review_packet, runtime43_tests)
@@ -36,7 +39,7 @@ section {scroll-margin-top:14px; margin-top:24px}
 section>.bar {margin-bottom:10px}
 .bar>a {font-size:.92rem}
 .grid {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-top:14px}
-#tests .grid {grid-template-columns:repeat(3,minmax(0,1fr)); align-items:start}
+#tests .grid,#starters .grid {grid-template-columns:repeat(3,minmax(0,1fr)); align-items:start}
 article,form,li {background:white; border:1px solid #d4dee7; border-radius:12px}
 article {padding:18px 22px}
 h2 {font-size:1.35rem; letter-spacing:-.03em}
@@ -57,7 +60,9 @@ code {font-size:.94em}
 article a {display:block; padding-top:8px; border-top:1px solid #d4dee7; font-size:.94rem}
 #tests article {border-top:4px solid #29618a}
 #tests article+article {border-top-color:#7660a3}
-#tests .guide {margin:6px 0}
+#tests .guide,#starters article .guide {margin:6px 0}
+#starters article {padding-bottom:8px}
+#starters details code {display:block}
 #tests dl .row:first-child {font-weight:700; font-size:1.06rem; padding:10px 0}
 #native .grid {align-items:start}
 #native article {padding-bottom:4px}
@@ -88,7 +93,7 @@ li code {background:#edf2f7; border-radius:3px; padding:0 3px}
 #empty {padding:16px 0; font-weight:600}
 footer {padding-top:14px; margin-top:24px; border-top:1px solid #d4dee7}
 @media(max-width:960px) {
-  #tests .grid {grid-template-columns:1fr}
+  #tests .grid,#starters .grid {grid-template-columns:minmax(0,1fr)}
   form:not([hidden]) {grid-template-columns:repeat(3,minmax(0,1fr)) auto}
   form label:first-child {grid-column:1/-1}
 }
@@ -313,6 +318,52 @@ def native_comparison(native):
 <div class="grid">{cards}</div>'''
 
 
+def starter_panel(title, runs):
+    compile_only = runs[0]['phase'] == 'unchanged'
+    successes = sum(run['passed'] for run in runs)
+    tone = 'hold' if successes < len(runs) else 'neutral' if compile_only else 'ok'
+    state = '컴파일 성공' if compile_only else '시험 통과'
+    rows, details = [], []
+    passed = tests = 0
+    for run in runs:
+        module = escape(run['module'])
+        if compile_only:
+            result = f'{"성공" if run["passed"] else "실패"} (종료 {run["exit"]:d})'
+        else:
+            counts = run['counts']
+            done = counts['tests'] - counts['failures'] - counts['errors'] - counts['skipped']
+            passed += done
+            tests += counts['tests']
+            ratio = f'{done:,}/{counts["tests"]:,}' if counts['tests'] else '기록 없음'
+            result = f'{"통과" if run["passed"] else "미통과"} · {ratio}'
+            digest = escape(run['jar_sha256']) if run['jar_sha256'] else '미확인'
+            details.append(f'''<p><strong>{module}</strong> · Maven 종료 {run["exit"]:d}<br>
+실패 {counts["failures"]:,} · 오류 {counts["errors"]:,} · 건너뜀 {counts["skipped"]:,}
+<code>{digest}</code></p>''')
+        rows.append(metric(module, result))
+    summary = '시험 미실행 · 동작 미확인' if compile_only else (
+        f'통과/기록 {passed:,}/{tests:,}' if tests else '시험 기록 없음')
+    more = (f'<details><summary>{title} 상세 · 시험 JAR SHA-256</summary>{"".join(details)}</details>'
+            if details else '')
+    return f'''<article><div class="bar"><h3>{title}</h3>
+<span class="badge {tone}">{successes}/{len(runs)} 모듈 {state}</span></div>
+<p class="guide">Boot {escape(runs[0]["boot"])} · {summary}</p>
+<dl>{''.join(rows)}</dl>{more}</article>'''
+
+
+def starter_comparison(starters):
+    if starters is None:
+        return '''<p class="guide"><span class="badge neutral">미대조</span>
+<code>--starters</code> 입력 없음</p>'''
+    phases = (('baseline', '기준 시험'), ('unchanged', '무수정 컴파일'), ('migrated', '이행 후 시험'))
+    cards = ''.join(starter_panel(title, [run for run in starters['runs'] if run['phase'] == phase])
+                    for phase, title in phases)
+    return f'''<p><span class="badge hold">시험 전용 · 보류 유지</span>
+Beta-2 기준 커밋 <code>{escape(starters["revision"])}</code></p>
+<p class="guide">무수정 단계는 공개 Boot BOM만 바꿔 컴파일합니다. 이행한 사본의 시험 통과는 무수정 호환이나 배포 승인이 아닙니다.</p>
+<div class="grid">{cards}</div>'''
+
+
 def dashboard(assessment, *, original=None, derived=None, services=None, native=None):
     # 검토서 전문, 로컬 경로, 로그와 비공개 검토표의 자유 서술은 HTML에 싣지 않는다.
     reasons = {}
@@ -341,6 +392,7 @@ def dashboard(assessment, *, original=None, derived=None, services=None, native=
 <main class="wrap"><nav aria-label="현황판 바로가기">
 <a href="#holds" data-kind="evidence">근거 확인 {len(reasons) - manual}건</a>
 <a href="#holds" data-kind="manual">별도 결정 {manual}건</a>
+<a href="#starters">Beta-2 스타터 전환</a>
 <a href="#native">OS별 원본·대조군</a>
 <a href="#tests">4.3.2 원본·파생 시험</a><a href="#evidence">계열별 후보 근거</a></nav>
 <section id="holds" tabindex="-1" aria-labelledby="actions"><div class="bar">
@@ -355,6 +407,8 @@ def dashboard(assessment, *, original=None, derived=None, services=None, native=
 <option value="shared">계열 공통</option></select></label><button type="reset">초기화</button></form>
 <p class="guide">한 계열에만 해당하는 근거부터 확인하세요. 공통 사유는 한 번만 표시합니다. 필터는 아래 집계를 바꾸지 않습니다.</p>
 <p id="empty" hidden>조건에 맞는 보류 사유가 없습니다. 필터를 초기화하세요.</p><ul id="items">{items}</ul></section>
+<section id="starters" tabindex="-1" aria-labelledby="migration"><div class="bar"><h2 id="migration">Beta-2 스타터 전환</h2>
+<a href="#top">맨 위로</a></div>{starter_comparison(assessment.starters)}</section>
 <section id="native" tabindex="-1" aria-labelledby="comparison"><div class="bar"><h2 id="comparison">OS별 원본·대조군</h2>
 <a href="#top">맨 위로</a></div>{native_comparison(native)}</section>
 <section id="tests" tabindex="-1" aria-labelledby="runtime"><div class="bar"><h2 id="runtime">4.3.2 원본·파생 시험</h2>
@@ -387,6 +441,7 @@ def main(argv=None):
     parser.add_argument('--reviews', type=Path, help='권리 담당자의 파일별 검토 CSV')
     parser.add_argument('--rebuild', type=Path, help='두 원본 계열의 재빌드 대조 JSON')
     parser.add_argument('--transition', type=Path, help='공개판 전환 전후 기존 시험 재컴파일 실행 폴더')
+    parser.add_argument('--starters', type=Path, help='Beta-2 스타터 네 모듈의 기준·무수정·이행 실행 폴더')
     for kind, (label, _) in TRIALS.items():
         parser.add_argument('--' + kind, type=Path, help=f'4.3.2 {label} 시험 폴더')
     parser.add_argument('--native-original', type=Path, help='OS별 원본 시험 실행 폴더 (대조군과 함께 지정)')
@@ -399,20 +454,22 @@ def main(argv=None):
     try:
         target = review_packet.local_file(catalog.ROOT, args.output, '.html')
         inputs = (args.input, args.repository, args.reviews, args.rebuild, args.original, args.derived, args.services,
-                  args.native_original, args.native_control, args.transition)
+                  args.native_original, args.native_control, args.transition, args.starters)
         if args.transition is not None:
             inputs += (args.transition.parent / 'public/repository',)
+        if args.starters is not None:
+            inputs += (starter_run.BASE / 'public/repository',)
         if any(target.is_relative_to(path.resolve()) for path in inputs if path is not None):
             raise ValueError('현황판은 입력 밖에 저장하세요.')
         native = native_compare.compare(args.native_original, args.native_control) if args.native_original else None
         assessment = candidate.assess(args.input, repository=args.repository, reviews_file=args.reviews,
-                                      rebuild=args.rebuild, transition=args.transition)
+                                      rebuild=args.rebuild, transition=args.transition, starters=args.starters)
         page = dashboard(assessment, native=native,
                          original=phase9_report.replay(args.original, 'original') if args.original else None,
                          derived=phase9_report.replay(args.derived, 'derived') if args.derived else None,
                          services=service_trial(args.services) if args.services else None)
         review_packet.save(target, page.encode('utf-8'))
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, csv.Error, ParseError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, csv.Error, ParseError, BadZipFile) as exc:
         parser.exit(2, f'후보 현황판 생성 실패: {exc}\n')
     print(f'내부 후보 {"근거 충족" if assessment.complete else "보류"} · 배포 승인 아님')
     return int(args.strict and not assessment.complete)

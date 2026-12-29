@@ -1,4 +1,4 @@
-"""실행환경 모듈의 미서명 관측서 작성·대조와 별도 GitHub 출처 서명 검사."""
+"""실행환경 모듈·스타터 시험 JAR의 미서명 관측서 작성·대조와 별도 GitHub 출처 서명 검사."""
 
 import argparse
 import csv
@@ -13,7 +13,9 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile
 
-from . import jar_compare, phase2, provenance, rebuild_report
+from verification.transition.starters import run as starters
+
+from . import jar_compare, phase2, provenance, rebuild_report, sbom, trial_sbom
 
 
 STATEMENT = 'https://in-toto.io/Statement/v1'
@@ -60,6 +62,60 @@ def statement(tree, module, tag, reference):
             'reference_root_pom': reference, 'module_pom': pom, 'gav': ':'.join(gav),
             'jar_bytes': jar.summary['bytes'],
             'manifest': {'build_jdk_spec': jdk.decode('ascii'), 'maven_jar_plugin': plugin[1].decode('ascii')},
+        },
+    }
+
+
+def trial_run(record, observed, source_commit, module, phase):
+    """다른 스타터의 결과를 이 모듈의 근거로 쓰지 않는다."""
+    if record['revision'] != source_commit or observed['revision'] != source_commit:
+        raise ValueError('시험 기록과 고정 소스 커밋 불일치')
+    rows = [row for row in record['runs'] if row['module'] == module]
+    if provenance.encode(rows) != provenance.encode(observed['runs']):
+        raise ValueError('스타터 실행 기록과 재계산한 결과 불일치')
+    selected = [row for row in rows if row['phase'] == phase]
+    if len(selected) != 1 or selected[0]['passed'] is not True or not selected[0]['jar_sha256']:
+        raise ValueError('패키징에 성공한 스타터 시험 한 건 필요')
+    return selected[0]
+
+
+def checked_cyclonedx(path, expected, digest):
+    raw = regular(path, '시험 CycloneDX').read_bytes()
+    if raw != provenance.encode(expected):
+        raise ValueError('시험 CycloneDX와 재계산한 산출물·의존성 불일치')
+    if expected['metadata']['component']['hashes'] != sbom.hashes(digest):
+        raise ValueError('시험 JAR과 CycloneDX 주 구성 요소 SHA-256 불일치')
+    return provenance.fingerprint(raw)
+
+
+def trial_statement(args, tag, reference):
+    if args.source_commit != reference['commit'] or args.source_commit != starters.REVISION:
+        raise ValueError('릴리스 원장·스타터 기준과 소스 커밋 불일치')
+    artifact = regular(args.artifact, '스타터 시험 JAR').absolute()
+    phase = artifact.parent.parent.parent.name
+    module = args.module
+    directory = args.tree / phase / module
+    if (module not in starters.SOURCES or phase not in ('baseline', 'migrated')
+            or artifact != (directory / 'target' / f'trial-{module}-1.jar').absolute()):
+        raise ValueError('지정한 실행·단계·모듈의 시험 JAR 필요')
+    raw = regular(args.tree / 'results.json', '스타터 실행 기록').read_bytes()
+    record = json.loads(raw, object_pairs_hook=provenance.unique_object)
+    observed = starters.collect(args.tree, [module])
+    row = trial_run(record, observed, args.source_commit, module, phase)
+    doc = trial_sbom.cyclonedx(artifact, directory / 'pom.xml', artifact.parent / 'classpath.txt',
+                               starters.BASE / 'public/repository')
+    digest = row['jar_sha256']
+    inventory = checked_cyclonedx(args.sbom, doc, digest)
+    return {
+        '_type': STATEMENT,
+        'subject': [{'name': artifact.relative_to(args.tree.absolute()).as_posix(),
+                     'digest': {'sha256': digest}}],
+        'predicateType': 'urn:egovframe-backport:trial-starter-observation:v1',
+        'predicate': {
+            'status': 'UNSIGNED', 'release': 'HOLD', 'tag': tag,
+            'reference_root_pom': reference, 'original_src_sha256': starters.SOURCES[module],
+            'trial_src_sha256': starters.tree_digest(directory / 'src'),
+            'results': provenance.fingerprint(raw), 'run': row, 'cyclonedx': inventory,
         },
     }
 
@@ -177,19 +233,31 @@ def main(argv=None):
         cmd = commands.add_parser(action, allow_abbrev=False)
         cmd.add_argument('--tree', type=Path, required=True)
         cmd.add_argument('--line', choices=phase2.CURRENT, required=True)
-        cmd.add_argument('--module', required=True, help='루트 POM에 적힌 모듈 경로')
+        cmd.add_argument('--module', required=True, help='루트 POM의 모듈 경로 또는 시험 스타터 이름')
         cmd.add_argument('--statement', type=Path, required=True)
+        trial = cmd.add_argument_group('스타터 시험 (세 옵션 모두 필요, --tree는 실행 디렉터리)')
+        trial.add_argument('--artifact', type=Path, help='baseline 또는 migrated의 시험 JAR')
+        trial.add_argument('--sbom', type=Path, help='같은 시험의 trial.cdx.json')
+        trial.add_argument('--source-commit', help='원본 실행환경의 고정 커밋 (서명자 --commit과 별개)')
         if action == 'verify':
             policy = cmd.add_argument_group('서명 검증 기준 (누락 시 대조 후 실패)')
             for flag in ('bundle', 'trusted-root', 'root-sha256', 'repo', 'repo-id', 'commit', 'run-id', 'attempt'):
                 policy.add_argument('--' + flag, type=Path if flag in ('bundle', 'trusted-root') else str)
     args = parser.parse_args(argv)
+    supplied = (args.artifact, args.sbom, args.source_commit)
+    if any(value is not None for value in supplied) and not all(supplied):
+        parser.error('스타터는 --artifact, --sbom, --source-commit을 함께 지정하세요.')
     try:
         lock, _, _ = provenance.check(phase2.ROOT)
         tag = phase2.CURRENT[args.line]
-        raw = provenance.encode(statement(args.tree, args.module, tag, lock['releases'][tag]))
+        reference = lock['releases'][tag]
+        report = (trial_statement(args, tag, reference) if args.artifact
+                  else statement(args.tree, args.module, tag, reference))
+        raw = provenance.encode(report)
         digest = hashlib.sha256(raw).hexdigest()
         if args.action == 'create':
+            if args.artifact and not args.statement.resolve().is_relative_to(phase2.ROOT / 'build/phase12/40'):
+                raise ValueError('스타터 관측서는 build/phase12/40 아래에 작성하세요.')
             save(phase2.ROOT, args.statement, args.tree, raw)
         else:
             check(args.statement, raw)

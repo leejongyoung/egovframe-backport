@@ -18,6 +18,24 @@
 
 [추가 진단 #52477356831](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1)은 Batch 170/171, 실패 0·오류 1이었다. writer를 닫은 뒤 재시도 사례의 오류는 관측되지 않았다. 남은 `writerDelimitedFileGuidance`는 41행에서 `InvalidPathException`을 던졌고 `FileSystemResource`와 잘못된 콜론 표식이 모두 검출됐다. **안내문이 제시한 파일 URI와 파일 시스템 경로의 혼용**이 확인됐다. 운영 코드 변경 전에는 배치 안내 예시를 `./inputs/csvData.csv`처럼 일반 경로로 바꾸는 방안을 별도 검토하고 세 OS에서 원래 단언을 다시 실행해야 한다. 실패가 오류로 바뀐 것은 진단 방식의 차이이지 통과가 아니다.
 
+## Phase 12 · 15 — 안내 예시만 바꾼 사본
+
+**2026-12-29 KST · Linux arm64 격리 실행 · HOLD.** [대조기](batch-path/run.py)는 [기록한 해시](../native/runs.csv)로 위 Windows 추가 진단 ZIP을 확인하고, 그 안의 예외·행·표식과 아래 **새 Linux 결과**를 구분한다. `windows-guidance.patch`와 `windows-retry.patch` 모두 적용하지 않는다. 같은 Beta-2 소스에서 `DefaultItemWriter` 사본의 안내 문자열 한 곳만 바꾼다. [JUnit 실행기](batch-path/Guidance.java)는 원래 `DefaultItemGuidanceKeyTest` 전체를 다시 컴파일한 뒤 실행한다. 설정 누락 예외 확인 → 안내 키·값 추출 → 재설정 시 예외 없음이라는 105행까지의 단언을 유지했다.
+
+| 안내문 값 | Linux 동일 메서드 통과 | Linux에서 정규화한 파일 대상이 `inputs/csvData.csv`인가 | Windows 드라이브 이외의 콜론 위치(0부터) |
+| --- | ---: | --- | --- |
+| `file:./inputs/csvData.csv` | 6/6 | 아니요 | 4 |
+| `./inputs/csvData.csv` | 6/6 | 예 | 없음 |
+
+**설정 통과만으로는 파일 대상이 맞는지 알 수 없다.** 별도로 실제 `FileSystemResource(String).getFile()`의 경로를 비교했다. Linux에서 `file:.`은 경로의 첫 요소로 남는다. 파일 생성·쓰기 시험은 아니다. 두 입력에서 `PureWindowsPath`가 식별한 드라이브 접두사를 제외하고 `:` 위치를 계산했다. 이는 [Windows 이름 규칙](https://learn.microsoft.com/windows/win32/fileio/naming-a-file#naming-conventions) 중 해당 조건만 보는 것으로, Windows JVM 재실행이나 전체 경로 검증이 아니다. **일반 경로 예시를 검토하되 Windows에서의 통과는 미확인**이다. 재시도 시험 결과와 합산하지 않는다.
+
+```bash
+# 저장소 루트 · 로컬 Docker Unix 소켓, 기존 line51-arm64 이미지와 보존 자료 필요
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-path.run
+```
+
+`build/phase11/hosted-NO5kPZz7/52477356831`의 진단 ZIP, `build/phase8/05`의 `source51`·Surefire 클래스 경로·`repo`, `build/phase9/12/line51-arm64.iid`를 사용한다. 이전 Batch 클래스는 쓰지 않는다. 네트워크 없이 JDK 17로 실행하며 `build/phase12/15` 아래 임시 사본은 실행 후 정리한다. 종료 0은 두 사본의 동일 메서드 전부 통과와 위 경로 차이 확인, 1은 시험·대조 실패, 2는 입력·컴파일·실행 환경 오류다.
+
 ## 같은 작업의 근거만 읽기
 
 [진단기](windows_batch.py)는 시험이나 셸 명령을 실행하지 않는다. `Batch/org.egovframe.rte.bat.core`의 POM과 `src/` 270개 파일을 경로·SHA-256으로 고정하고 [Surefire 3.6.0의 기본 선택](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L1097-L1108)에 해당하는 `*Test.java` 48개·`@Test` 171개의 클래스·메서드와 선언 행을 구한다. `*Tests.java` 표본이나 [#497](../../../contribution/review-497.md)의 선별 실행은 더하지 않는다.

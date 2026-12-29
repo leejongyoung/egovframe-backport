@@ -15,6 +15,12 @@
 | 이전 권고가 다른 계열에서만 조치됐나? | [이전 권고 재검토](advisories/prior.csv) | 별도로 선별한 28건입니다. 공식 목록에 없다는 이유만으로 미조치로 판정하지 않습니다. |
 | 어떤 버전과 모듈을 비교했나? | [실행환경 기준](compatibility/runtime.csv) · [BOM 모듈](compatibility/bom.csv) | 릴리스 태그의 관리 버전과 실제 애플리케이션에 포함된 라이브러리는 다를 수 있습니다. |
 
+## Phase 12 · 실제 스타터로 검증한 전환 범위
+
+[결과와 다음 결정](contribution/phase12.md) · [실제 스타터 실행](verification/transition/starters/README.md) · [로컬 CI](verification/local-ci.md) · [검증 비용](verification/ci-costs.md)
+
+Beta-2 스타터를 공개 Boot 3.5.16에서 실행한 뒤, 4.1.4에서 소스를 그대로 컴파일하는 경우와 API를 옮겨 다시 시험한 경우를 구분한다. 이행 후 성공은 기존 계열의 무수정 호환이나 `egov.3` 배포 승인이 아니다. [후보 현황판](contribution/candidate-board.md)은 이 차이를 기존 실행환경의 복원 결과와 나란히 보여 준다.
+
 ## Phase 11 · 기존 계열 유지와 공개판 전환 비교
 
 [종합 판단과 후속 조건](contribution/phase11.md) · [후보 진입 판정](contribution/candidate.md) · [후보 현황판](contribution/candidate-board.md)

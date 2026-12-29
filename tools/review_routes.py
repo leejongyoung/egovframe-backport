@@ -11,10 +11,13 @@ from . import catalog, provenance, review_coverage, review_queue, support_calend
 
 AS_OF = date.fromisoformat(support_calendar.REVIEWED)
 ORIGIN = ('cve', 'line', 'project', 'severity', 'coordinates', 'bom_source', 'advisory', 'fix_evidence',
-          'input_sha256', 'state', 'independent_review', 'history_problem', 'fixes', 'oss_fixes')
-TARGET_FIELDS = ('version', 'comparison', 'missing_modules', 'boot_oss', 'project_oss')
+          'input_sha256', 'state', 'independent_review', 'history_problem', 'fixes', 'oss_fixes',
+          'role', 'check', 'remaining')
+BOOTS = tuple(dict.fromkeys((*upgrade.TARGETS, *support_calendar.BOMS)))
+TARGET_FIELDS = ('version', 'comparison', 'missing_modules', 'boot_oss', 'project_oss', 'route', 'needs')
 FIELDS = (*ORIGIN, 'as_of', 'center_family_end', 'center_calendar', 'upstream_oss', 'enterprise_end', 'enterprise_calendar',
-          'enterprise_source_access', *(f'boot_{boot}_{field}' for boot in upgrade.TARGETS for field in TARGET_FIELDS),
+          'enterprise_source_access', 'maintenance_needs',
+          *(f'boot_{boot}_{field}' for boot in BOOTS for field in TARGET_FIELDS),
           'public_exact_routes', 'remediation')
 
 
@@ -52,12 +55,49 @@ def compare_public(version, fixes):
     series = support_calendar.generation(version)
     same = [fix for fix in fixes if support_calendar.generation(fix) == series]
     if not same:
-        return 'unlisted-series'
+        return 'different-lineage'
     if version in same:
         return 'exact'
     if len(same) != 1:
         return 'other-patch'
     return 'earlier' if int(version.split('.')[2]) < int(same[0].split('.')[2]) else 'later'
+
+
+def public_route(boot, project, modules, fixes, public, schedules):
+    if boot in upgrade.TARGETS:
+        target, available = public[boot, project]
+        missing = ', '.join(sorted(modules - available))
+    else:
+        target = support_calendar.BOMS[boot][support_calendar.PROJECTS[1:].index(project)]
+        missing = None  # 지원표에는 제품 관리 버전만 있다.
+    relation = compare_public(target, fixes)
+    boot_status = oss_status(schedules, 'Spring Boot', boot)
+    product_status = oss_status(schedules, project, target)
+    needs = []
+    if relation != 'exact':
+        needs.append({
+            'later': '후속판의 해당 수정 포함 근거',
+            'earlier': '명시된 수정판을 관리하는 BOM',
+            'other-patch': '해당 패치 번호의 공급자 근거',
+            'different-lineage': '대상 계열에 대한 공급자 명시',
+        }[relation])
+    if missing is None:
+        needs.append('제품 BOM의 모듈 대조')
+    elif missing:
+        needs.append('누락 모듈의 대체 좌표·호환성')
+    statuses = (boot_status, product_status)
+    if '종료' in statuses:
+        route = 'unsupported'
+        needs.append('OSS 지원 중인 조합')
+    elif statuses != ('종료 전', '종료 전'):
+        route = 'unavailable'
+        needs.append('공개·지원 기간 확인')
+    elif missing or (missing is None and relation == 'exact'):
+        route = 'unavailable'
+    else:
+        route = relation
+    needs.append('실제 배포 좌표·사용 조건·전환 회귀')
+    return target, relation, missing, boot_status, product_status, route, '; '.join(needs)
 
 
 def classify(row, center, public, schedules):
@@ -79,19 +119,15 @@ def classify(row, center, public, schedules):
     maintenance = (AS_OF, center_end, support_calendar.status(AS_OF, center_end),
                    oss_status(schedules, project, version), enterprise['enterprise_end'],
                    support_calendar.status(AS_OF, enterprise['enterprise_end'], enterprise['initial']),
-                   'restricted-unverified')
+                   'restricted-unverified', '센터판 반영 근거·구독 권한·해당 계열 제공 여부')
     fixes = row['oss_fixes'].split(' / ')
     catalog.require(all('-' not in release and support_calendar.generation(release) != series for release in fixes),
                     at, '다른 계열 공개 수정판 확인 필요')
     comparisons, routes = [], []
-    for boot in upgrade.TARGETS:
-        target, available = public[boot, project]
-        relation = compare_public(target, fixes)
-        missing = ', '.join(sorted(modules - available))
-        boot_status = oss_status(schedules, 'Spring Boot', boot)
-        product_status = oss_status(schedules, project, target)
-        comparisons.extend((target, relation, missing, boot_status, product_status))
-        if relation == 'exact' and not missing and boot_status == product_status == '종료 전':
+    for boot in BOOTS:
+        details = public_route(boot, project, modules, fixes, public, schedules)
+        comparisons.extend(details)
+        if details[TARGET_FIELDS.index('route')] == 'exact':
             routes.append(boot)
     return ', '.join(routes), (*maintenance, *comparisons)
 

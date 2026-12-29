@@ -1,8 +1,8 @@
 # 실행환경 #497 — Surefire 탐색 복구와 출력 격리
 
-**2026-12-29 17:05–17:06 KST 재조회 · 리뷰 대기 유지.** [공식 #497](https://github.com/eGovFramework/egovframe-runtime/pull/497)은 열려 있고 초안이 아닙니다. 충돌은 없지만(`MERGEABLE`) 리뷰가 필요하고 병합은 차단돼 있습니다(`REVIEW_REQUIRED`·`BLOCKED`). [공개 타임라인](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/497/timeline)의 마지막 항목은 [12:28 작성자 댓글](https://github.com/eGovFramework/egovframe-runtime/pull/497#issuecomment-8172997817)입니다. [제출 HEAD `2d30f4c4`](https://github.com/eGovFramework/egovframe-runtime/pull/497/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111)의 고객별 누락·중복 검출과 Windows 실패 대조를 이미 설명했고 새 요청은 없습니다. **추가 댓글·수정 커밋·별도 PR을 제안하지 않습니다.**
+**2026-12-29 18:23–18:24 KST · 리뷰 대기 유지(HOLD).** [공식 #497](https://github.com/eGovFramework/egovframe-runtime/pull/497)은 열린 일반 PR입니다. 충돌은 없지만(`MERGEABLE`) 리뷰가 필요하고 병합은 차단돼 있습니다(`REVIEW_REQUIRED`·`BLOCKED`). 17:05–17:06 기록과 비교해 기준·제출·임시 병합 SHA, 리뷰와 공식 검사 수에 변동이 없습니다. [공개 타임라인 35건](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/497/timeline?per_page=100)의 마지막은 [12:28 작성자 댓글](https://github.com/eGovFramework/egovframe-runtime/pull/497#issuecomment-8172997817)입니다. 새 요청이 없어 추가 댓글·수정 커밋·별도 PR을 제안하지 않습니다.
 
-포크에서 #497만 적용했을 때 복구한 36건은 **9/9 환경 통과**, 전체 테스트 작업은 **6/9 성공**입니다(Windows 3개 실패). 공식 PR에서 실행한 검사는 아닙니다.
+이번에는 공식 저장소의 공개 메타데이터만 조회했습니다. 아래 포크 자료는 이전 기록입니다. #497 단독 검증본에서 복구한 36건은 **9/9 환경 통과**, 전체 시험 작업은 **6/9 성공**입니다(Windows 3개 실패). 공식 빌드 결과는 미확인입니다.
 
 [공식 `refs/pull/497/head`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/ref/pull/497/head)와 [작성자 포크의 제출 브랜치](https://api.github.com/repos/leejongyoung/egovframe-runtime/git/ref/heads/upstream-submit)는 `2d30f4c4`, [공식 `refs/pull/497/merge`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/ref/pull/497/merge)는 `93f20375`로 이전과 같습니다. [두 PR의 상태 대조](#두-pr의-조회-기록-대조)와 [포크 작업 대조](ci-508.md#포크-작업의-오프라인-대조)는 저장한 GitHub 응답만 읽습니다. 공개 제출본을 실행하거나 검사를 재요청하지 않았습니다.
 
@@ -80,6 +80,8 @@ GitHub가 계산한 [임시 병합 커밋 `93f20375`](https://api.github.com/rep
 4. **Windows 실패 문의**에는 같은 러너·JDK의 `baseline-17/21/25`와 `windows-latest-17/21/25`를 버전별로 짝지어 실패 메서드·예외 종류·메시지·미실행 모듈부터 비교합니다. 총건수는 17에서 2,405 → 2,441(부분), 21·25에서 각각 3,104 → 3,140입니다. 새 실패나 기존 XML 누락은 #497에서 원인을 좁히고, 공통 호환성 문제는 [#508 검토](review-508.md)와 구분합니다. **#497 단독 Windows 전체 성공은 미확인**이며 17의 미실행 모듈은 선행 컴파일 문제를 해소한 뒤 별도로 확인해야 합니다.
 
 [단독 실행 산출물 13개](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs/52429728319/artifacts)는 2027-01-05 11:05–11:42 KST에 순차 만료 예정입니다. 같은 이름의 `ubuntu-latest-25` 중 첫 실행 `18106033808`이 아닌 재실행 `18108686602`를 사용합니다. 만료 뒤 원본 확인이 필요하면 같은 SHA·환경에서 다시 수집하고 새 실행으로 표시합니다.
+
+**호환성 검토에 넘길 범위:** 같은 Windows·JDK에서 기준과 제출본 양쪽에 나타난 실패만 메서드·예외와 함께 [#508](review-508.md)에 대조합니다. 복구한 시험의 탐색·출력 격리·고객별 누락과 중복은 #497에서 다룹니다. 기준에서 실행되지 않은 시험은 공통 실패로 분류하지 않습니다. `main`의 시험 변경을 Beta-2 스타터나 Boot 4 전환의 호환성 근거로 사용하지 않습니다.
 
 ## 문의별 답변안 · 미게시
 

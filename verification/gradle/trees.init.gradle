@@ -1,34 +1,45 @@
 import groovy.json.JsonOutput
-import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 
-// exportClasspath와 같은 구성에서 플랫폼 제약과 실제 의존 경로를 구분한다.
+// 실패한 요청을 강제 선택·충돌 해소와 구분한다. 실패한 구성은 클래스 경로로 쓰지 않는다.
 gradle.beforeProject { project ->
     project.tasks.register('exportTree') {
-        dependsOn 'exportClasspath'
         doLast {
-            def configuration = project.configurations.testRuntimeClasspath
-            def graph = configuration.incoming.resolutionResult
-            def root = graph.rootComponent.get().id
-            def edges = graph.allDependencies.collect { edge ->
-                if (!(edge instanceof ResolvedDependencyResult)) {
-                    throw new GradleException("미해결 의존성: ${edge.requested}", edge.failure)
+            def directory = project.layout.buildDirectory.get().asFile
+            directory.mkdirs()
+            def results = [:]
+            ['compileClasspath', 'runtimeClasspath', 'testCompileClasspath', 'testRuntimeClasspath'].each { name ->
+                def configuration = project.configurations.getByName(name)
+                def graph = configuration.incoming.resolutionResult
+                def root = graph.rootComponent.get().id
+                def edges = []
+                def unresolved = []
+                graph.allDependencies.each { edge ->
+                    def request = edge.requested
+                    def row = [from: edge.from.id == root ? 'root' : edge.from.moduleVersion.toString(),
+                               requested: "${request.group}:${request.module}:${request.version ?: ''}",
+                               constraint: edge.constraint]
+                    if (edge instanceof UnresolvedDependencyResult) {
+                        unresolved.add(row + [failure: edge.failure.class.name])
+                    } else {
+                        def reasons = edge.selected.selectionReason.descriptions.collect { it.cause.name() }.unique().sort()
+                        edges.add(row + [selected: edge.selected.moduleVersion.toString(), reasons: reasons])
+                    }
                 }
-                def request = edge.requested
-                [from: edge.from.id == root ? 'root' : edge.from.moduleVersion.toString(),
-                 requested: "${request.group}:${request.module}:${request.version ?: ''}",
-                 selected: edge.selected.moduleVersion.toString(), constraint: edge.constraint,
-                 reasons: edge.selected.selectionReason.descriptions.collect { it.cause.name() }.unique().sort()]
-            }
-            def exclusions = configuration.hierarchy.collectMany { it.excludeRules }.collect {
-                "${it.group ?: '*'}:${it.module ?: '*'}"
-            }
-            configuration.allDependencies.withType(ModuleDependency).each { dependency ->
-                dependency.excludeRules.each {
-                    exclusions.add("${dependency.group}:${dependency.name} -> ${it.group ?: '*'}:${it.module ?: '*'}")
+                def exclusions = configuration.hierarchy.collectMany { it.excludeRules }.collect {
+                    "${it.group ?: '*'}:${it.module ?: '*'}"
+                }
+                configuration.allDependencies.withType(ModuleDependency).each { dependency ->
+                    dependency.excludeRules.each {
+                        exclusions.add("${dependency.group}:${dependency.name} -> ${it.group ?: '*'}:${it.module ?: '*'}")
+                    }
+                }
+                results[name] = [edges: edges, exclusions: exclusions, unresolved: unresolved]
+                if (unresolved.empty) {
+                    new File(directory, "${name}.txt").setText(configuration.asPath, 'UTF-8')
                 }
             }
-            def output = project.layout.buildDirectory.file('tree.json').get().asFile
-            output.setText(JsonOutput.prettyPrint(JsonOutput.toJson([edges: edges, exclusions: exclusions])), 'UTF-8')
+            new File(directory, 'tree.json').setText(JsonOutput.prettyPrint(JsonOutput.toJson(results)), 'UTF-8')
         }
     }
 }

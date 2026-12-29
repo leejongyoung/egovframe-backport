@@ -1,6 +1,6 @@
 import unittest
 
-from verification.runtime.fieldchecks.check import FIELD, compare, contract, require_missing_parent
+from verification.runtime.fieldchecks.check import FIELD, compare, contract, require_missing_parent, require_run
 
 
 class FieldChecksTest(unittest.TestCase):
@@ -31,6 +31,17 @@ Constant pool:
             candidate = contract(self.listing.replace(old, new), [FIELD])
             with self.subTest(change=new), self.assertRaisesRegex(ValueError, '참조 심벌.*Log.debug'):
                 compare('rebuilt', center, candidate)
+
+    def test_unrelated_linkage_failure_does_not_confirm_missing_parent(self):
+        error = 'Exception in thread "main" java.lang.NoClassDefFoundError: '
+        for stderr in (error + FIELD + 'Helper', error + 'antlr/TokenStream', 'Caused by: ' + FIELD):
+            with self.subTest(stderr=stderr), self.assertRaisesRegex(ValueError, '누락 대조 실패'):
+                require_run(1, '', stderr, FIELD)
+
+    def test_successful_process_must_report_validation_result(self):
+        for status, output in [(0, ''), (0, 'validateEnglish=false\n'), (1, 'validateEnglish=true\n')]:
+            with self.subTest(output=output), self.assertRaisesRegex(ValueError, 'MVC 호출 실패'):
+                require_run(status, output, '', None)
 
     def test_mvc_failure_must_be_specific_to_missing_parent(self):
         package = 'RteFieldChecks.java:21:44: compiler.err.doesnt.exist: org.springmodules.validation.commons\n'

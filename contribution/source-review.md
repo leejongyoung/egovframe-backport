@@ -6,10 +6,14 @@
 
 **중복 판단:** 새 이슈나 센터 문의 대신 [기존 #503](https://github.com/eGovFramework/egovframe-runtime/issues/503) 한 곳에서 조회 예시를 제안하는 안을 남깁니다. 저장소 주소 추가 요청은 이미 충족됐습니다. 변경 내역과 포크 공개를 다시 요청하기보다, 배포 JAR 한 건에 대응하는 공개 기록이 있는지만 묻습니다. [의견 초안](issue-503.md)은 게시하지 않았습니다.
 
-**이번 조회:** [#503 공개 페이지](https://github.com/eGovFramework/egovframe-runtime/issues/503)의 본문과 댓글 영역을 비로그인 상태에서 확인했습니다. 페이지에 포함된 이슈 정보는 `state: OPEN`, `locked: false`, `totalCommentsCount: 0`, `updatedAt: 2026-12-20T14:37:37Z`입니다. [이슈 API](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)는 요청 한도 소진으로 HTTP 403이었습니다. 센터 공지와 FAQ는 이슈 답변이 아닙니다.
+## Phase 12 · 45 · 2026-12-29 KST 공개 답변 대조
+
+**새 답변은 확인되지 않았습니다.** 이전에는 요청 한도로 이슈 API가 HTTP 403이어서 [#503 공개 페이지](https://github.com/eGovFramework/egovframe-runtime/issues/503)에서 확인했습니다. 이번에는 [이슈 API](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)와 [댓글 목록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/comments)을 읽었습니다. 열림·잠금 없음·댓글 0건·최종 갱신 `2026-12-20T14:37:37Z`는 이전과 같고, 상태 표시는 `Backlog`입니다. [이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/timeline)도 `2026-12-22T01:32:39Z`에 [#505](boot-review.md)가 인용한 한 건뿐입니다. 이는 답변이나 새 수정 기록이 아닙니다.
+
+본문은 두 권고의 반영을 **확인하지 못했다**는 제안자의 설명이지 미반영 판정이 아닙니다. [공식 main README](https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/main/README.md)의 버전 표와 저장소 설정에는 여전히 `6.2.19-egov.2`와 Maven 주소가 있습니다. [Beta-2 발표](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)도 지원 버전을 명시하지만, `spring-webmvc` 배포 JAR과 기준 커밋·센터 패치·소스 JAR을 연결하지는 않습니다. **남은 질문**은 이 연결 기록의 공개 위치와 README 조회 예시를 제안해도 되는지입니다. 주소 추가나 이미 요청한 전체 변경 내역 공개를 거듭 묻지 않습니다.
 
 **이전 조회에서 확인한 범위:**
-- [이슈 이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/timeline)의 한 건은 [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)에서 #503을 참고문헌으로 인용한 것입니다. Boot 지원 문의이지 소스 위치에 대한 답변은 아닙니다. [열린 이슈 목록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues?state=open&per_page=100)의 일반 이슈 10건 중 같은 제목의 추가 요청은 없었습니다.
+- [열린 이슈 목록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues?state=open&per_page=100)의 일반 이슈 10건 중 같은 제목의 추가 요청은 없었습니다.
 - [열린 PR](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls?state=open&per_page=100) 세 건의 변경 파일([#497](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/497/files?per_page=100) 11개 · [#508](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/508/files?per_page=100) 12개 · [#517](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/517/files?per_page=100) 1개)에 루트 README가 없었습니다. 이는 조회 시점의 파일 중복 확인이며 향후 PR의 병합 가능성이나 제출 허가를 뜻하지 않습니다.
 - [공식 main](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/main)은 `89b47b26edfc57d2033fe04412ddd9e45960fd31`입니다. [현재 README 원문](https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/main/README.md)의 SHA-256은 [적용 시험 원문](readme-change.md)과 같은 `1f25609aa863bc4afd5a4f7dd173c4cb45b4f0dda236595a22b1d17510714235`였습니다. 모듈 설명에 `spring-webmvc`가 나오지만 `-sources.jar`를 찾는 예시는 없었습니다.
 

@@ -1,6 +1,10 @@
-# 주간 호환성 검증 결과 보관과 대조
+# 검증 결과 보관과 대조
 
 > 비공식 검증용 · 배포 금지
+
+[주간 Java 검증](#주간-java-검증)은 통과한 실행의 시험 요약과 SBOM을 보관한다. [호스팅 원본·대조군·진단](#호스팅-원본대조군진단)은 Maven 실패까지 포함해 **실행 시도별로** 최소 집계만 남긴다. 둘은 서로 대체하지 않는다.
+
+## 주간 Java 검증
 
 [Java verification](../.github/workflows/verification.yml)은 매주 월요일 09:17 KST(00:17 UTC)에 기본 브랜치를 검증한다. 예약 시각과 실제 실행 시각은 다를 수 있다. 실행이 없거나 실패한 주는 **미확인**이다. 이전 통과 기록으로 채우지 않는다.
 
@@ -74,3 +78,44 @@ DIGEST=$(shasum -a 256 "$DIR/SHA256SUMS" | cut -d ' ' -f 1)
 python3 -m tools.compatibility_archive verify --input "$DIR" --digest "$DIGEST" --name "${DIR##*/}"
 python3 -m unittest discover -s tests -p 'test_compatibility_archive.py'
 ```
+
+## 호스팅 원본·대조군·진단
+
+[네이티브 시험](runtime/native/README.md)의 14일 보관 기간이 끝나기 전, 비공개 저장소에서 **한 시도의 업로드 ZIP을 그대로** 확보하고 [원장](runtime/native/runs.csv)의 산출물 ID·해시와 대조한다. 압축을 다시 만든 파일이나 압축 해제된 폴더는 받지 않는다. 원장에 등록되지 않은 실행은 자동으로 신뢰하지 않는다.
+
+저장소 루트에서 `CAPTURE`는 `산출물명.zip`들이 있는 폴더, `RUN`과 `ATTEMPT`는 원장의 실행 ID와 시도 번호다. `archive`는 네트워크 없이 **새 JSON 한 개**만 쓴다. 다음은 이전에 내려받은 ZIP으로 실행하는 예다.
+
+```sh
+set -eu
+: "${CAPTURE:?}" "${RUN:?}" "${ATTEMPT:?}"
+mkdir -p build/phase12/05
+DEST=$(mktemp -d build/phase12/05/receipt.XXXXXXXX)
+FILE="$DEST/$RUN-$ATTEMPT.json"
+mise exec python@3.12.16 -- python -m tools.receipt_archive archive \
+  --input "$CAPTURE" --output "$FILE" --run "$RUN" --attempt "$ATTEMPT"
+```
+
+[보관기](../tools/receipt_archive.py)는 ZIP 해시와 항목 목록, `revision.json`의 실행·러너·원본 정보를 확인하고 `work/result.json`의 프로젝트별 상태와 XML 합계·Maven 종료 코드를 [기존 판독기](../tools/native_compare.py)와 원장으로 대조한다. 실행기 오류나 일부 작업만 남은 시도는 거부한다. 원본·1차 대조군은 각각 3 OS × 2계열, 추가 진단은 Windows 두 계열과 macOS Beta-2만 대상이다.
+
+- 영수증에는 실행·시도·검증 커밋, 구분, OS·아키텍처, 계열·원본 태그와 커밋, 산출물 ID·ZIP 해시, Maven 종료 코드, 프로젝트와 XML의 집계만 남긴다. 프로젝트 `SKIPPED`는 사례 `skipped`와 다르다. 실행되지 않은 프로젝트를 분모에 더하지 않는다.
+- `cases.json` 내용, 메서드명, 예외, 경로, 로그, 원시 XML, ZIP, 캐시나 소스는 옮기지 않는다. 기존 파일을 덮어쓰지 않는다. 같은 근거의 출력은 보관 시각과 경로에 관계없이 같다.
+- 출력 JSON은 접근 제한된 내부 보관소로 옮기고 **명령이 출력한 영수증 SHA-256**, 실행·시도, 대조에 사용한 저장소 리비전은 사본과 별도로 기록한다. ZIP 해시와 구분한다. 원장·검사기와 함께 해당 리비전을 보존한다. GitHub 만료 시점은 바뀌지 않는다.
+
+만료 후에는 그 리비전에서 `FILE`에 옮긴 영수증, `DIGEST`에 **따로 기록한 값**을 지정한다. 받은 사본에서 해시를 다시 만들어 넣지 않는다.
+
+```sh
+mise exec python@3.12.16 -- python -m tools.receipt_archive verify \
+  --input "$FILE" --run "$RUN" --attempt "$ATTEMPT" --digest "$DIGEST"
+```
+
+`verify`는 ZIP 없이 외부 해시·정규 JSON·원장·소스 고정값과 프로젝트 수 및 상태의 일관성을 확인한다. 원장에 없는 프로젝트 상태별 수는 별도 해시로 보전하며, XML이나 개별 프로젝트를 재집계할 수는 없다. 두 명령 모두 종료 0은 **자료 대조 완료**, 1은 자료 처리 실패, 2는 인자 오류다. 해시는 서명이나 실행 주체 인증이 아니다. 시험 성공·채택·배포 승인을 뜻하지 않으며 두 계열 모두 **HOLD**다.
+
+### 이전 호스팅 결과의 오프라인 대조 · 2026-12-29 KST
+
+보관 중인 ZIP 15개로 실행별 영수증을 만들고 세 파일 모두 `verify`로 대조했다(각 종료 0). **새 호스팅 실행이 아니다.** 아래 값은 `native-receipt-v1` JSON의 해시다.
+
+| 구분 · 시도 1 | ZIP | 영수증 SHA-256 |
+| --- | ---: | --- |
+| [원본 52468091367](https://github.com/leejongyoung/egovframe-backport/actions/runs/52468091367/attempts/1) | 6 | `08b97c607cedd736435e9bfe8ad26f6d34ff7a114b5272ec65582486b4c4dde0` |
+| [1차 대조군 52474598740](https://github.com/leejongyoung/egovframe-backport/actions/runs/52474598740/attempts/1) | 6 | `10eaf2fe067ffee610dc5eb33b02addbdea0a750f4fc3b0d5a6c4af7069d9327` |
+| [추가 진단 52477356831](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1) | 3 | `2180ddcdba21bc9e2252ccb15e73affde590543a7079b82115944b1fd1c3d288` |

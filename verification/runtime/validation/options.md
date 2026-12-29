@@ -49,16 +49,44 @@
 
 `paths`에는 모든 경로의 분류와 중복 포함 차이(`changes`)가 있다. 예컨대 전체에서 풀 바이트 차이 169개, 풀 항목 구성 차이 128개, 줄 번호 표 차이 109개, 지역변수 표 차이 119개, 지역변수 타입 표 차이 5개다. 속성 중 `Signature`·`ConstantValue`·`SourceFile`·`Exceptions`·`EnclosingMethod`·`InnerClasses`·지역변수 표 두 종류는 상수 풀 참조를 풀고 나머지 일반 속성은 원문 바이트로 비교한다. 해석하지 않은 속성에 포함된 번호의 참조 대상까지 같다는 뜻은 아니다. **동작 동등성·원 빌드 재현·재배포 적합성을 판정하지 않으며 보류(HOLD)를 유지한다.**
 
+## 12차 08 · 같은 209개를 경로·메서드별로 대조 · 2026-12-29 KST
+
+**11차와 다른 경로는 0개다.** 보관한 `delta.json`(SHA-256 `690066c4d00a09050004aa05aca221d6c6c5a15b8993c7b5e36cb81a94e05e28`)과 양쪽 JAR 해시, 집계, 418개 경로별 `group`·`changes`를 모두 대조했다. `paths`는 그대로 두고 불일치 209개만 `attribution`에 같은 전체 경로로 연결했다. `kinds`는 아래처럼 클래스당 한 번만 센다. 방향은 **센터 → `-g` 조립본**이다.
+
+| 기존 분류 | 경로별 관측 |
+|---|---|
+| 선언 26 | `AbstractValidationRule$1`, `OperatorConstants$1`–`$24`의 클래스 플래그는 `0x0020` → `0x0030`(`final` 추가). `ExpressionScope.values()`는 `0x0019` → `0x0009`(`final` 제거). |
+| 명령 33 | 명령 폭 차이만 관측한 클래스 29, 문자열 적재값 결합 2, 두 유형을 서로 다른 메서드에서 관측한 `SimpleValidationAnnotationHandlerRegistry` 1, 그 밖의 연산 차이 1. |
+| 기타 속성 5 | `Exceptions` 1, `InnerClasses` 4. |
+| 상수 풀 항목 93 | 86개는 센터에만 있는 `Utf8`(태그 1) 항목이 차이의 전부다. 7개는 조립본에 `Utf8`과 `Class`(태그 7)가 추가됐고 이 중 2개는 센터 쪽에만 있는 `Utf8`도 있다. 디버그용인지 단정하지 않는다. |
+| 풀 배치 38 | 항목과 중복 수가 같고 배치가 다르다. 위 표의 `pool_layout`과 같다. |
+| 디버그만 14 | 줄 번호만 8, 줄 번호와 지역변수 모두 6. 메서드 이름과 JVM 디스크립터로 나누면 총 22개 메서드다. |
+
+### 명령 차이가 있는 34개 클래스 · 57개 메서드
+
+선언에 먼저 집계한 `ExpressionScope`의 **`values()`가 아닌 `valueOf()`**에도 명령 차이가 있다. `methods`의 키에는 오버로드를 구분할 디스크립터를 붙였다. `bytes`는 메서드의 명령열 길이 쌍이고 `handlers_changed`는 예외 처리 표의 차이다.
+
+- **`ldc_width` 52개:** `ldc_w` → `ldc` 76곳. 참조값과 나머지 명령을 대조하고, 분기 목적지와 예외 범위 시작·끝·처리 위치를 대응하는 명령 위치로 옮겨 비교했다. `HibernatePropertyValidationAnnotationHandler.handleAnnotation`의 예외 표 차이도 이 이동으로 설명된다. `switch`가 있는 메서드는 폭 차이만으로 판정하지 않는다.
+- **`string_join` 3개:** `SimpleValidationAnnotationHandlerRegistry`와 `SimpleValidationRuleElementHandlerRegistry`의 `findObjectInApplicationContext`(각 86 → 81바이트), `AbstractInitializableFunction.getResult`(61 → 56바이트). 적재 순서상 두 문자열을 이어 붙인 값이 조립본의 한 문자열과 같고, 각 메서드에서 `ldc`와 `invokevirtual`이 하나씩 줄었다. 문자열 본문은 출력하지 않는다.
+- **`operations` 2개:** `ValangParserTokenManager.jjMoveNfa_0`(17,327 → 17,325바이트)와 `ReInitRounds`(30 → 29바이트). 각각 `dup`·`iconst_1`·`isub`·`istore` 계열이 하나씩 줄고 `iinc`가 하나 늘었다. 전자는 예외 처리 표도 달랐다. `removed`·`added`의 키는 16진 명령 코드다. 명령 수 차이는 실행 결과의 판정이 아니다.
+
+### 디버그만 다른 14개
+
+`tables`는 표별로 메서드에서 빠진 행과 추가된 행을 중복 수까지 센다. 행 하나의 값이 바뀌면 양쪽에 하나씩 센다. 줄 번호 표는 17개 메서드에서 6행 제거·26행 추가, 지역변수 표는 6개 메서드에서 4행 제거·5행 추가다. 두 표가 모두 달라진 **같은 메서드**는 `ValidationContextFilter.doFilterInternal` 하나다. 예컨대 `OgnlFunctionExpressionParser$OgnlFunction`은 `evaluate`의 줄 번호와 생성자의 지역변수 표가 달랐다.
+
+이 대조로 센터의 실제 컴파일러 버전·명령이나 동작 동등성이 확인되지는 않는다. 센터 빌드 기록과 대조하기 전까지 원본 재현·배포는 **보류(HOLD)**다.
+
 ## 오프라인 재현
 
-저장소 루트에서 [조립](../recovery/README.md)한 `-g` JAR을 읽는다. 아래는 실측 디렉터리다. 클래스 대조에는 JDK나 재컴파일이 필요 없다.
+저장소 루트에서 [조립](../recovery/README.md)한 `-g` JAR을 읽는다. 클래스 대조에는 JDK나 재컴파일이 필요 없다. `--baseline`은 11차 보관본을 읽기만 하며 불일치하면 종료 1이다. 보관본이 없으면 이 인자를 빼고 새 분석만 실행한다. 이때 `baseline_sha256`은 나오지 않는다.
 
 ```bash
 set -euo pipefail
-mkdir -p build/phase11/02
-mise exec python@3.12.16 -- python -m tools.validation_delta \
+mkdir -p build/phase12/08
+mise exec python@3.12.16 -- python -B -m tools.validation_delta \
   --assembly build/phase10/integration/assembly \
-  > build/phase11/02/delta.json
+  --baseline build/phase11/02/delta.json \
+  > build/phase12/08/delta.json
 ```
 
 세 컴파일 옵션과 `javap` 분류를 다시 구할 때는 Python 3.12와 JDK 8에서 [조립용 캐시 준비](../recovery/README.md) 후 실행한다. 이 단계에는 이전 조립 JAR이 필요 없다.
@@ -66,10 +94,10 @@ mise exec python@3.12.16 -- python -m tools.validation_delta \
 ```bash
 set -euo pipefail
 export JAVA_HOME="$(python3 -m tools.jdks --home 8)"
-mkdir -p build/phase10/02
+mkdir -p build/phase12/08
 python3 -m verification.runtime.validation.options \
   --repository build/phase7/center --deps build/phase9/03/deps \
-  > build/phase10/02/options.json
+  > build/phase12/08/options.json
 ```
 
 `modes`에는 각 조건의 클래스 목록 해시, `FieldChecks` 해시, major별 일치 수와 `-g` 대비 추가·탈락 경로가 있다. `full_differences`는 각 분류의 클래스 경로 목록이다. 임시 소스와 컴파일 결과는 실행 후 삭제한다. JSON은 로컬 `build/`에만 둔다.

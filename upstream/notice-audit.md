@@ -2,45 +2,118 @@
 
 2026-12-29 [귀속 고지 점검표](attribution.md)의 관리 모듈 322개를 다시 조사했습니다. **센터 소스 JAR에서 NOTICE를 찾지 못한 319개**와 **양쪽에 같은 NOTICE가 있지만 제목 버전이 다른 JPA 1개**를 구분해야 합니다. 또한 Integration은 공개판과 같은 종류의 JAR끼리 비교하면 바이너리 74개에서 저작권 연도가 다릅니다. 이 수는 앞의 319개와 중복됩니다. [재배포 검토](permissions.md)는 **322개 모두 보류**입니다.
 
-## 공급자 확인 단위 · Phase 11
+## 공급자 확인 단위 · Phase 12-48
 
-[공급자 질문과 회신 기준](../contribution/rights-request.md)은 고지 파일 수가 아니라 **고유 GAV** 기준입니다. 2026-12-29에 [라이선스 표](permissions.md)와 `notice-audit.json`의 좌표·두 JAR 해시·종류별 비교를 맞추고 캐시의 POM·기본 JAR·소스 JAR 966개를 각 원장과, 고지 원문을 항목별 `raw_sha256`과 대조했습니다. 아래 다섯 행은 서로 겹치지 않습니다.
+[공급자 질문과 회신 기준](../contribution/rights-request.md)은 **11차 25묶음 → 고유 GAV → 원본 세 파일 → 배포 형태별 고지** 순으로 읽습니다. 네 태그에서 중복과 POM 전용 BOM을 제외했습니다. 묶음 번호는 `build/phase11/39/review-groups.csv`(SHA-256 `79ee449fee73506a45f6e3b84533f6ce8c791a9075cc60b28660842cc87bf1ad`)의 헤더를 제외한 순번입니다.
 
-| LICENSE 비교 | NOTICE 비교 | GAV | 먼저 확인할 자료 |
-| --- | --- | ---: | --- |
-| 기본 JAR에만 | 기본 JAR에만 | 229 | 소스 배포 시 두 원문 제공 위치 |
-| 일부 공통 | 기본 JAR에만 | 2 | SFTP의 JSch 외 주 라이선스와 소스 고지 |
-| 양쪽 미발견 | 양쪽 미발견 | 51 | 두 배포 형태의 별도 동봉물·제공 경로 |
-| 동일 | 양쪽 미발견 | 37 | 적용할 NOTICE 또는 해당 없음의 근거 |
-| 동일 | 동일 | 3 | Commons 2개의 수정분 표시, JPA 1개의 제목 근거 |
+[12차 우선순위표](permissions.md)의 **35묶음**은 현행 4.3.2 11묶음·Beta-2 12묶음·이전 태그 전용 12묶음입니다. `build/phase12/41`의 두 표와 대조하니 322개 모두 11차와 같은 GAV·관리 태그·세 파일 해시·양쪽 고지 목록이었습니다. 예를 들어 11차 08은 12차에 Commons `.2`(현행)와 `.1`(이전)로 분리됩니다. `active_lines`와 `priority`는 **검토 순서**를 정합니다. 현행 우선 대조 39개에 대한 회신도 **개별 GAV·세 원본 해시·명시한 형태**에만 연결합니다.
 
-따라서 소스 NOTICE 미발견은 `229+2+51+37=319`개, 제목 불일치를 더한 `supplier-notice`는 **320개**입니다. 소스의 주 라이선스 사본을 확인할 `sources-copy`는 `229+2+51=282`개로 앞의 319개에 포함됩니다. 아래 명령은 두 표를 만든 뒤 저장소 루트에서 교차표를 다시 계산합니다. `same`과 `overlap`은 이번 자료에서만 각각 `equal`과 `binary-extra`에 대응합니다.
+2026-12-29에 캐시의 POM·기본 JAR·소스 JAR **966개**를 각 원장과 대조했습니다. 센터 두 JAR의 경로·종류·원문 `raw_sha256`은 **기본 507건·소스 45건** 모두 11차 표와 맞았습니다. 공개판 비교를 포함해 오프라인에서 다시 계산한 보고서도 10차 `notice-audit.json`과 내용이 같았습니다. 아래 다섯 행은 서로 겹치지 않습니다.
+
+| 번호 | LICENSE 비교 | NOTICE 비교 | GAV | 먼저 필요한 근거 |
+| --- | --- | --- | ---: | --- |
+| 01–04 | 양쪽 미발견 | 양쪽 미발견 | 51 | 두 형태 각각의 사본·고지 제공 위치 |
+| 05–06 | 일부 공통 | 기본 JAR에만 | 2 | SFTP의 JSch 외 주 라이선스와 소스 고지 |
+| 07–08 | 동일 | 동일 | 3 | JPA 1개 제목의 근거, Commons 2개의 수정분 표시 |
+| 09–22 | 기본 JAR에만 | 기본 JAR에만 | 229 | 소스 배포 시 두 원문 제공 위치 |
+| 23–25 | 동일 | 양쪽 미발견 | 37 | 각 형태에 적용할 NOTICE 또는 비대상 근거 |
+
+- `sources-copy`는 `51+2+229=282`개, `binary-copy`는 그중 51개입니다. `supplier-notice`는 소스 NOTICE 미발견 `51+2+229+37=319`개와 **07 한 건**으로 총 320개입니다. 첫 요청(`triage`)이 `supplier-notice`인 37개와 구분합니다.
+- 부모 적용 범위는 04·07·08의 4개, 제3자 단서는 05–22의 234개입니다. 공개판과 연도가 다른 기본 JAR 74개는 05·06·09·10입니다. 모두 병행 질문이므로 합산하지 않습니다. 첫 주석과 소스 JAR의 별도 사본도 서로 대체하지 않습니다.
+
+### 보관한 묶음과 원본 다시 연결하기
+
+저장소 루트에서 기존 11차 표와 아래 오프라인 캐시를 읽습니다. 원본을 교체하거나 묶음 번호를 새로 매기지 않습니다. `same`과 `overlap`은 이번 자료에서만 각각 `equal`과 `binary-extra`에 대응합니다.
 
 ```sh
 mise exec python@3.12.16 -- python - <<'PY'
-import csv, json
-from collections import Counter
+import csv, hashlib
+from collections import Counter, defaultdict
 from pathlib import Path
+from tools import cache, notice_audit
 
-root = Path("build/phase10")
-with (root / "29/license-evidence.csv").open(encoding="utf-8", newline="") as f:
-    rows = list(csv.DictReader(f))
-pairs = json.loads((root / "30/notice-audit.json").read_text(encoding="utf-8"))["pairs"]
+root = Path("build/phase11/39")
+repo = Path("build/phase3/maven")
+def rows(path):
+    with open(path, encoding="utf-8", newline="") as f:
+        yield from csv.DictReader(f)
+
+def gav(r):
+    return ":".join(r[k] for k in ("group", "artifact", "version"))
+
+groups = root / "review-groups.csv"
+assert hashlib.sha256(groups.read_bytes()).hexdigest() == "79ee449fee73506a45f6e3b84533f6ce8c791a9075cc60b28660842cc87bf1ad"
+members = {}
+for n, group in enumerate(rows(groups), 1):
+    names = group["members"].split(";")
+    assert len(names) == int(group["modules"])
+    for name in names:
+        assert name not in members
+        members[name] = n, group
+
+files = {"pom": ("artifacts/poms.csv", ".pom"), "binary": ("artifacts/checksums.csv", ".jar"),
+         "sources": ("upstream/sources.csv", "-sources.jar")}
+pins = {s: {gav(r): r["sha256"] for r in rows(path) if r["status"] == "found"}
+        for s, (path, _) in files.items()}
+findings = defaultdict(set)
+for h in rows(root / "source-headers.csv"):
+    assert h["sources_sha256"] == pins["sources"][gav(h)]
+    findings[gav(h)].add(h["finding"])
+
+current = Path("build/phase12/41")
+queue = {}
+for g in rows(current / "review-groups.csv"):
+    names = g["members"].split(";")
+    assert len(names) == int(g["modules"]) and g["tag_check"] == "replayed"
+    for name in names:
+        assert name not in queue
+        queue[name] = g
+latest = {}
+priorities = Counter()
+for r in rows(current / "license-evidence.csv"):
+    name = gav(r)
+    g = queue.pop(name)
+    assert all(r[k] == g[k] for k in g.keys() & r.keys())
+    latest[name] = r
+    priorities[g["active_lines"], g["priority"]] += 1
+
+pairs = notice_audit.report(repo, Path("build/phase9/15/central"))["pairs"]
 by_gav = {p["gav"]: p for p in pairs}
-assert len(by_gav) == len(pairs) == len(rows) == 322
+assert len(by_gav) == len(pairs)
 labels = {"same": "equal", "overlap": "binary-extra",
           "both-missing": "absent", "binary-only": "binary-only"}
 counts = Counter()
-for r in rows:
-    p = by_gav.pop(":".join(r[k] for k in ("group", "artifact", "version")))
-    for side in ("binary", "sources"):
-        assert r[side + "_sha256"] == p[side]["jar_sha256"]
+for r in rows(root / "license-evidence.csv"):
+    name = gav(r)
+    n, group = members.pop(name)
+    now = latest.pop(name)
+    assert all(r[k] == now[k] for k in ("tags", "pom_sha256", "binary_sha256",
+                                        "sources_sha256", "binary_texts", "sources_texts"))
+    p = by_gav.pop(name)
+    assert all(r[k] == group[k] for k in group.keys() & r.keys())
+    assert findings.pop(name) == set(group["source_findings"].split(";"))
+    for side, (_, suffix) in files.items():
+        sha = pins[side][name]
+        path = repo / cache.Pin(tuple(name.split(":")), suffix, sha).relative
+        with path.open("rb") as f:
+            assert hashlib.file_digest(f, "sha256").hexdigest() == sha == r[side + "_sha256"]
+        if side == "pom":
+            continue
+        assert sha == p[side]["jar_sha256"]
+        texts = Counter(tuple(t.split(":")[:3]) for t in r[side + "_texts"].split(";") if t)
+        assert texts == Counter((k, t["path"], t["raw_sha256"])
+                                for k in ("license", "notice") for t in p[side][k])
     for kind in ("license", "notice"):
         assert labels[r[kind + "_pair"]] == p["comparison"][kind]
-    counts[r["license_pair"], r["notice_pair"]] += 1
-print(counts)
+    counts[n, r["license_pair"], r["notice_pair"]] += 1
+assert not (members or by_gav or findings or queue or latest)
+print(priorities)
+for key, count in sorted(counts.items()):
+    print(*key, count)
 PY
 ```
+
+캐시·표가 없거나 대조에 실패하면 해당 결과를 사용하지 않습니다. 보관표가 없을 때는 [현행 조사](permissions.md)에서 좌표·원본 해시부터 다시 대조하며, 현행 표의 순서만으로 위 번호를 복원하지 않습니다.
 
 ## 같은 센터 좌표의 바이너리와 소스
 
@@ -83,6 +156,17 @@ PY
 | [소스 JAR](https://maven.egovframe.go.kr/maven/org/springframework/data/spring-data-jpa/3.5.13-egov.2/spring-data-jpa-3.5.13-egov.2-sources.jar) | `d8184ab081762d66d2adbb771cbb810502b6696f693e8de8967ffdb674f76740` |
 | 각 `notice.txt` | `fcd558a5cc07c4536c46bb383405ec5d8c9cfd71d6ddbc7e40230bb82ef1c069` |
 
+### SFTP 두 좌표의 원본 식별값
+
+`org.springframework.integration:spring-integration-sftp`의 두 판은 양쪽 JAR 루트의 `JSCH_LICENSE.txt` 원문 SHA-256이 모두 `4afb520a4a6173d207cc6c456c491b6a149a23c0f1e25d7f012e8671b1023bf3`입니다. 그러나 기본 JAR에만 `META-INF/LICENSE.txt`(`aac73b3148f6d1d7111dbca32099f68d26c644c6813ae1e4f05f6579aa2663fe`)와 `META-INF/notice.txt`가 있습니다. **JSch 원문이 같아도 두 배포나 두 형태를 묶어 답변 처리하지 않습니다.**
+
+| 파일 · SHA-256 | 05 · `5.5.20-egov.2` | 06 · `5.5.20-egov.1` |
+| --- | --- | --- |
+| [POM](../artifacts/poms.csv) | `fab664b2cd11f52f73e53d4af752ad88069a9a5d19ece76b136775fee467b088` | `6a79959f0725b0ca71e4c2dc0781b1dfb0bba6a1d2c07a0f90e7b9b700528082` |
+| [기본 JAR](../artifacts/checksums.csv) | `6096c17bd54b4c48556401fb23a1c1f9b0cf6ea476c359bbfd09c746a630f827` | `5a77695cf162cba60a175b4d1f67a7c664bdc70abbd68372e4183727d258bbf1` |
+| [소스 JAR](sources.csv) | `5f7c61562c9d348c14faf020a5a90dd6efaf1e950af012b9f3445fb7b4863e57` | `45616928a89203ec0ebec81f551cfaf305d9ed426ffafdeba5b50de348201916` |
+| 기본 JAR의 `META-INF/notice.txt` | `1151d6e602c51a04213c3f41d13e7af9a50bfa7ececbb74524f3d389e82b9da3` | `58802b1daa5ddb8536135f49863dfaa0abc6d12a0f0e47c712fa1a8402ffd04c` |
+
 ## Integration 공개판과 같은 종류의 JAR 대조
 
 2026-12-29 [공개 5.5.20](https://repo.maven.apache.org/maven2/org/springframework/integration/spring-integration-bom/5.5.20/spring-integration-bom-5.5.20.pom)·[공개 6.5.10](https://repo.maven.apache.org/maven2/org/springframework/integration/spring-integration-bom/6.5.10/spring-integration-bom-6.5.10.pom)의 [고정한 비교 자료](integration.md)를 사용했습니다. 공개 모듈 78개를 각각 센터 1·2차와 비교한 156건입니다. 공개판은 비교 기준이며 센터 수정의 원본으로 확정한 것은 아닙니다.
@@ -102,9 +186,9 @@ PY
 ## 오프라인 재현
 
 ```sh
-python3 -m tools.notice_audit --repository build/phase3/maven \
-  --central build/phase9/15/central --output build/phase10/30/notice-audit.json
-python3 -m unittest discover -s tests -p 'test_notice_audit.py'
+mise exec python@3.12.16 -- python -m tools.notice_audit --repository build/phase3/maven \
+  --central build/phase9/15/central --output build/phase12/48/notice-audit.json
+mise exec python@3.12.16 -- python -m unittest discover -s tests -p 'test_notice_audit.py'
 ```
 
 `--central`을 생략하면 센터 322쌍과 제목 버전만 대조하고 `integration`을 생성하지 않습니다. 지정하면 [Integration 조사](integration.md)와 같은 공개판 BOM 2개·JAR 156개의 경로와 해시 목록을 검증합니다. 두 모드 모두 네트워크에 접속하지 않습니다. 출력은 입력 캐시 밖의 `build/` 아래 JSON으로 지정합니다.

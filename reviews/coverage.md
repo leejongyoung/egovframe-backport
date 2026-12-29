@@ -10,7 +10,7 @@
 
 같은 권고라도 두 계열의 근거를 합치지 않는다. 공통 31건은 두 번, 두 번째 계열만 대상인 7건은 한 번 센다. [Boot](boot.md), [이전 권고](../advisories/prior.csv), [공식 조치 이력](../history/official.csv)은 이 집계에 포함하지 않는다.
 
-## 11차 · 같은 계열 유지와 공개 전환 대조
+## 12차 · 같은 계열 유지와 공개 전환 대조
 
 **2026-12-29 기준 · 두 계열 모두 HOLD.** 기존 69건에는 각각 같은 계열의 구독 수정판과 다른 계열의 공개 수정판이 있다. 아래는 공개 수정판 번호가 [Boot 원본 BOM이 가져오는 제품 버전](../compatibility/upgrade.md)과 **정확히 같고**, 해당 검토 단위의 모듈이 모두 그 제품 BOM에 있으며 Boot와 제품의 OSS 지원이 종료 전인 경우다. **수정 반영 건수가 아니다.**
 
@@ -27,13 +27,28 @@
 ```sh
 python3 -m tools.review_routes --input build/phase9/38/public-spring.json \
   --repository build/phase3/maven --repository build/phase10/24 \
-  --output build/phase11/23/routes.csv
+  --output build/phase12/42/routes.csv
 ```
 
 - **입력** — `review_coverage`의 `(cve, line)`과 원문·관리 좌표·수정판·검토 이력을 사용한다. Spring 대조가 `same`이 아니거나 센터 관리 좌표가 다르면 출력을 교체하지 않는다. [센터 6개](../compatibility/bom.csv)와 [공개 8개](../tools/upgrade_compatibility.py) POM은 고정 SHA-256과 대조한다. 공개 8개는 Boot 2개와 각각의 제품 BOM 3개다.
 - **유지** — `center_family_end`·`center_calendar`는 4.x·5.x 센터 서비스 일정이다. 개별 태그나 베타의 지원 보장이 아니다. `upstream_oss`는 관리 버전의 원본 Spring 계열 일정이고, `fixes`·`enterprise_end`·`enterprise_calendar`는 같은 제품 계열의 구독 수정판과 [지원 일정](../compatibility/support.md)이다. `enterprise_source_access=restricted-unverified`는 상용 소스 접근·사용 권한 미확인이다. 센터 지원이나 공개된 버전 번호로 권한을 대신하지 않는다.
-- **전환** — `boot_4.1.3_*`·`boot_4.1.4_*`에서 `version`은 제품 관리 버전이다. `comparison`은 `oss_fixes`와의 정확한 일치(`exact`), 같은 마이너에서 앞·뒤 번호(`earlier`·`later`), 같은 마이너에 여러 번호가 있지만 불일치(`other-patch`), 해당 마이너 기재 없음(`unlisted-series`)을 구별한다. `missing_modules`는 대상 BOM에 없는 그룹·모듈이다. `public_exact_routes`에는 위 표의 세 조건을 만족한 Boot 판만 적는다. 지원 종료 월만 알려진 경우 그 달을 종료 전으로 세지 않는다.
+- **전환** — `boot_<판>_version`은 제품 관리 버전이다. `comparison`은 `oss_fixes`와의 정확한 일치(`exact`), 같은 마이너에서 앞·뒤 번호(`earlier`·`later`), 같은 마이너에 여러 번호가 있지만 불일치(`other-patch`), 해당 마이너 기재 없음(`different-lineage`)을 구별한다. 다른 계열이면 번호 순서를 비교하지 않는다.
+- **경로** — `route`는 Boot나 제품의 OSS 지원 종료(`unsupported`)를 우선 표시한다. 지원 기간이 불명확하거나 모듈이 없거나 정확히 같은 번호여도 모듈을 대조하지 못하면 `unavailable`이다. 나머지는 번호 비교값을 표시한다. `public_exact_routes`에는 위 표의 세 조건을 만족한 Boot 판만 적는다. 지원 종료 월만 알려진 경우 그 달을 종료 전으로 세지 않는다.
+- **남은 근거** — `maintenance_needs`는 현 계열 유지에 필요한 자료, 각 판의 `needs`는 전환 시 확인할 자료다. `role`·`check`·`remaining`으로 해당 계열의 담당 역할·질문·검토 절차를 찾는다. 후속판이면 해당 수정이 포함됐다는 공급자 근거가 추가로 필요하다.
 - **판단 한계** — `remediation=unverified`는 센터판과 실제 배포물의 수정 반영을 판정하지 않았다는 뜻이다. 공개 전환은 Java·Servlet과 실제 소비자의 호환성 검토가 별도로 필요하다. 이 출력은 검토 상태나 승인 이력을 바꾸지 않는다.
+
+### 같은 69행에서 Boot 판별로 읽기
+
+| 공개 Boot | 제품 버전 비교 (`comparison`) | 지원·모듈까지 고려한 결과 (`route`) |
+| --- | --- | --- |
+| [2.7.18](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/2.7.18/spring-boot-dependencies-2.7.18.pom) | 다른 계열 69 | OSS 종료 69 |
+| [3.5.16](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/3.5.16/spring-boot-dependencies-3.5.16.pom) | 다른 계열 69 | OSS 종료 69 |
+| [4.0.11](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.0.11/spring-boot-dependencies-4.0.11.pom) | 일치 15, 이후 54 | OSS 종료 69 |
+| 4.1.3 | 일치 54, 이전 15 | 일치 54, 이전 15 |
+| 4.1.4 | 일치 15, 이후 54 | 일치 15, 이후 54 |
+| [4.2.1](https://repo.maven.apache.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.1/spring-boot-dependencies-4.2.1.pom) | 일치 15, 다른 계열 54 | 모듈 미대조 15, 다른 계열 54 |
+
+4.1.3·4.1.4만 제품 BOM까지 대조해 `missing_modules`에 누락 좌표를 적었다. 나머지 네 판은 [공개 BOM 관리값·지원 일정](../compatibility/support.md)만 사용했다. 이때 빈 `missing_modules`는 누락 없음이 아니라 **미대조**다. 예를 들어 [CVE-2026-59451](https://spring.io/security/cve-2026-59451/)에서 4.0.11의 Framework 7.0.12는 번호가 같아도 Boot 지원이 끝났고, 4.2.1의 7.1.1은 모듈 근거가 부족하다. 어느 쪽도 `public_exact_routes`에 들어가지 않는다.
 
 ## 역할별 검토 대기열
 

@@ -1,8 +1,44 @@
 # 4.3.2 원본 JAR의 클래스와 포장 차이 분리
 
-2026-12-29 KST · **`org.egovframe.rte:org.egovframe.rte.fdl.logging:4.3.2`는 원본 클래스만 다시 포장해도 센터와 5개 모두 다르다.** 태그에서 JDK 17로 다시 컴파일하면 5개 모두 같아졌다. 시각·권한을 고정한 두 새 빌드끼리는 전체 SHA-256이 같지만 센터와는 다르다. [원본 판정](../contribution/candidate-board.md)의 0/27과 **HOLD**를 유지한다.
+2026-12-29 KST · **Foundation 7개를 새로 컴파일한 두 빌드끼리는 JAR 전체 SHA-256이 7/7 같고, 센터와는 0/7이다.** 센터와 다른 클래스는 [JDK 8 원본](../verification/runtime/line43.md)의 106개에서 0개로, ZIP 외부 속성 차이는 [기존 JDK 17 대조군](jar-comparison.md)의 186개에서 0개로 줄었다. [원본 판정](../contribution/candidate-board.md)의 0/27과 **HOLD**를 유지한다.
 
-## 센터 기준 실측
+## 12차 · 구버전 XSD를 보존한 부분 빌드
+
+[태그의 Foundation](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Foundation)에서 추가 XSD가 있는 세 모듈과 내부 의존성 네 개만 골랐다. 태그의 소스·POM·리소스를 수정하지 않았다. 아래 열은 모두 **센터 대비 차이**다. 시각·속성은 공통 ZIP 항목 250개, 순서는 공통 경로의 중앙·로컬 순서가 다른 JAR 수다.
+
+| 빌드 | 클래스 / 매니페스트 | 압축 데이터 | 외부 속성 | 중앙 / 로컬 시각 | 중앙 / 로컬 순서 | 재빌드에만 있는 파일 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 원본 JDK 8 · Maven 3.9.16 | 106 / 7 | 113 | 186 | 250 / 250 | 0 / 0 | 9 |
+| 기존 JDK 17 · Maven 3.9.12 | 0 / 0 | 0 | 186 | 250 / 250 | 0 / 0 | 9 |
+| 새 JDK 17 · Maven 3.9.12 · 생성 마스크와 시각 고정 | 0 / 0 | 0 | 0 | 250 / 250 | 7 / 7 | 9 |
+
+**기존 JDK 17 대조군과 새 빌드를 직접 비교**하면 디렉터리를 포함한 259개 경로가 모두 같다. 클래스 106개·리소스 31개·메타데이터 21개의 비압축 내용과 압축 데이터도 같다. `access`·`crypto`·`security`의 [4.2.0·4.3.0·4.3.1 XSD](source-comparison.md)를 각각 세 개씩 유지했기 때문에 이 세 모듈은 센터와 파일 구성이 다르다. 나머지 네 모듈은 포장만 다르다.
+
+| `org.egovframe.rte.fdl.` 뒤의 이름 | 클래스 / 리소스 | 센터와 다른 외부 속성: 기존 JDK 17 → 새 빌드 | 두 새 JAR의 공통 SHA-256 |
+| --- | ---: | ---: | --- |
+| `access` | 16 / 7 | 29 → 0 | `5be3c76cf7881898668445c62f17101337969b16f105f2f497884d583bd967c0` |
+| `cmmn` | 21 / 3 | 35 → 0 | `0d0967f437732ab1f614028804241d9eef8c22c1f634f9c3219695d18d482e4f` |
+| `crypto` | 17 / 6 | 28 → 0 | `737558e0487058ec0a6bd0dafb9308375bead4c2130010edde3e8896ea6b40fd` |
+| `logging` | 5 / 0 | 13 → 0 | `6dd3e6ee258581c60e207854a327d01ef2d3e11d9d3ee9f3f002f7119eb88996` |
+| `property` | 5 / 3 | 15 → 0 | `fe258d9f9e2c2d181191af8868c746adcee5a7d7d93c50afbe30fcd727871b76` |
+| `security` | 37 / 12 | 55 → 0 | `f2ed5d888176f0e25d2c054e3ee546cb5a531a9b47cf60d020d3d9f26405ef9d` |
+| `string` | 5 / 0 | 11 → 0 | `9d4da61124b8889114188740f7ca53544c5899992b4d56c8399e33b7aeb05db2` |
+
+### 반복 조건과 재실행
+
+- [기존 단일 모듈 실험](#11차--logging-단독-실측)과 같이 소스 추출은 `umask 077`, Maven 실행은 `022`로 분리했다. **센터 시각 대신** 소스 커밋의 `%ct`인 `1794904849`를 일괄 `-Dproject.build.outputTimestamp`에 지정했다. 센터의 기록을 헤더에 옮기거나 JAR을 사후 수정하지 않았다. 고정 빌드의 순서는 센터와 달라져 [같은 바이트 위치별 분해](jar-delta.md)는 7쌍 모두 적용할 수 없다.
+- Linux arm64, Temurin 17.0.20.1, `C.UTF-8`, UTC에서 `-pl`로 지정한 모듈에만 `compile`(`release 8`)과 JAR Plugin 3.4.1의 `jar`를 실행했다. 네트워크 없는 같은 컨테이너의 빈 작업 폴더 두 곳에서 각각 100개 소스를 컴파일했다. Jansi 네이티브 로드 오류와 `When.MAYBE` 경고가 있었고 두 번 모두 Maven은 성공했다. 단일 반복이므로 환경별 독립 효과나 다른 OS에서의 일치, 기능 시험·전체 빌드를 입증하지 않는다.
+- 아래 11차의 로컬 이미지·Git 객체·Maven 배포본·읽기 전용 캐시를 사용한다. [대조기](../verification/runtime/repro43/repeat.py)는 [센터 원장](build-inputs.json)과 `build/phase8/12/{original,matched}.json`을 읽고 `build/phase7/center`, `build/phase8/04/source43`, `build/phase7/jdk17-43`의 기본 JAR 크기·SHA-256을 각각 대조한다. 기존 산출물은 컴파일 입력으로 쓰지 않는다.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 mise exec python@3.12.16 -- python -m verification.runtime.repro43.repeat
+```
+
+저장소 루트에서 비 root 계정으로 실행한다. `build/phase12/35/`의 새 비공개 폴더에 `results.json`을 쓴다. `modules`의 `original`·`matched`·`fixed`는 센터와 각 빌드, `matched_vs_fixed`는 기존 JDK 17과 새 빌드 A, `repeat`은 새 빌드 A와 B를 비교한다. 종료 0은 기존 JDK 17 파일 내용·경로 보존과 반복 해시 일치, 1은 둘 중 하나라도 불일치, 2는 입력·빌드·대조 오류다. **센터와의 일치는 종료 조건이 아니다.**
+
+## 11차 · logging 단독 실측
+
+`org.egovframe.rte:org.egovframe.rte.fdl.logging:4.3.2`는 원본 클래스만 다시 포장해도 센터와 5개 모두 다르다. 태그에서 JDK 17로 다시 컴파일하면 5개 모두 같아졌다. 아래에서는 12차와 달리 센터의 최빈 시각을 시험 입력으로 사용했다.
 
 [센터 원장](build-inputs.json)의 기본 JAR과 [원본 빌드](../verification/runtime/line43.md) 중 MVC나 validation 없이 독립적으로 컴파일할 수 있고 클래스·매니페스트가 모두 다른 모듈을 골랐다. 센터 validation을 쓴 대조군이 아니다. 모든 행에서 공통 경로는 디렉터리 11개, 클래스 5개, 매니페스트와 Maven 파일 3개다. 표의 수는 해당 경로의 **불일치 개수**다. 순서는 중앙·로컬이 모두 같은 판정을 보였다.
 
@@ -27,7 +63,7 @@
 | `private` | `648d042bf6f81834a1296db4f272cfde4b03e75d1fb97883411399f183b5e451` |
 | `fixed-a` = `fixed-b` | `5cc717277bcc84a1f7cce5106bd0ae07a1b35587bcb5344b74ee5eb9fc0b5e11` |
 
-## 다시 측정하기
+### 단독 실험 재실행
 
 저장소 루트에서 비 root 계정으로 실행한다. [실험 코드](../verification/runtime/repro43/__main__.py)는 `build/phase8/04/source43`의 위 원본 해시와 `build/phase7/center`의 크기·해시를 확인한다. `build/phase5/runtime/objects.git`에서 `34c80d0f2c1dd6aaa491481e27a9961fa7222fb9`의 루트 POM과 해당 모듈만 꺼낸다. `build/phase7`의 `apache-maven-3.9.12-bin.tar.gz`(원장 SHA-512 검사)와 `cache-jdk17-43`, `build/phase9/12/line51-arm64.iid`가 가리키는 로컬 JDK 17 이미지가 필요하다. Beta 소스나 산출물은 사용하지 않는다.
 

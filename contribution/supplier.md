@@ -35,29 +35,78 @@ Python `http.client`의 비로그인 HTTPS GET에서 네 파일은 모두 리디
 
 ## 1순위 — 어떤 소스로 만들었고 무엇을 다시 배포할 수 있나?
 
-### 계열별 센터 확인표 · 두 계열 모두 보류(HOLD)
+### 47 · 계열별 실제 빌드 입력 확인 · 두 계열 모두 보류(HOLD)
 
-[센터 문의문](center-letter.md)은 마지막 행의 **Spring MVC 출처와 README 제안**만 다룹니다. 아래는 발송 문안이 아니라 답변에서 빠진 항목을 찾는 내부 표입니다. 한 번에 배포 파일 하나를 기준으로 이미 공개된 기록의 주소부터 확인합니다.
+**4.3.2는 validation을 어떻게 조립해 MVC 컴파일에 넘겼는지, Beta-2는 같은 `5.1.0` 주소에 언제 어느 커밋의 결과를 게시했는지**가 먼저입니다. 아래는 내부 질문과 회신 기록 양식입니다. 발송 문안이나 첨부물이 아닙니다. [센터 문의문](center-letter.md)은 아래 S51의 Spring MVC 출처와 README 제안만 다룹니다.
 
-| [비교 태그](../artifacts/releases.csv) · 배포 좌표 | 센터 기본 JAR 전체 SHA-256 | 이 파일에 대해 확인할 내용 |
+#### 4.3.2 · 실행환경 빌드 담당에게 확인할 순서
+
+비교 기준은 [v4.3.2-Final `34c80d0f2c1dd6aaa491481e27a9961fa7222fb9`](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9)입니다. 아래 값은 **센터 게시 파일 전체의 SHA-256**입니다. 태그가 곧 빌드 입력이라는 뜻은 아닙니다.
+
+| 대상 | 원본 파일 | SHA-256 |
 | --- | --- | --- |
-| `v4.3.2-Final` · `org.egovframe.rte:spring-modules-validation:0.9` | `0a777ae009f79810998f9ea98e1cef662c6e3625fc595874a5e6a532c6acac9e` | 클래스의 출처는 무엇이며 리소스와 합친 명령은 무엇인가요? 아래 ①–③으로 구분합니다. |
-| `v4.3.2-Final` · `org.egovframe.rte:org.egovframe.rte.ptl.mvc:4.3.2` | `400383d531467c826bf5a411a273fae92d0180e276f5734056952f8d6610882b` | MVC 컴파일 때 실제로 읽은 validation JAR 또는 클래스 디렉터리의 해시와 준비 명령은 무엇인가요? 같은 빌드에서 만든 모듈인지 별도 입력인지 구분합니다. |
-| `v4.3.2-Final` · `org.springframework:spring-webmvc:5.3.39-egov.2` | `f912ee2aefef70621b718f01dd6a4cd57251060139dc3d0f16e52ba6985b1298` | [게시 소스](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/5.3.39-egov.2/spring-webmvc-5.3.39-egov.2-sources.jar)와 실제 입력의 차이와 5.3 기준점부터의 수정 이력은 무엇인가요? `-egov.1`을 기준으로 답하면 그 이전 이력도 연결합니다. |
-| `v5.1.0-Beta-2` · `org.egovframe.rte:egovframe-rte-ptl-mvc:5.1.0` | `6b7bd0bbfd2a32aea4eba0a1e229873bbb4ac378b41b2e8fac408eb94449f512` | [이 파일](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.jar)을 만든 커밋과 명령은 무엇인가요? 같은 버전을 재게시했다면 게시 시점별로 구분합니다. |
-| `v5.1.0-Beta-2` · `org.springframework:spring-webmvc:6.2.19-egov.2` | `9cc5a6646ba8d25bdf2f96c85e21c9c59cc5d7ebe0ac8a52ec912412f98bbc76` | 위 네 파일과 실제 입력·6.2 수정 이력을 연결하는 기록이 있나요? [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)과 중복 문의하지 않습니다. |
+| 실행환경 | [루트 POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.root/4.3.2/org.egovframe.rte.root-4.3.2.pom) | `b27544cfdecd73b18422b8bdaae34601542f90ad40f1d9dbdba3b38b024efbe3` |
+| V43 | [validation POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.pom) | `fe28d4e1a54b4c2472bec18014d5d0c2e2ef64948f87f4e360d41c2cf3e49df2` |
+| V43 | [소스 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9-sources.jar) | `8d7be5db6905c216bccaf24043fcd8124e4652d8c9c548a5cc57d336c16b5c33` |
+| V43 | [기본 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.jar) | `0a777ae009f79810998f9ea98e1cef662c6e3625fc595874a5e6a532c6acac9e` |
+| M43 | [MVC POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.2/org.egovframe.rte.ptl.mvc-4.3.2.pom) | `ffc6463990cd4d954931ade0a20c6245c83fe31938a42537d5bec7f2c58b7bb1` |
+| M43 | [소스 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.2/org.egovframe.rte.ptl.mvc-4.3.2-sources.jar) | `3890f3f08292a52bbaf2b193bf28923d9787d3654563b810e6b1a0cfc56fe444` |
+| M43 | [기본 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.2/org.egovframe.rte.ptl.mvc-4.3.2.jar) | `400383d531467c826bf5a411a273fae92d0180e276f5734056952f8d6610882b` |
 
-**공통으로 필요한 공개 기록**
+1. **V43 · `org.egovframe.rte:spring-modules-validation:0.9`** — Git에는 리소스만 있습니다. 기본 JAR의 클래스 418개를 기존 파일에서 가져왔나요, 직접 컴파일했나요, 두 방식을 섞었나요? 아래 ①–③에 따라 클래스와 리소스의 출처·조립 순서를 확인합니다.
+2. **M43 · `org.egovframe.rte:org.egovframe.rte.ptl.mvc:4.3.2`** — `RteFieldChecks`를 컴파일할 때 같은 빌드에서 만든 0.9를 읽었나요, 별도 설치본을 읽었나요? 실제 모듈 선택·선행 설치 명령과 클래스 경로 순서, 선택된 JAR의 SHA-256 또는 클래스 디렉터리의 상대 경로별 SHA-256을 요청합니다. 같은 이름이 여러 곳에 있으면 **실제로 읽은** `org/springmodules/validation/commons/FieldChecks.class`의 출처와 해시를 확인합니다. [V43 안의 이 클래스](../artifacts/validation-inputs.md)는 `6d2c7b35fe57670dbb19986d5b762f3f03a8249a8c2dd7da5450b7c3fc9c8f82`입니다. 이 한 파일이 같아도 V43 전체를 사용했다고 보지 않습니다.
 
-1. **소스와 사용 범위:** 실제 사용한 저장소 URL·태그·전체 커밋 또는 소스 묶음의 SHA-256, 게시 소스 JAR에서 빠지거나 교체된 파일과 생성 입력을 확인합니다. 열람·인용만 가능한 자료와 내려받아 수정·빌드할 수 있는 자료를 구분하고 적용 조건과 고지 위치를 묻습니다. 구독 자료는 적법한 접근·사용 권한을 확인하기 전에는 입력에서 제외합니다. 재배포는 [별도 검토](../artifacts/boundary.md)입니다.
-2. **수정 이력:** 기준 커밋부터 배포까지 적용 순서대로 커밋 ID 또는 패치 URL·SHA-256, 대상 모듈과 해당 공지 항목을 연결합니다. 수정이 없다면 그 범위를 명시한 답변이 필요합니다. 패치 목록이 없다는 사실을 무수정으로 해석하지 않습니다.
-3. **실행 명령:** 시작 디렉터리, 스크립트 판본과 준비·생성·컴파일·포장 순서의 전체 명령행(모듈 선택, 프로필, 속성 포함), 결과에 영향을 주는 환경값을 확인합니다. 실제 JDK·빌드 도구·플러그인 버전, 부모 POM·BOM·해결된 의존성의 해시와 ZIP 시각·권한 설정을 함께 대조합니다. [내부 대조군](../artifacts/build-environment.md)의 명령을 센터 명령으로 채우지 않습니다.
+#### Beta-2 · 실행환경 배포 담당에게 확인할 게시 이력
 
-**답변 대조:** 게시일·좌표별로 POM, `-sources.jar`, 기본 JAR의 전체 SHA-256을 각각 대조합니다. 실행환경과 validation은 [원장의 `runtime_comparisons`](../artifacts/build-inputs.json)에서 정확한 파일 URL로, Spring은 [POM](../artifacts/poms.csv)·[소스](../upstream/sources.csv)·[기본 JAR](../artifacts/checksums.csv)에서 같은 `group,artifact,version`의 `found` 행으로 찾습니다. 예를 들어 4.3.2의 Spring MVC 소스는 `65117a20cf6273adfd37909fb029039ed95d567eb9b9545fe33b10140946535d`입니다. 하나라도 다르면 기존 값을 보존하고 다른 게시본인지 확인할 때까지 세 파일을 묶지 않습니다. 해시가 빠지면 해당 파일과의 연결은 미확인입니다.
+**M51 · `org.egovframe.rte:egovframe-rte-ptl-mvc:5.1.0`** — 아래 관측본을 게시한 시각과 빌드에 사용한 전체 커밋은 무엇인가요? 첫 Beta와 Beta-2 각각에 대해 Maven 게시 여부를 확인합니다. 동일 주소에 다시 게시했다면 교체 전후의 파일별 해시·시각·사유와 빌드 기록의 고정 주소를 요청합니다. 일부 파일만 바꿨다면 유지한 파일과 그 최초 게시 건도 구분합니다.
 
-- **4.3.2:** validation 조립을 확인한 뒤 실제 MVC 입력과 연결해 [원본에서 누락된 MVC](candidate.md)를 다시 만듭니다. 클래스를 임의로 보충한 성공은 원본 재현이 아닙니다.
-- **Beta-2:** `5.1.0` 파일을 게시 시점의 전체 커밋에 연결한 뒤 해당 명령으로 다시 만듭니다. 첫 Beta나 같은 트리의 다른 커밋으로 대신하지 않습니다.
-- **각 계열 공통:** 세 파일과 입력·수정·명령이 연결돼도 공급자 설명과 독립 재현은 구분합니다. 다시 만든 기본 JAR의 전체 해시까지 같아야 그 파일만 재현으로 기록합니다. Spring 수정 근거는 계열·모듈별로 따로 확인하며, 예시 한 건으로 [전체 후보 판정](candidate-board.md)을 바꾸지 않습니다.
+| 대상 | 원본 파일 | SHA-256 |
+| --- | --- | --- |
+| 실행환경 | [루트 POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-root/5.1.0/egovframe-rte-root-5.1.0.pom) | `f687c2a674d0436f02fe762e0d9034251d6c7894a0bd7d96870a78b0c78bc907` |
+| M51 | [MVC POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.pom) | `ad9fa32acf4e56aaa13ea685afb0f9fb4a4c934663d13d893fceb84e25926df6` |
+| M51 | [소스 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0-sources.jar) | `48a05a195f7ac9f763bae54de3486a0f54c1325e3a78aabb23e2971e9ed079b8` |
+| M51 | [기본 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.jar) | `6b7bd0bbfd2a32aea4eba0a1e229873bbb4ac378b41b2e8fac408eb94449f512` |
+
+- [첫 Beta `cd9938f5471a0f17afc8fbb234b15703f1d8f918`](https://github.com/eGovFramework/egovframe-runtime/blob/cd9938f5471a0f17afc8fbb234b15703f1d8f918/pom.xml)와 [Beta-2 `617153f5854ed707b93a3783f2b95743035460b1`](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml)의 Maven 버전은 모두 `5.1.0`입니다. [관측한 두 POM](../artifacts/build-environment.md)은 첫 Beta와 다르고 Beta-2와 같습니다. 그러나 [당시 main `89b47b26edfc57d2033fe04412ddd9e45960fd31`](../upstream/runtime.md)도 Beta-2와 트리가 같습니다. GitHub 릴리스 시각을 Maven 게시 시각으로 쓰거나 POM 일치로 커밋·재게시·정식 출시를 추정하지 않습니다.
+- [MVC 소스 37개](../artifacts/source-comparison.md)는 Beta-2와 같습니다. [같은 컴파일 출력으로 두 번 포장](../artifacts/reproduction51.md)한 결과도 서로는 31/31 일치했지만 센터와는 각각 0/31입니다. 실제 JAR 플러그인·보관 도구 버전, 항목별 시각의 출처와 시간대, 파일 권한·열거 순서·압축 설정을 확인합니다. 센터 JAR의 값을 베껴 넣는 절차를 요청하지 않습니다.
+
+#### Spring 빌드 담당 · 실행환경 MVC와 별개인 두 파일
+
+**S43 · `org.springframework:spring-webmvc:5.3.39-egov.2`** — 다음 소스 JAR과 실제 컴파일 입력은 어떻게 다른가요? 5.3 기준 커밋부터 적용한 변경 순서와 빌드 명령을 확인합니다. `-egov.1`에서 시작했다면 이전 이력도 연결합니다.
+
+| 원본 파일 | SHA-256 |
+| --- | --- |
+| [Spring Framework BOM](https://maven.egovframe.go.kr/maven/org/springframework/spring-framework-bom/5.3.39-egov.2/spring-framework-bom-5.3.39-egov.2.pom) | `b7955c0f50db65ceb32940e1a657c38a5e7e53f1d12788ed24dead9ab63fbe68` |
+| [모듈 POM](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/5.3.39-egov.2/spring-webmvc-5.3.39-egov.2.pom) | `3db1a242f45654c2fca2d91903c19447eacbaf8365a9bd1fa7edf60b93655eca` |
+| [소스 JAR](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/5.3.39-egov.2/spring-webmvc-5.3.39-egov.2-sources.jar) | `65117a20cf6273adfd37909fb029039ed95d567eb9b9545fe33b10140946535d` |
+| [기본 JAR](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/5.3.39-egov.2/spring-webmvc-5.3.39-egov.2.jar) | `f912ee2aefef70621b718f01dd6a4cd57251060139dc3d0f16e52ba6985b1298` |
+
+**S51 · `org.springframework:spring-webmvc:6.2.19-egov.2`** — 위 사전 점검의 네 파일과 실제 입력·6.2 수정 이력을 연결하는 기록이 있나요? [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)에서 다루는 출처 질문을 센터에 다시 보내지 않습니다. 두 계열의 BOM은 관리 버전 근거이지 실행환경 빌드에서 실제 읽은 의존성 목록이 아닙니다.
+
+#### 중복을 뺀 회신 기록 양식 · 한 게시 건, 한 좌표씩
+
+[문의 경로](packet.md)별 기존 답변과 대기 항목을 **좌표 + 파일 종류·해시 + 질문 항목**으로 먼저 대조합니다. 게시 이력은 시점도 구분합니다. 문서명이 달라도 같은 질문이면 한 곳에만 남깁니다. [고지·권리 요청](rights-request.md)의 소스 대응과도 겹치면 같은 근거를 참조합니다. 해결·대기 중인 부분을 빼고, 일부만 답한 경우에는 기존 경로에서 빠진 항목만 검토합니다. 남은 것이 없으면 중단합니다. V43·M43·M51을 #503이나 기존 문의문에 덧붙이지 않습니다. 새 문안은 [문서별 검토](reviews.md)와 [최종 승인](approval.md) 전까지 보류합니다.
+
+```text
+대상: V43 / M43 / M51 / S43 / S51 중 하나, 계열, group:artifact:version
+게시: 최초 / 재게시 / 미게시 / 미확인, 일시·시간대, 이전 게시 건과 변경 사유
+파일별: 역할(루트·BOM·모듈 POM·소스·기본 JAR), URL, 바이트 수, SHA-256, 빌드 식별자
+소스: 저장소·기준 태그와 전체 커밋 → 적용 순서별 수정 커밋 또는 패치 URL·SHA-256 → 최종 입력
+차이: 게시 소스에서 제외·교체·추가한 경로, 생성 입력 → 도구·옵션 → 출력 해시
+빌드: 작업 시작 위치, 스크립트 판본, 준비·생성·컴파일·포장 명령(모듈·프로필·속성 포함)
+환경: OS·아키텍처, 실행 JDK와 컴파일러, 빌드 도구·플러그인, 부모·BOM·실제 의존성의 버전과 해시
+대상별: V43 조립 ①–③ / M43 선택된 클래스 경로 / M51 게시별 커밋·포장 설정 / S43·S51 수정별 대상 모듈·공지
+근거: 발행 주체·회신일·공개 고정 주소, 인용·사용 가능 범위, 미확인 항목
+```
+
+같은 빌드 기록은 한 번만 적고 적용 파일과 예외를 명시합니다. 해당 없음·확인 불가·비공개를 구분합니다. 수정 목록 부재는 무수정이라는 답이 아닙니다. 공개 자료가 없다면 대체 근거와 인용 범위만 확인합니다. 비공개 소스·로그·인증 정보는 요청하지 않습니다.
+
+#### 회신 후 검증 순서
+
+1. **게시본 식별.** 실행환경은 [원장의 `runtime_comparisons`](../artifacts/build-inputs.json)에서 정확한 URL로, Spring은 [POM·BOM](../artifacts/poms.csv)·[소스](../upstream/sources.csv)·[기본 JAR](../artifacts/checksums.csv)에서 같은 좌표의 `found` 행으로 대조합니다. 당시 파일과 현재 파일을 섞지 않습니다. 해시 누락·불일치 시 기존 값을 보존하고 그 연결은 미확인으로 둡니다. `tools.letter_review`는 사전 점검의 S51 네 파일을 대조할 뿐 다른 행이나 공급자 답변을 검증하지 않습니다.
+2. **입력 확인.** 해당 게시본과 커밋·수정·명령을 연결한 답은 그 범위만 공급자 설명으로 기록합니다. 열람·인용과 내려받기·수정·빌드 권한을 나눕니다. 구독 자료 등 사용 권한이나 입력이 불명확하면 중단합니다. [재배포 판단](../artifacts/boundary.md)은 별도입니다.
+3. **독립 재빌드.** [격리 절차](../artifacts/build-environment.md)에 따라 빈 작업 트리·전용 저장소 두 벌 A·B에서 각각 준비부터 포장까지 실행합니다. 기존 출력·센터 비교본을 결과에 섞지 않습니다. V43의 조립을 먼저 대조하고 M43이 실제 읽은 입력과 연결해 [원본에서 누락된 MVC](candidate.md)를 다시 만듭니다. M51은 게시 시점별로 저장소를 분리합니다. S43·S51은 실행환경 태그 대신 각각의 Spring 빌드 기록을 사용합니다.
+4. **파일별 판정.** 클래스·리소스의 경로와 비압축 바이트, 매니페스트·내장 POM, ZIP 시각·권한·순서와 압축 차이를 구분합니다. POM·소스·기본 JAR 각각에서 **원본 = A = B**로 크기와 전체 SHA-256이 일치할 때만 해당 파일 재현으로 기록합니다. A = B만으로는 반복 일치입니다. 재포장·내용 일치나 일부 모듈의 재현으로 [전체 후보 보류](candidate-board.md)를 해제하지 않습니다.
 
 ### 별도 고지 확인
 
@@ -78,14 +127,7 @@ Python `http.client`의 비로그인 HTTPS GET에서 네 파일은 모두 리디
 | ② 직접 컴파일한 부분은 어떤 입력인가요? | 원본 전체 커밋 또는 소스 묶음의 해시, 게시 소스 JAR과의 차이, 적용 순서가 있는 수정 목록, 컴파일러·JDK·부트 클래스 경로·의존성 버전과 해시, 소스 묶음별 옵션과 명령을 요청합니다. `ValidWhenParser.g`와 `valang.jj` 각각에 대해 생성했다면 ANTLR·JavaCC 버전과 명령, 생성하지 않았다면 사용한 생성 Java의 위치와 해시를 확인합니다. 클래스 major 47·49와 포장 JDK 표기를 구분합니다. |
 | ③ 어느 리소스를 마지막에 넣었나요? | 위 두 경로 모두 작업 시작 디렉터리, 복사·덮어쓰기 순서와 조립 스크립트 판본, 실제 실행 명령, 매니페스트·내장 POM·ZIP 시각과 권한 설정, 게시일과 결과 해시를 요청합니다. [리소스 10개](../artifacts/validation-inputs.md) 전부를 대조합니다. 특히 `META-INF/valang.tld`의 `codebase` 본문 선언은 소스 JAR의 `None`이 아니라 Git·기본 JAR의 `empty`입니다. |
 
-**답변 판독:** 담당자가 해당 해시의 입력과 절차를 연결하면 그 범위만 공급자 설명으로 기록합니다. 원본 URL만 받았거나 조립 단계가 빠지면 남은 항목은 미확인입니다. 별도 작업 공간에서 같은 입력으로 다시 만든 뒤 클래스·리소스의 경로와 비압축 바이트, 포장 정보, 최종 SHA-256을 차례로 대조합니다. 내용만 같으면 내용 일치, 전체 해시까지 같을 때만 해당 파일 재현으로 기록합니다. [문의 경로](packet.md)에서 공개 자료가 없다는 답변을 받으면 공개 가능한 대체 근거와 인용 범위만 확인합니다. 비공개 원본·내부 로그·인증 정보는 요청하지 않습니다.
-
-### 실행환경 MVC의 커밋을 별도로 묻는 이유
-
-- 첫 Beta와 Beta-2의 Maven 버전은 모두 `5.1.0`입니다. 관측한 [루트·MVC POM](../artifacts/build-environment.md)은 첫 Beta와 다르고 Beta-2와 같습니다. [웹 설정 부모 POM](https://maven.egovframe.go.kr/maven/org/egovframe/web/egovframe-web-config-parent/5.1.0/egovframe-web-config-parent-5.1.0.pom)도 [main의 해당 파일](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/Parent/org.egovframe.web.config.parent/pom.xml)과 일치했습니다. 그러나 [Beta-2 `617153f5`와 main `89b47b26`](../upstream/runtime.md)은 커밋이 달라도 파일 트리가 같습니다. 버전이나 POM만으로 배포 커밋을 고르거나 정식 출시로 볼 수 없습니다.
-- Beta-2의 [MVC 소스 37개](../artifacts/source-comparison.md)는 센터 소스 JAR과 일치합니다. [Temurin 17·Maven 3.9.12 대조군](../artifacts/jar-comparison.md)에서는 MVC를 포함한 31개 모듈 모두 비압축 파일이 일치해도 ZIP 시각·외부 속성이 달라 JAR 전체 해시가 일치한 것은 0개였습니다. 이 조합이 센터의 실제 빌드 환경이라는 뜻은 아닙니다.
-
-답변의 각 게시 시점에 대해 [센터 POM·소스·기본 JAR](../artifacts/build-inputs.json) 세 파일의 SHA-256과 전체 커밋을 한 줄로 연결합니다. 현재 파일과 일치하는 건만 그 시점의 출처 설명으로 사용합니다. `5.1.0`이라는 답변이나 트리 일치만으로 커밋을 정하지 않고, 현재 파일 확인을 과거 재게시 여부에 대한 답변으로 쓰지 않습니다.
+**V43 → M43 대조:** [조립 영수증과 MVC 호출 확인](../verification/runtime/fieldchecks/README.md)처럼 조립한 JAR, 그 안의 클래스별 해시, MVC 컴파일 입력과 `RteFieldChecks`·`RteGenericValidator` 출력을 순서대로 연결합니다. 이전 조립본 `b3c06ac97846a959057ab1ae196ee5f534ff9f7acb5a3f2373a351b4bc9f50a8`은 V43과 다릅니다. 상속·호출 성공은 호환성 관측일 뿐입니다. 기존 클래스 재사용이 확인돼도 조립 재현과 그 클래스의 소스 재컴파일은 따로 기록합니다.
 
 ### [#503 사례](source-review.md) 답변을 판독하는 기준
 

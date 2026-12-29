@@ -4,6 +4,7 @@ import argparse
 import json
 from collections import Counter, defaultdict
 from pathlib import Path
+from struct import iter_unpack
 from zipfile import BadZipFile
 
 from . import validation_inputs as inputs
@@ -65,25 +66,27 @@ def constant_pool(reader):
 # JVMS §6.5. 상수 풀을 읽는 명령만 해당 인덱스를 치환한다. 점프 거리·패딩 등은 그대로 둔다.
 POOL_OPS = {0x12, 0x13, 0x14, *range(0xb2, 0xba), 0xbb, 0xbd, 0xc0, 0xc1, 0xc5}
 ONE = {0x10, *range(0x15, 0x1a), *range(0x36, 0x3b), 0xa9, 0xbc}
-TWO = {0x11, 0x84, *range(0x99, 0xa9), 0xc6, 0xc7}
+BRANCH = {*range(0x99, 0xa9), 0xc6, 0xc7, 0xc8, 0xc9}
+LDC = {0x12, 0x13}
 
 
 def instructions(code, pool):
     reader = Reader(code)
-    start = 0
     while reader.pos < len(code):
+        start = reader.pos
         op = reader.number(1)
         if op in POOL_OPS:
-            yield code[start:reader.pos], pool[reader.number(1 if op == 0x12 else 2)]
-            start = reader.pos
-            if op in (0xb9, 0xc5):  # invokeinterface의 count·0, multianewarray의 차원
-                reader.take(2 if op == 0xb9 else 1)
-        elif op in ONE:
+            entry = pool[reader.number(1 if op == 0x12 else 2)]
+            # invokeinterface의 count·0, multianewarray의 차원은 인덱스가 아니다.
+            tail = reader.take(2 if op == 0xb9 else 1) if op in (0xb9, 0xc5) else b''
+            yield start, op, (entry, tail)
+            continue
+        if op in ONE:
             reader.take(1)
-        elif op in TWO:
+        elif op in BRANCH:
+            reader.take(4 if op >= 0xc8 else 2)
+        elif op in (0x11, 0x84):
             reader.take(2)
-        elif op in (0xc8, 0xc9):
-            reader.take(4)
         elif op == 0xc4:  # wide
             reader.take(4 if reader.number(1) == 0x84 else 2)
         elif op in (0xaa, 0xab):
@@ -98,7 +101,7 @@ def instructions(code, pool):
                 reader.take(8 * reader.number(4))
         elif op == 0xba or op > 0xc9:
             raise ValueError(f'지원하지 않는 명령: {op:#x}')
-    yield code[start:], None
+        yield start, op, code[start + 1:reader.pos]
 
 
 def sections(data):
@@ -121,7 +124,8 @@ def sections(data):
                 code = body.take(body.number(4))
                 result['code_bytes'][owner] = code
                 result['instructions'][owner] = tuple(instructions(code, pool))
-                result['handlers'][owner] = tuple((body.take(6), pool[body.number()]) for _ in range(body.number()))
+                result['handlers'][owner] = tuple((body.number(), body.number(), body.number(), pool[body.number()])
+                                                  for _ in range(body.number()))
                 attributes(body, (*owner, 'Code'))
             else:
                 if name in ('SourceFile', 'ConstantValue', 'Signature'):
@@ -136,7 +140,9 @@ def sections(data):
                 elif name in ('LocalVariableTable', 'LocalVariableTypeTable'):
                     value = tuple((body.take(4), pool[body.number()], pool[body.number()], body.number())
                                   for _ in range(body.number()))
-                else:  # LineNumberTable 및 해석하지 않은 속성은 본문 전체를 비교한다.
+                elif name == 'LineNumberTable':
+                    value = tuple(iter_unpack('>HH', body.take(body.number() * 4)))
+                else:
                     value = body.take(len(body.data))
                 result['attribute:' + name].setdefault(owner, []).append(value)
             body.end()
@@ -154,6 +160,122 @@ def sections(data):
     attributes(reader, ('class',))
     reader.end()
     return result
+
+
+def signature(name, descriptor):
+    return (name[1] + descriptor[1]).decode('ascii')
+
+
+def declaration_changes(left, right, changes):
+    flags = {}
+    if 'class' in changes:
+        flags['class'] = [left['class'][1], right['class'][1]]
+    for kind in ('fields', 'methods'):
+        if kind not in changes:
+            continue
+        a, b = ({signature(name, desc): access for access, name, desc in side[kind]} for side in (left, right))
+        flags[kind] = {key: [a.get(key), b.get(key)] for key in sorted(a.keys() | b.keys())
+                       if a.get(key) != b.get(key)}
+    return flags
+
+
+def width_changes(left, right, owner):
+    # 폭을 제외한 명령·참조값과 분기·예외 표의 대상 명령이 모두 같을 때만 폭 차이로 좁힌다.
+    a, b = left['instructions'][owner], right['instructions'][owner]
+    if len(a) != len(b):
+        return None
+    offsets = {x[0]: y[0] for x, y in zip(a, b)}
+    widths = Counter()
+    for (pc, op, arg), (new_pc, new_op, new_arg) in zip(a, b):
+        if op != new_op:
+            if op not in LDC or new_op not in LDC:
+                return None
+            widths['ldc_w_to_ldc' if op == 0x13 else 'ldc_to_ldc_w'] += 1
+        if op in BRANCH:
+            target = pc + int.from_bytes(arg, signed=True)
+            if offsets.get(target) != new_pc + int.from_bytes(new_arg, signed=True):
+                return None
+        elif arg != new_arg or op in (0xaa, 0xab):  # switch의 복수 분기 재배치는 판정하지 않는다.
+            return None
+    offsets[len(left['code_bytes'][owner])] = len(right['code_bytes'][owner])
+    mapped = tuple((offsets[start], offsets[end], offsets[target], catch)
+                   for start, end, target, catch in left['handlers'][owner])
+    if widths and mapped == right['handlers'][owner]:
+        return widths
+    return None
+
+
+def joined_strings(a, b):
+    # 문자열 본문은 내보내지 않고, 연속한 두 문자열 적재값이 한 값으로 합쳐졌는지만 확인한다.
+    old, new = ([arg[0][1][1] for _, op, arg in code if op in LDC and arg[0][0] == 8] for code in (a, b))
+    return len(old) == len(new) + 1 and any(
+        old[i] + old[i + 1] == value and old[:i] == new[:i] and old[i + 2:] == new[i + 1:]
+        for i, value in enumerate(new))
+
+
+def method_changes(left, right):
+    methods = {}
+    a, b = left['instructions'], right['instructions']
+    for owner in sorted(a.keys() | b.keys()):
+        if a.get(owner) == b.get(owner):
+            continue
+        key = signature(*owner[1:])
+        if owner not in a or owner not in b:
+            methods[key] = {'kind': 'code_added' if owner in b else 'code_removed'}
+            continue
+        change = {'bytes': [len(side['code_bytes'][owner]) for side in (left, right)],
+                  'handlers_changed': left['handlers'][owner] != right['handlers'][owner]}
+        widths = width_changes(left, right, owner)
+        if widths:
+            change.update(kind='ldc_width', **widths)
+        else:
+            old, new = (Counter(f'{op:02x}' for _, op, _ in code) for code in (a[owner], b[owner]))
+            change.update(kind='string_join' if joined_strings(a[owner], b[owner]) else 'operations',
+                          removed=old - new, added=new - old)
+        methods[key] = change
+    return methods
+
+
+def debug_changes(left, right, changes):
+    tables = {}
+    for key in sorted(changes):
+        a, b = left.get(key, {}), right.get(key, {})
+        owners = {}
+        for owner in sorted(a.keys() | b.keys()):
+            if a.get(owner) == b.get(owner):
+                continue
+            name = 'class' if owner == ('class',) else signature(*owner[1:3])
+            old, new = (Counter(row for table in side.get(owner, ())
+                                for row in (table if key.endswith('Table') else (table,))) for side in (a, b))
+            owners[name] = {'removed': (old - new).total(), 'added': (new - old).total()}
+        tables[key.removeprefix('attribute:')] = owners
+    return tables
+
+
+def attribution(group, changes, left, right):
+    detail = {}
+    kind = group
+    if 'instructions' in changes:
+        methods = method_changes(left, right)
+        detail['methods'] = methods
+        kind += ':' + '+'.join(sorted({m['kind'] for m in methods.values()}))
+    if group == 'declarations':
+        flags = declaration_changes(left, right, changes)
+        detail['access_flags'] = flags
+        kind = group + ':' + '+'.join(flags)
+    elif group == 'debug_only':
+        tables = debug_changes(left, right, changes)
+        detail['tables'] = tables
+        kind += ':' + '+'.join(tables)
+    elif group == 'metadata':
+        kind += ':' + '+'.join(sorted(key[10:] for key in changes
+                                     if key.startswith('attribute:') and key[10:] not in DEBUG))
+    elif group == 'pool_entries':
+        a, b = left['pool_entries'], right['pool_entries']
+        for label, entries in (('removed', a - b), ('added', b - a)):
+            detail[label] = Counter(str(entry[0]) for entry in entries.elements())
+        kind += ':' + '+'.join(sorted(detail['removed'].keys() | detail['added'].keys()))
+    return {'kind': kind, **detail}
 
 
 def difference(center, rebuilt):
@@ -178,10 +300,15 @@ def difference(center, rebuilt):
         group = 'debug_only'
     else:
         group = 'other_layout'
-    return {'group': group, 'changes': sorted(changes)}
+    return {'group': group, 'changes': sorted(changes), 'detail': attribution(group, changes, left, right)}
 
 
-def report(repository, assembly):
+def check_history(previous, current):
+    if previous != current:
+        raise ValueError('이전 대조의 JAR 해시·집계 또는 경로별 분류와 불일치')
+
+
+def report(repository, assembly, baseline=None):
     pin = inputs.pins(ROOT)[inputs.BINARY]
     center, _ = inputs.unpack(inputs.checked(repository / inputs.BINARY, pin))
     evidence = json.loads(RECOVERY.read_bytes())['evidence']
@@ -194,20 +321,33 @@ def report(repository, assembly):
     paths = {name for name in center if name.endswith('.class')}
     if len(paths) != 418 or paths != {name for name in files if name.endswith('.class')}:
         raise ValueError('센터·조립본 클래스 418개 경로 불일치')
-    classes = {name: difference(center[name], files[name]) for name in sorted(paths)}
+    classes, details = {}, {}
+    for name in sorted(paths):
+        item = difference(center[name], files[name])
+        if 'detail' in item:
+            details[name] = item.pop('detail')
+        classes[name] = item
     groups = Counter(item['group'] for item in classes.values())
-    return {'center_sha256': pin['sha256'], 'assembly_sha256': rebuilt_pin['input_jar_sha256'],
-            'classes': len(paths), 'different': len(paths) - groups['identical'], 'groups': groups,
-            'changes': Counter(key for item in classes.values() for key in item['changes']), 'paths': classes}
+    result = {'center_sha256': pin['sha256'], 'assembly_sha256': rebuilt_pin['input_jar_sha256'],
+              'classes': len(paths), 'different': len(paths) - groups['identical'], 'groups': groups,
+              'changes': Counter(key for item in classes.values() for key in item['changes']), 'paths': classes}
+    if baseline:
+        data = baseline.read_bytes()
+        check_history(json.loads(data), result)
+        result['baseline_sha256'] = inputs.fingerprint(data)['sha256']
+    result['kinds'] = Counter(item['kind'] for item in details.values())
+    result['attribution'] = details
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repository', type=Path, default=ROOT / 'build/phase7/center')
     parser.add_argument('--assembly', type=Path, required=True, help='고정한 -g 조립 JAR 디렉터리')
+    parser.add_argument('--baseline', type=Path, help='해시·집계·경로별 분류를 대조할 11차 delta.json')
     args = parser.parse_args()
     try:
-        result = report(args.repository, args.assembly)
+        result = report(args.repository, args.assembly, args.baseline)
     except (OSError, ValueError, KeyError, IndexError, BadZipFile) as exc:
         parser.exit(1, f'validation 클래스 대조 실패: {exc}\n')
     print(json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False))
