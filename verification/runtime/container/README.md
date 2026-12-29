@@ -16,7 +16,7 @@
 ```bash
 set -euo pipefail
 platform=linux/arm64
-out=build/phase7/15
+out=build/phase7/15  # 4절의 독립 빌드 쌍을 준비할 때는 build/phase9/12
 mkdir -p "$out"
 for line in line43 line51; do
   name="$line-${platform#linux/}"
@@ -65,3 +65,20 @@ replay line51 --line line51 --source "$r51/source51" --repository "$r51/maven51"
 - 소스·캐시·설정은 [읽기 전용 바인드 마운트](https://docs.docker.com/engine/storage/bind-mounts/)다. 호스트의 비루트 UID:GID로 실행하므로 해당 계정이 읽을 수 있어야 한다. 루트 파일시스템은 읽기 전용이며 권한을 추가하지 않는다. 환경 변수를 비우고 Maven 초기화 스크립트를 건너뛴다. 외부 인터페이스 없이 [루프백만](https://docs.docker.com/engine/network/drivers/none/) 남는다.
 - 매 실행마다 새 `/tmp` [tmpfs](https://docs.docker.com/engine/storage/tmpfs/)에 홈, 소스(`target` 제외), Maven 저장소 복사본을 만든다. 상한 2 GiB 외에 JVM용 메모리도 필요하다. 종료 시 복사본과 생성 JAR은 사라진다. 호스트 원본의 소유자·권한은 바꾸지 않는다. 로그에는 이미지 ID·대상·UID·플랫폼·목표와 Maven/JDK 버전, Reactor Summary가 남는다.
 - [호스트 기준](../line43.md)은 원본 31개 중 MVC 하나만 `RteFieldChecks.java`의 `FieldChecks` 누락으로 실패, 대조군 30개 성공이다. [5.1 기준](../line51.md)은 34개 성공이다. 종료 코드와 실패 모듈·원인을 함께 비교한다. `offline mode`와 의존성·플러그인 해석 오류, 입력 검사 실패, 이미지·마운트·메모리 오류는 같은 소스 실패가 아니다. 대조군은 전체 소스 성공이 아니다. 시험 컴파일·실행, 배포본과의 바이트 일치, 공급자의 실제 빌드 환경은 검증하지 않는다.
+
+## 4. 같은 입력으로 두 번 빌드해 JAR 비교
+
+1절에서 `out=build/phase9/12`로 **이미지를 다시 준비**한다. `--pair`는 이곳의 `.iid`만 쓴다. 2절에서 준비한 입력을 그대로 두고 결과마다 새 경로를 쓴다.
+
+```bash
+python3 -m verification.runtime.container.run --platform linux/arm64 \
+  --line line51 --source build/phase7/source51 --repository build/phase7/maven51 \
+  --pair build/phase9/12/line51
+```
+
+- 4.3.2도 3절의 해당 `--line`, `--source`, `--repository` 조합과 대조군 여부를 유지하고 `--pair`를 붙인다. 원본과 대조군은 서로 비교하지 않는다.
+- 같은 이미지 ID로 새 컨테이너 두 개를 차례로 실행한다. 각각 빈 tmpfs에서 시작하며 결과 디렉터리를 마운트하지 않는다. [호스트 비교](../../../tools/repeat_build.py)와 같이 UTC, `umask 022`, `-Dproject.build.outputTimestamp=2026-01-01T00:00:00Z`를 쓴다. 이 속성을 지원하지 않는 플러그인까지 시각을 고정하지는 않는다.
+- 각 실행 직전 소스·캐시의 정렬된 GNU tar 스트림(소유자와 수정 시각 제외)과 설정 파일의 SHA-256을 구한다. 두 입력 지문이 다르면 비교하지 않는다. 지문 일치는 태그 전체의 진본성 검증이 아니다.
+- `--pair`는 tmpfs에 복사하는 소스의 일반 파일을 `0644`, 실행 파일과 디렉터리를 `0755`로 맞춘다. 호스트에서 압축을 풀 때 `umask 077`을 썼다면 `umask 022`로 빌드해도 이미 `0600/0700`인 POM 등이 그대로 JAR에 들어가기 때문이다. 호스트 권한과 캐시 파일은 바꾸지 않는다. 앞서 시험을 실행한 트리는 시험 데이터가 바뀔 수 있으므로 Git 아카이브를 새로 푼다.
+- `a/`, `b/`에 `build.log`, `maven.exit`, 지문과 `source/` 아래 POM·생성 JAR을 따로 보관한다. 컨테이너 표준 출력에서 지정한 일반 파일만 받아 저장한다. 원본 실패도 두 번 실행해 부분 결과를 남긴다. 이미지 실행이나 결과 수신 실패는 해당 로그를 확인한다. 로컬 결과는 커밋하지 않는다.
+- `pair.json`에서 이미지·입력 지문, 두 종료 코드와 모듈별 주 JAR 해시를 확인한다. 두 빌드 성공과 전체 비교 대상 일치를 모두 충족해야 0으로 종료한다. 누락은 일치가 아니다. 대조군은 제외 모듈이 있으므로 원본 전체 일치를 입증할 수 없다. 같은 환경의 반복 결과가 같아도 공식 배포본과의 일치를 뜻하지 않는다.

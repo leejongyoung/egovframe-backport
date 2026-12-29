@@ -15,6 +15,21 @@
 | 이전 권고가 다른 계열에서만 조치됐나? | [이전 권고 재검토](advisories/prior.csv) | 별도로 선별한 28건입니다. 공식 목록에 없다는 이유만으로 미조치로 판정하지 않습니다. |
 | 어떤 버전과 모듈을 비교했나? | [실행환경 기준](compatibility/runtime.csv) · [BOM 모듈](compatibility/bom.csv) | 릴리스 태그의 관리 버전과 실제 애플리케이션에 포함된 라이브러리는 다를 수 있습니다. |
 
+## Phase 9 · 원본 복원과 독립 검증
+
+[종합 판단](contribution/phase9.md) · [후보 검토](contribution/candidate.md) · [제출 전 확인](contribution/approval.md)
+
+**4.3.2 원본은 여전히 MVC에서 컴파일에 실패합니다.** 별도 트리에서 validation을 재컴파일하면 31개 프로젝트가 모두 패키징되고 MVC 53건이 통과합니다. 전체 시험 통과나 센터 배포본 재현을 의미하지 않습니다.
+
+| 확인할 내용 | 근거와 재현 방법 |
+| --- | --- |
+| 01–06 · 무엇을 복원했고 어떤 시험이 남았나? | [소스 출처](artifacts/validation-sources.md) · [조립과 전체 빌드](verification/runtime/recovery/README.md) · [4.3.2 실패 분류](verification/runtime/tests43.md) · [Beta-2 Windows 전용 시험](verification/runtime/windows/README.md) |
+| 07–12 · 환경을 바꿔도 같은 JAR인가? | [시각](artifacts/jar-times.md) · [ZIP 권한](artifacts/jar-modes.md) · [JDK와 Maven](artifacts/build-matrix.md) · [Manifest](artifacts/manifest-build.md) · [반복 빌드와 플랫폼 간 대조](verification/runtime/repeat.md) · [격리 컨테이너](verification/runtime/container/README.md) |
+| 13–18 · 어디서 왔으며 재배포할 수 있나? | [Framework](upstream/framework.md) · [Security](upstream/security.md) · [Integration](upstream/integration.md) · [라이선스](upstream/permissions.md) · [고지·저작권](upstream/notice-audit.md) · [CycloneDX와 SPDX](sbom/spdx.md) |
+| 19–26 · 실제 서비스에서 확인한 범위는? | [PostgreSQL](verification/database/postgresql/README.md) · [MariaDB](verification/database/mariadb/README.md) · [MongoDB](verification/services/mongodb/README.md) · [Redis](verification/services/redis/README.md) · [Cassandra](verification/services/cassandra/README.md) · [R2DBC](verification/services/r2dbc/run.sh) · [Tomcat 9·10.1](verification/web-sample/journeys.md) · [Boot](verification/services/boot/README.md) |
+| 27–32 · 이미 제안된 변경과 문의할 내용은? | [#497](contribution/review-497.md) · [#508](contribution/review-508.md) · [#503](contribution/source-review.md) · [#505](contribution/boot-review.md) · [README 변경](contribution/readme-change.md) · [센터 문의](contribution/supplier.md) |
+| 33–40 · 무엇을 자동으로 확인하고 보관하나? | [운영체제별 검증](verification/platform.md) · [워크플로별 결과](verification/actions.md) · [실서버 통합 실행](verification/services/README.md) · [장기 보관](verification/retention.md) · [후보 검토 기준](contribution/candidate.md) · [검증 결과와 다음 순서](contribution/phase9.md) |
+
 ## Phase 8 · 재빌드와 기여 준비도
 
 [종합 판단](contribution/phase8.md) · [내부 후보 검토](contribution/candidate.md) · [제출 전 확인](contribution/approval.md)

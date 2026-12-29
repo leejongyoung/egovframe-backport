@@ -1,5 +1,9 @@
 # 한 커밋의 GitHub Actions 결과 대조
 
+**Phase 9 · 검증 전용 브랜치.** [3개 OS 공통 회귀 시험](platform.md)에서 [같은 수동 실행](https://github.com/leejongyoung/egovframe-backport/actions/runs/52457889883)의 6개 조합과 보고서 작업까지 7/7 통과했다. 결과를 온라인으로 조회한 뒤 저장한 입력으로 같은 표를 재생했다. [Windows 전용 원본 5건](runtime/windows/README.md)은 다른 커밋에서 실행했으므로 이 집계에 포함하지 않는다.
+
+## Phase 8 · 당시 검증 계획
+
 2026-12-29에 비공개 저장소 `leejongyoung/egovframe-backport`의 [main 병합 커밋 `5d7e178a`](https://github.com/leejongyoung/egovframe-backport/commit/5d7e178afc925a7a7532c92c48e9d017b301a79b)을 조회했다. **푸시 검증 2건과 별도 수동 검증 1건**에서 필수 작업 14개가 모두 성공했다. 같은 입력을 오프라인에서 다시 집계한 결과도 일치했다. 이 커밋 이후의 변경이나 예약 실행에 대한 결과는 아니다.
 
 | 워크플로 | 이벤트 | 실행 ID · 시도 | 성공/필수 | 작업 근거 |
@@ -13,14 +17,24 @@
 저장소 루트에서 Python 3.12로 실행한다. [집계 도구](../tools/actions_summary.py)는 `--online`일 때만 인증된 `gh api`로 [커밋별 실행 목록](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository)과 [선택한 시도의 작업 목록](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)을 GET 한다. Actions 읽기 권한이 필요하다. 실행 요청·재시도·로그 다운로드는 하지 않는다.
 
 ```sh
-set -- --commit 5d7e178afc925a7a7532c92c48e9d017b301a79b --branch main \
-  --expect catalog.yml:push --expect verification.yml:push \
-  --expect platform.yml:workflow_dispatch
-python3 -m tools.actions_summary "$@" --online --save-input build/phase8/31/actions.json
-python3 -m tools.actions_summary "$@" --input build/phase8/31/actions.json
+set -- --commit bde98c78833170cc92eb297e10e2fb277483247a \
+  --branch verify/phase9-native-runners --expect platform.yml:workflow_dispatch
+python3 -m tools.actions_summary "$@" --online --save-input build/phase9/33/actions.json
+python3 -m tools.actions_summary "$@" --input build/phase9/33/actions.json
 ```
 
 `--save-input`은 선택 사항이다. `runs`에는 해당 SHA의 실행 목록, `jobs`에는 선택한 실행 ID별 해당 시도의 작업 목록을 저장한다. 두 목록 모두 `total_count`와 판정에 필요한 필드만 담는다. `--input`은 네트워크 조회 없이 같은 검증 계획과 인수로 재현할 때 쓴다. 로컬 JSON은 GitHub의 원본 증명이 아니다.
+
+## 별도 수동 검증
+
+다음 항목은 `--expect 파일명:workflow_dispatch`를 명시한 경우에만 집계한다. 예약 작업이나 `main`의 필수 성공 조건으로 추가하지 않는다.
+
+| 워크플로 | 판정 범위 |
+| --- | --- |
+| [windows-tests.yml](runtime/windows/README.md) | Beta-2의 Windows 전용 메서드 다섯 건. 공통 회귀 시험과 별도다. |
+| [runtime.yml](runtime/workflow.md) | 원본 두 계열. 4.3.2의 MVC 실패를 확인해도 해당 작업은 실패로 유지한다. |
+| [reproducibility.yml](runtime/reproducibility-ci.md) | 원본 Beta-2, 4.3.2 실패 대조군, 4.3.2 재컴파일 파생본. 실패 대조군의 검증 성공은 원본 빌드 성공이 아니다. |
+| [services.yml](../.github/workflows/services.yml) | MongoDB, Redis, Cassandra, R2DBC, Boot 다섯 작업. 일부만 실행한 결과로 채울 수 없다. |
 
 ## 결과 읽기
 

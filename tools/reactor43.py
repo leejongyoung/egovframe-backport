@@ -58,7 +58,10 @@ def summary_rows(summary, expected, control):
     return rows
 
 
-def verify(text, modules, *, control=False):
+def verify(text, modules, *, control=False, recovered=False):
+    if control and recovered:
+        raise ValueError('validation 제외와 클래스 보충은 별도 실행입니다.')
+    original = not control and not recovered
     expected = modules.keys() - ({VALIDATION} if control else set())
     title = '[INFO] Reactor Summary' + (f' for {ROOT} 4.3.2:' if control else ':')
     if text.count('[INFO] Reactor Summary') != 1 or title + '\n' not in text:
@@ -79,7 +82,7 @@ def verify(text, modules, *, control=False):
         block = body[match.end():builds[i].start() if i < len(builds) else len(body)]
         if f':clean (default-clean) @ {name} ---' not in block:
             raise ValueError(f'{name}: clean 누락')
-        if not control and name == MVC:
+        if original and name == MVC:
             if rows[name] != 'FAILURE' or f':compile (default-compile) @ {MVC} ---' not in block:
                 raise ValueError(f'{MVC}: 컴파일 실패 필요')
             continue
@@ -90,12 +93,14 @@ def verify(text, modules, *, control=False):
                 f':jar (default-jar) @ {name} ---')):
             raise ValueError(f'{name}: 시험 생략 또는 JAR 패키징 기록 누락')
 
-    result = 'SUCCESS' if control else 'FAILURE'
+    result = 'FAILURE' if original else 'SUCCESS'
     if re.findall(r'^\[INFO] BUILD (\w+)$', text, re.M) != [result] or f'[INFO] BUILD {result}\n' not in summary:
         raise ValueError(f'전체 BUILD {result} 불일치')
-    if not control:
-        if not (order.index(VALIDATION) < order.index(MVC) < len(order) - 1):
-            raise ValueError('validation 선행 또는 MVC 실패 후 계속 빌드 기록 누락')
+    if not control and order.index(VALIDATION) >= order.index(MVC):
+        raise ValueError('validation 선행 기록 누락')
+    if original:
+        if order[-1] == MVC:
+            raise ValueError('MVC 실패 후 계속 빌드 기록 누락')
         if summary.count('[ERROR] Failed to execute goal') != 1 or not FAILURE.search(summary):
             raise ValueError('MVC RteFieldChecks.java:21,43의 FieldChecks 컴파일 오류 불일치')
     elif '[ERROR]' in text:

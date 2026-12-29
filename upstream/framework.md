@@ -33,11 +33,137 @@
 | 버전 | `Created-By` | 기본 JAR SHA-256 | 소스 JAR SHA-256 |
 |---|---|---|---|
 | [5.3.39](https://repo.maven.apache.org/maven2/org/springframework/spring-core/5.3.39/spring-core-5.3.39.jar) | 1.8.0_422 | `3a1ddcf05420a9181bd9cacb6062a3edc493e14d555961ad50e1a6360eb1e75f` | [`c3c3c2fd8ad0e2a52ebd2ac54c90eaf71aa3fab54263756cd9f49287aada9157`](https://repo.maven.apache.org/maven2/org/springframework/spring-core/5.3.39/spring-core-5.3.39-sources.jar) |
+| [5.3.39-egov.1](https://maven.egovframe.go.kr/maven/org/springframework/spring-core/5.3.39-egov.1/spring-core-5.3.39-egov.1.jar) | 17.0.6 | `4d29a5b927349ed9bb143811a0f196e392656ea9a056dac7921512c0d8e72a17` | `351f1d4d2054a7853e50fbf55aaa596010d2ec174e5cf70b955656fdfc833fd2` |
 | [5.3.39-egov.2](https://maven.egovframe.go.kr/maven/org/springframework/spring-core/5.3.39-egov.2/spring-core-5.3.39-egov.2.jar) | 17.0.13 | `0ccdbb1e2ad05d06a20ca0e715a2845346933d8fd43176d3a592b5562deda41a` | `6774a56bd86994a45513ef880bcf36c592042a59343b01234c16b9486688df54` |
 | [6.2.19](https://repo.maven.apache.org/maven2/org/springframework/spring-core/6.2.19/spring-core-6.2.19.jar) | 17.0.19 | `52146689e71a911c92bac26677d73c692512a739893a57710cc233591756bff6` | `92c917c8a7aabb6cc3295fbb07cbb8dbb754bccceadd10838b24c7f99ba14835` |
 | [6.2.19-egov.2](https://maven.egovframe.go.kr/maven/org/springframework/spring-core/6.2.19-egov.2/spring-core-6.2.19-egov.2.jar) | 17.0.6 | `c870de0882e62ec38c94fa082698a0b3bf38c5c781dc7787e1e5a22075a1fec1` | `f5d724881164d476cfebf071bf968e583c1e5420292e028accf1d0c762a8b482` |
 
 두 계열 모두 공개판과 센터판의 기본 JAR끼리, 소스 JAR끼리 해시가 다릅니다. `5.3.39-egov.1`과 `5.3.39-egov.2` 사이에도 22개 모듈 모두 [기본](../artifacts/checksums.csv)·[소스](sources.csv) 각각의 해시가 다릅니다. 서로 다른 버전의 **파일 전체**를 비교한 결과입니다. ZIP 메타데이터도 포함하므로 코드 변경 범위를 알 수 없고, `Created-By`만으로 컴파일 대상이나 실제 도구 체인을 확정할 수 없습니다.
+
+### 공개 빌드 메타데이터와 소스 내용
+
+Maven Central의 Gradle 모듈 메타데이터(`.module`)에서 `component`가 가리키는 그룹·모듈·버전과 `apiElements`·`runtimeElements`의 파일명·크기·SHA-256을 확인했습니다. 두 변형은 모두 위 표의 **공개 기본 JAR**을 가리킵니다. `createdBy.gradle.version`은 각 공개 커밋의 Gradle Wrapper 설정과 같습니다. 소스 JAR은 두 메타데이터의 파일 목록에 없습니다.
+
+| 공개 버전 | `.module` SHA-256 | Wrapper와 일치한 Gradle | `SpringVersion.java` SHA-256 |
+|---|---|---|---|
+| [5.3.39](https://repo.maven.apache.org/maven2/org/springframework/spring-core/5.3.39/spring-core-5.3.39.module) | `a9d2bbb33105f629d7f481ab6ae13eeb70be7b9fab78a648faacb5b965458ef1` | [7.5.1](https://github.com/spring-projects/spring-framework/blob/f1b128b88d734670b4e1842e9ecf41f5252c778d/gradle/wrapper/gradle-wrapper.properties) | [`8d093b2bea39a602310b606759a7766a27e9614b703073240fc2829c0c13c44e`](https://github.com/spring-projects/spring-framework/blob/f1b128b88d734670b4e1842e9ecf41f5252c778d/spring-core/src/main/java/org/springframework/core/SpringVersion.java) |
+| [6.2.19](https://repo.maven.apache.org/maven2/org/springframework/spring-core/6.2.19/spring-core-6.2.19.module) | `dce567a20f93a2ae4dd1c310feabc0d04353e60c3323853418a971a22b767a16` | [8.14.3](https://github.com/spring-projects/spring-framework/blob/6214eae8bd02c2ed7ab382bb8d16a9cc6de49522/gradle/wrapper/gradle-wrapper.properties) | [`10140ae0555d72cc9375054d2b1b4c2d0a57166cfd3cb86fd4069de04ea007b1`](https://github.com/spring-projects/spring-framework/blob/6214eae8bd02c2ed7ab382bb8d16a9cc6de49522/spring-core/src/main/java/org/springframework/core/SpringVersion.java) |
+
+`SpringVersion.java`는 계열별로 공개 커밋·공개 소스 JAR·센터 소스 JAR에서 바이트가 같았습니다. 그러나 두 소스 JAR에서 `.java`·`.kt`·`.aj` 파일을 **경로별로 압축 해제한 원문 그대로** 대조하면 다음과 같습니다. ZIP 시각·압축 방식은 제외하지만 줄바꿈과 주석 차이는 포함합니다.
+
+| 공개 → 센터 | 경로와 SHA-256 일치 | 같은 경로, 다른 SHA-256 | 공개에만 / 센터에만 |
+|---|---:|---:|---:|
+| 5.3.39 → 5.3.39-egov.1 | 498 | 2 | 0 / 0 |
+| 5.3.39 → 5.3.39-egov.2 | 494 | 6 | 0 / 0 |
+| 6.2.19 → 6.2.19-egov.2 | 792 | 1 | 0 / 0 |
+
+센터의 같은 세 `spring-core` 좌표를 직접 HTTPS GET으로 다시 조회해 `.module` 세 건 모두 HTTP 200을 확인했습니다. 각 `apiElements`와 `runtimeElements`가 가리킨 기본 JAR의 SHA-256이 센터 원장과 일치했습니다. 이 기록에는 소스 JAR의 해시나 수정 커밋이 없습니다. 공통 파일 하나나 일치 개수만으로 분기점·변경 순서·바이너리 빌드 입력을 증명할 수 없습니다.
+
+| 센터 메타데이터 | `createdBy.gradle.version` | `.module` SHA-256 |
+| --- | --- | --- |
+| [5.3.39-egov.1](https://maven.egovframe.go.kr/maven/org/springframework/spring-core/5.3.39-egov.1/spring-core-5.3.39-egov.1.module) | 7.5.1 | `3455a9531153292f79d55f8f498a5c3b18eabfa876420c93d47b2945eb6c0a20` |
+| [5.3.39-egov.2](https://maven.egovframe.go.kr/maven/org/springframework/spring-core/5.3.39-egov.2/spring-core-5.3.39-egov.2.module) | 7.5.1 | `70764c7aab60cf306c1cf933593db9a0c1388bf3a5c680c673d5b7e6ecdf1ef1` |
+| [6.2.19-egov.2](https://maven.egovframe.go.kr/maven/org/springframework/spring-core/6.2.19-egov.2/spring-core-6.2.19-egov.2.module) | 8.14.3 | `018a860495608570764d823c566aaa4b3170bb11a5f7673b2fef812dee8fedae` |
+
+<details>
+<summary>다섯 좌표를 다시 대조하는 방법</summary>
+
+저장소 루트에서 [센터 캐시](cache.md)를 준비합니다. 다음 Python 3.12 예시는 Maven Central과 공개 커밋의 파일을 메모리에서 읽습니다. 출력한 공개 파일 해시는 위 두 표와 별도로 대조하세요. 센터 파일은 원장과 다르면 중단합니다. 마지막 HTTP 상태는 조회 시점에 따라 달라질 수 있습니다.
+
+```sh
+for v in 5.3.39-egov.1 5.3.39-egov.2 6.2.19-egov.2; do
+    python3 -m tools.cache --repository build/phase3/maven --all --fetch "org.springframework:spring-core:$v" || exit 1
+done
+
+python3 - <<'PY'
+import csv, json
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+from http.client import HTTPSConnection
+from urllib.parse import urlsplit
+from zipfile import ZipFile
+
+def get(url):
+    u = urlsplit(url)
+    assert u.scheme == 'https'
+    conn = HTTPSConnection(u.hostname, timeout=20)
+    try:
+        conn.request('GET', u.path, headers={'User-Agent': 'Mozilla/5.0 (compatible; eGovFrame documentation review)'})
+        response = conn.getresponse()
+        assert response.status == 200, (url, response.status)
+        return response.read()
+    finally:
+        conn.close()
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+def sources(data):
+    result = {}
+    with ZipFile(BytesIO(data)) as jar:
+        for entry in jar.infolist():
+            name = entry.filename
+            if name.endswith(('.java', '.kt', '.aj')):
+                assert name not in result, name
+                result[name] = digest(jar.read(entry))
+    return result
+
+def ledger(path):
+    with open(path, encoding='utf-8', newline='') as f:
+        return {r['version']: r for r in csv.DictReader(f)
+                if (r['group'], r['artifact']) == ('org.springframework', 'spring-core')}
+
+binary = ledger('artifacts/checksums.csv')
+source = ledger('upstream/sources.csv')
+marker = 'org/springframework/core/SpringVersion.java'
+for base, commit, revisions in [
+    ('5.3.39', 'f1b128b88d734670b4e1842e9ecf41f5252c778d', (1, 2)),
+    ('6.2.19', '6214eae8bd02c2ed7ab382bb8d16a9cc6de49522', (2,)),
+]:
+    raw = f'https://raw.githubusercontent.com/spring-projects/spring-framework/{commit}/'
+    prefix = f'https://repo.maven.apache.org/maven2/org/springframework/spring-core/{base}/spring-core-{base}'
+    metadata, jar, src = (get(prefix + ext) for ext in ('.module', '.jar', '-sources.jar'))
+    module = json.loads(metadata)
+    assert [module['component'][k] for k in ('group', 'module', 'version')] == ['org.springframework', 'spring-core', base]
+    assert sorted(v['name'] for v in module['variants']) == ['apiElements', 'runtimeElements']
+    for variant in module['variants']:
+        file, = variant['files']
+        assert file['url'] == file['name'] == f'spring-core-{base}.jar'
+        assert (file['size'], file['sha256']) == (len(jar), digest(jar))
+    gradle = module['createdBy']['gradle']['version']
+    wrapper = get(raw + 'gradle/wrapper/gradle-wrapper.properties').decode().splitlines()
+    assert rf'distributionUrl=https\://services.gradle.org/distributions/gradle-{gradle}-bin.zip' in wrapper
+    public = sources(src)
+    assert public[marker] == digest(get(raw + 'spring-core/src/main/java/' + marker))
+    print(base, digest(metadata), gradle, public[marker], digest(jar), digest(src))
+    for revision in revisions:
+        version = f'{base}-egov.{revision}'
+        cache = Path('build/phase3/maven/org/springframework/spring-core') / version
+        for table in (binary, source):
+            row = table[version]
+            data = (cache / row['url'].rsplit('/', 1)[1]).read_bytes()
+            assert digest(data) == row['sha256'], row['url']
+            if table is source:
+                center = sources(data)
+        assert center[marker] == public[marker]
+        same = len(public.items() & center.items())
+        print(version, same, len(public.keys() & center.keys()) - same,
+              len(public.keys() - center.keys()), len(center.keys() - public.keys()))
+        url = binary[version]['url'].removesuffix('.jar') + '.module'
+        metadata = get(url)
+        record = json.loads(metadata)
+        assert [record['component'][k] for k in ('group', 'module', 'version')] == ['org.springframework', 'spring-core', version]
+        assert sorted(v['name'] for v in record['variants']) == ['apiElements', 'runtimeElements']
+        for variant in record['variants']:
+            file, = variant['files']
+            assert file['url'] == file['name'] == f'spring-core-{version}.jar'
+            assert file['sha256'] == binary[version]['sha256']
+        print(url, digest(metadata), record['createdBy']['gradle']['version'])
+PY
+```
+
+</details>
 
 ## 출처 확인이 멈추는 지점
 

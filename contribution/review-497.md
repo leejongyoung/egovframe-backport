@@ -1,6 +1,6 @@
 # 실행환경 #497 — Surefire 탐색 복구와 출력 격리
 
-**2026-12-29 13:18–13:20 KST 조회 · 지금 답할 유지관리자 요청은 없습니다.** [공식 #497](https://github.com/eGovFramework/egovframe-runtime/pull/497)은 열림·초안 아님입니다. 충돌은 없지만(`MERGEABLE`) 리뷰가 필요하고 병합은 차단돼 있습니다(`REVIEW_REQUIRED`·`BLOCKED`). [제출 HEAD `2d30f4c4`](https://github.com/eGovFramework/egovframe-runtime/pull/497/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111)에 고객별 누락·중복 검출이 **이미 포함**됐습니다. 이 소스로 포크에서 복구한 36건은 9개 환경 모두 통과했지만, Windows 3개 환경에서 전체 테스트 작업이 실패했습니다.
+**2026-12-29 14:31 KST 조회 · 답할 유지관리자 요청이 없어 추가 게시하지 않습니다.** [공식 #497](https://github.com/eGovFramework/egovframe-runtime/pull/497)은 열림·초안 아님입니다. 충돌은 없지만(`MERGEABLE`) 리뷰가 필요하고 병합은 차단돼 있습니다(`REVIEW_REQUIRED`·`BLOCKED`). [제출 HEAD `2d30f4c4`](https://github.com/eGovFramework/egovframe-runtime/pull/497/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111)에 고객별 누락·중복 검출이 **이미 포함**됐습니다. 포크 단독 검증에서 복구 36건은 **9/9 환경 통과**, 전체 테스트 작업은 **6/9 성공**입니다(Windows 3개 실패).
 
 ## 공식 PR과 포크에서 달라진 점
 
@@ -17,6 +17,8 @@
 [File](https://github.com/eGovFramework/egovframe-runtime/blob/2d30f4c4f0c25d47692ab67bdeb7c59f59021111/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/sample/example/test/EgovPartitionFileFunctionalTests.java#L59-L68)·[ToOneFile](https://github.com/eGovFramework/egovframe-runtime/blob/2d30f4c4f0c25d47692ab67bdeb7c59f59021111/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/sample/example/test/EgovPartitionFileToOneFileFunctionalTests.java#L60-L69)은 빈 입력을 거부하고 Job이 `COMPLETED`이면 새 Reader로 출력을 읽습니다. [`PartitionCredit.countRows`](https://github.com/eGovFramework/egovframe-runtime/blob/2d30f4c4f0c25d47692ab67bdeb7c59f59021111/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/sample/example/test/PartitionCredit.java#L11-L28)는 금액 끝의 불필요한 0을 제거하고 `(고객명, 금액)`별 횟수를 세며 `finally`에서 Reader를 닫습니다. **순서는 달라도 되지만 중복 횟수는 같아야 합니다.** [작성자의 macOS Temurin 17 대조](https://github.com/leejongyoung/egovframe-runtime/issues/35#issuecomment-8171174769)에서 정상 출력은 단독·정순·역순 통과했습니다. [각각 6행·합계 210인 두 파티션](https://github.com/leejongyoung/egovframe-runtime/issues/35#issuecomment-8171095679) 중 하나로 다른 출력을 대체하면 기존 두 테스트는 잘못 통과했고 이번 두 테스트는 불일치를 검출했습니다.
 
 ## 단독 검증과 Windows 동시 적용 대조
+
+포크의 [최신 실행 `c6ce9dfc`](https://github.com/leejongyoung/egovframe-runtime/actions/runs/52441207296)은 `work`에서 PR 현황·제출 커밋·파일을 확인한 작업입니다. 성공했지만 테스트를 다시 실행하지는 않았습니다.
 
 포크의 [전체 검증본 `7e3c6adf`](https://github.com/leejongyoung/egovframe-runtime/compare/2d30f4c4f0c25d47692ab67bdeb7c59f59021111...7e3c6adf85729ab3428e50e388eda46191b08545)과 [Excel 검증본 `fbda380a`](https://github.com/leejongyoung/egovframe-runtime/compare/2d30f4c4f0c25d47692ab67bdeb7c59f59021111...fbda380ae2aa851551710eda994daf363ccd7a63)는 각각 제출 HEAD에 워크플로와 Maven 설정만 추가했습니다. 아래에서 **단독**은 #508을 섞지 않았다는 뜻입니다.
 
@@ -48,6 +50,6 @@
    ```
 
 3. **파티션 회귀 제보**에는 [#515 명령](https://github.com/eGovFramework/egovframe-runtime/issues/515)으로 두 클래스 각각 단독, 두 클래스 함께 `alphabetical`·`reversealphabetical` 순으로 매번 `clean test`합니다. 로그와 XML에서 실제 순서·`testUpdateCredit` 실행을 확인합니다. 18행은 예제의 기대값이지 고정 단언이 아닙니다.
-4. **Windows 실패 문의**에는 동일 환경의 `main`과 #497에서 실패 메서드·예외·미실행 모듈부터 비교합니다. 새 실패나 기존 XML 누락은 #497에서 원인을 좁히고, 공통 호환성 문제는 [#508 검토](review-508.md)와 구분합니다. [포크 XML 보존 기간](https://github.com/leejongyoung/egovframe-runtime/blob/7e3c6adf85729ab3428e50e388eda46191b08545/.github/workflows/verify-matrix-27.yml#L54-L62)은 7일입니다. 만료 뒤 원본 확인이 필요하면 같은 SHA·환경에서 다시 수집해야 합니다.
+4. **Windows 실패 문의**에는 동일 환경의 `main`과 #497에서 실패 메서드·예외·미실행 모듈부터 비교합니다. 새 실패나 기존 XML 누락은 #497에서 원인을 좁히고, 공통 호환성 문제는 [#508 검토](review-508.md)와 구분합니다. [단독 실행의 공개 산출물](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs/52429728319/artifacts)은 2027-01-05 11:05–11:42 KST에 순차 만료 예정입니다. `ubuntu-latest-25`는 두 건이므로 재실행의 XML을 사용합니다. 만료 뒤 원본 확인이 필요하면 같은 SHA·환경에서 다시 수집해야 합니다.
 
 **답변안(문의 시 검토용·미게시):** “`2d30f4c4`는 파티션 테스트의 출력을 실행별로 격리하고 고객명·금액별 행 수를 비교합니다. 포크에서 #508 없이 복구한 36건은 9개 환경 모두 통과했지만 전체 테스트 작업은 6/9 성공입니다. Windows 세 환경의 실패는 같은 러너에서 공식 main에도 나타났고, 17은 일부 모듈이 실행되지 않았습니다. Windows 3/3 성공은 #508까지 적용한 별도 결과입니다.”

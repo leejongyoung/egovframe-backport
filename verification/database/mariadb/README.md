@@ -34,6 +34,25 @@ bash verification/database/mariadb/web.sh python3 -m tools.board_ci \
 - `visit` 권한 대신 `SAMPLE` 조회·등록·수정·삭제와 `IDS` 조회·수정만 허용한다. 명령에는 `WEB_DB_URL`, `WEB_DB_USER`, `WEB_DB_PASSWORD`, `WEB_DB_DRIVER`, `WEB_DB_JAR`를 전달한다. [배포 사본 생성 시](../../../tools/board_database.py) 드라이버 SHA-256을 대조한다.
 - 명령이 성공하면 관리 소켓으로 InnoDB 트리거 이력을 읽는다. 시험 글 `SAMPLE-00115`의 등록 → 제목 변경 → 삭제가 각 한 번이어야 한다. 초기 글 `SAMPLE-00001`만 남고 채번 블록은 115에서 125로 이동해야 한다. 웹 계정은 이력 테이블에 직접 쓸 수 없다. 브라우저만 성공하거나 DB 변경을 롤백했다면 실행기는 실패한다.
 
+### 같은 DB에서 두 번 실행
+
+`--extended`를 **첫 인자**로 넣으면 한 명령이 끝날 때까지 같은 임시 DB를 유지한다. 실행기가 명령을 반복하지 않으므로 아래처럼 두 번의 [게시판 실행](../../../tools/board_ci.py)을 순서대로 묶는다. 첫 번째가 실패하면 두 번째를 시작하지 않는다. 두 실행의 화면·결과 파일은 따로 보관한다.
+
+```sh
+bash verification/database/mariadb/web.sh --extended bash -ec '
+  for n in 1 2; do
+    python3 -m tools.board_ci --database mariadb --home "$1" --war "$2" \
+      --screenshots "build/phase9/20/screens-$n"
+  done
+' _ "$home" "$war"
+```
+
+- **웹 실행 전** 관리 소켓의 한 트랜잭션에서 채번과 초기 글을 수정하고 4바이트 문자 `𠀀` 50자의 제목과 한글 200자의 본문을 넣는다. 기본 키 중복(1062)과 51자 제목(1406)이 거부된 뒤에도 앞선 변경이 보이는지 확인하고 명시적으로 롤백한다. 새 연결에서 초기 글의 모든 값, 채번 115, 이력 0건을 대조한다. 이 시험은 브라우저 입력 검증이나 Spring의 예외 처리를 거치지 않는다.
+- **웹 실행 후** 별도 연결로 커밋된 이력 6건을 순서대로 읽는다. 새 Tomcat JVM마다 10개 단위로 채번하므로 첫 글은 `SAMPLE-00115`, 두 번째는 `SAMPLE-00125`이고 등록 시점의 다음 채번은 각각 125·135여야 한다. 두 글 모두 한글 제목·본문 변경, 사용 여부 `Y` → `N`, 작성자 표식 유지와 삭제 직전의 값까지 확인한다. 마지막에 초기 글 한 건만 원래 내용으로 남고 다음 채번은 135여야 한다.
+- 명령의 성공과 서버 검사를 모두 통과해야 한다. 예를 들어 `bash verification/database/mariadb/web.sh --extended true`는 이력이 없어 실패해야 한다. 이력은 DB 변경을 확인하는 근거이며 JVM 기동이나 브라우저 동작의 증거는 두 실행의 출력과 화면 보고서에서 따로 확인한다.
+
+**실행기 단독 대조 · 2026-12-29** — MariaDB 11.4.14의 시험 계정으로 TCP 클라이언트에서 직접 커밋한 경우 기본 1건·확장 2건 모두 통과했다. 확장 모드에서 첫 등록부터 채번을 135로 앞당긴 경우(최종값은 정상), 초기 글 본문을 바꾼 경우, 두 글 모두 롤백한 경우, 변경 없는 `true`는 각각 종료 코드 1로 거부했다. 자식 명령의 종료 코드 37은 보존했다. 이 대조는 위의 Tomcat·Chrome 시험 횟수에 넣지 않는다.
+
 ## 격리와 정리
 
 - 매번 `/tmp/egov-mariadb-*` 아래에 소유자 전용 디렉터리를 만들고 [시스템 테이블](https://mariadb.com/docs/server/clients-and-utilities/deployment-tools/mariadb-install-db)만 초기화한다. 데이터, 소켓, PID 파일, 서버 임시 파일은 이 디렉터리 안에 둔다. 초기화 도구·서버·관리 클라이언트 모두 `--no-defaults`와 별도 환경을 사용한다.

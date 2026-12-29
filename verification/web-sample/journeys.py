@@ -1,6 +1,20 @@
-"""두 예제의 수정 폼에서 필수 입력 검사와 저장하지 않은 변경의 재설정을 확인한다."""
+"""두 예제의 초기 자료 검색과 저장하지 않은 변경을 확인한다."""
 
 from playwright.sync_api import Locator, expect
+
+
+SEED_PREFIX = 'SAMPLE-001'
+
+
+def expect_seed_page(rows: Locator, index: int, unit: int = 10) -> None:
+    # 내장 HSQLDB에서 이 접두어에 해당하는 15건은 ID 내림차순으로 114부터 100까지다.
+    form = rows.page.locator('#listForm')
+    expect(form.locator('#searchCondition')).to_have_value('0')
+    expect(form.locator('#searchKeyword')).to_have_value(SEED_PREFIX)
+    expect(form.locator('#pageIndex')).to_have_value(str(index))
+    first = 114 - (index - 1) * unit
+    ids = [f'SAMPLE-{number:05d}' for number in range(first, max(first - unit, 99), -1)]
+    expect(rows.locator('td:nth-child(2)')).to_have_text(ids)
 
 
 def dismiss(control: Locator, kind: str, *words: str) -> None:
@@ -24,6 +38,11 @@ def discard_edit(save: Locator, reset: Locator, title: str, body: str, *, confir
 
     draft = f'임시 {title}'
     name.fill(draft)
+    description.fill('   ')
+    dismiss(save, 'alert', '설명', '필수')
+    expect(description).to_be_focused()
+    expect(name).to_have_value(draft)
+
     description.fill('저장하지 않을 설명입니다.')
     use.select_option('N')
     if confirmation is not None:

@@ -28,6 +28,34 @@ GitHub의 두 `refs/tags/…`는 모두 태그 객체를 거치지 않고 커밋
 
 [출처 목록](origins.csv)의 76개 모두 [바이너리](../artifacts/checksums.csv) 버전은 관리 버전과 일치하지만 POM의 SCM 태그와 소스 JAR의 버전 선언이 없습니다. POM·소스·바이너리에서 대조 가능한 리비전도, 소스 JAR 최상위 빌드 파일도 없어 모두 `insufficient-evidence`입니다. 소스와 바이너리를 연결하려면 센터 수정 커밋과 빌드 기록이 필요합니다([출처 판독 기준](origins.md)). [파일명 조사](README.md)에서 0건이어도 고지 의무가 없다는 뜻은 아닙니다. 재배포 전에는 [본문](notices.md)과 [귀속·변경 표시 조건](attribution.md)을 별도로 확인합니다.
 
+## 센터 Gradle 메타데이터와 배포 원장 대조
+
+2026-12-29에 네 태그의 **관리 좌표 80개 모두** 센터에서 `.module`을 직접 HTTPS GET으로 받았습니다(HTTP 200, 합계 468,716바이트). `formatVersion`은 모두 `1.1`이고 `component`의 그룹·모듈·버전이 관리 좌표와 일치했습니다. 링크는 각 버전의 BOM 메타데이터입니다.
+
+| 버전 | `.module` (모듈 + BOM) | 변형 수 | 기본 / 소스 JAR SHA-256 일치 | BOM 변형당 제약 수 | Gradle / 모듈 JVM 속성 |
+|---|---:|---:|---:|---:|---|
+| [5.8.16-egov.1](https://maven.egovframe.go.kr/maven/org/springframework/security/spring-security-bom/5.8.16-egov.1/spring-security-bom-5.8.16-egov.1.module) | 20 + 1 | 82 | 20 / 20 | 20 | 7.5.1 / 8 |
+| [5.8.16-egov.2](https://maven.egovframe.go.kr/maven/org/springframework/security/spring-security-bom/5.8.16-egov.2/spring-security-bom-5.8.16-egov.2.module) | 20 + 1 | 82 | 20 / 20 | 20 | 7.5.1 / 8 |
+| [6.5.11-egov.1](https://maven.egovframe.go.kr/maven/org/springframework/security/spring-security-bom/6.5.11-egov.1/spring-security-bom-6.5.11-egov.1.module) | 18 + 1 | 76 | 18 / 18 | 18 | 8.14.5 / 17 |
+| [6.5.11-egov.2](https://maven.egovframe.go.kr/maven/org/springframework/security/spring-security-bom/6.5.11-egov.2/spring-security-bom-6.5.11-egov.2.module) | 18 + 1 | 76 | 18 / 18 | 18 | 8.14.5 / 17 |
+
+- `apiElements`와 `runtimeElements`가 가리키는 **같은 기본 JAR**의 파일명·상대 URL·크기·SHA-256을 [바이너리 원장](../artifacts/checksums.csv)과 대조했습니다. `sourcesElements`는 파일명·상대 URL·SHA-256을 [소스 원장](sources.csv)과 대조했습니다. 두 `6.5.11-egov.*` 버전의 `config`와 `core`는 각각 같은 소스 파일을 두 번 선언합니다. 중복 항목 전체가 같은지 확인하고 한 번만 세어 **76 + 76 = 152개**입니다. JAR을 다시 내려받은 결과가 아닙니다.
+- 변형 316개에는 `javadocElements` 76개와 `6.5.11-egov.*`의 `crypto`에만 있는 `testFixturesApiElements`·`testFixturesRuntimeElements` 4개도 포함됩니다. 이 파일들은 기본·소스 원장의 해시 대조 대상이 아닙니다. BOM은 파일 없이 두 `platform` 변형의 `dependencyConstraints`에서 각각 `group`, `module`, `version.requires` 집합이 해당 버전의 전체 모듈과 일치했습니다.
+- `createdBy.gradle.version`은 위 공개 태그의 래퍼와 같습니다. `org.gradle.jvm.version`은 라이브러리 변형의 호환성 속성입니다. 어느 값도 센터의 실제 컴파일 JDK나 수정 커밋, 이 소스로 이 바이너리를 만들었다는 사실을 입증하지 않습니다.
+
+저장소 루트에서 [대조 도구](../tools/gradle_metadata.py)를 실행합니다. `--fetch`는 `build/` 아래 새 디렉터리에 원문만 저장합니다(요청당 소켓 제한 시간 8초, 파일당 최대 256 KiB, 리디렉션 미수행). `--input`은 네트워크 없이 같은 원장과 다시 대조합니다. 누락·충돌·HTTP 오류가 있으면 실패하며 원장은 쓰지 않습니다.
+
+```sh
+mkdir -p build/phase9/14
+run=$(mktemp -d build/phase9/14/run.XXXXXX)
+python3 -m tools.gradle_metadata --fetch "$run/metadata" > "$run/report.json" &&
+python3 -m tools.gradle_metadata --input "$run/metadata" > "$run/replay.json" &&
+cmp "$run/report.json" "$run/replay.json" &&
+shasum -a 256 "$run/report.json"
+```
+
+보고서에는 원장 잠금 해시와 좌표별 URL, `.module` 원문 크기·SHA-256, 변형 이름과 대조값이 남습니다. 이번 관측의 `report.json` SHA-256은 `cbb298ab1949f259e82e97ca3cc3578892517921bfe0a1a5f525759857a18ff4`입니다. 원문이나 [잠긴 원장](../artifacts/evidence-lock.json)이 바뀌면 보고서 해시도 달라집니다.
+
 ## 두 현행 계열의 `spring-security-core` 대조
 
 Maven Central과 센터의 POM 네 개 모두 `scm`의 `connection`, `developerConnection`, `url`은 같은 Spring Security 저장소를 가리키며 `tag`는 없습니다. **센터의 모듈 POM과 실행환경의 의존성 관리는 구분해야 합니다.**
@@ -56,7 +84,7 @@ Framework 5개는 `spring-aop`, `spring-beans`, `spring-context`, `spring-core`,
 
 ### 센터 빌드에 필요한 추가 근거
 
-Central의 `createdBy.gradle.version`은 위 래퍼 버전과 같습니다. 센터 POM에도 `published-with-gradle-metadata` 표시가 있지만 [5.8.16-egov.2](https://maven.egovframe.go.kr/maven/org/springframework/security/spring-security-core/5.8.16-egov.2/spring-security-core-5.8.16-egov.2.module)·[6.5.11-egov.2](https://maven.egovframe.go.kr/maven/org/springframework/security/spring-security-core/6.5.11-egov.2/spring-security-core-6.5.11-egov.2.module) `.module`은 직접 HTTPS GET으로 모두 HTTP 200을 확인했습니다. 각 계열의 `createdBy.gradle.version`은 `7.5.1`, `8.14.5`입니다. 두 좌표의 기본 JAR·소스 JAR 네 파일 모두 메타데이터와 원장의 SHA-256이 일치했습니다. 생성 도구의 표기와 해시 일치로 수정 커밋을 특정할 수는 없습니다. 센터 기본 JAR의 `Created-By`는 차례로 Oracle `17.0.13`, `17.0.20.1`이며 컴파일러나 대상 Java를 특정하지 않습니다.
+Central의 `createdBy.gradle.version`도 위 래퍼 버전과 같습니다. 센터 `core` POM 두 개에는 `published-with-gradle-metadata` 표시가 있습니다([5.8.16-egov.2 메타데이터](https://maven.egovframe.go.kr/maven/org/springframework/security/spring-security-core/5.8.16-egov.2/spring-security-core-5.8.16-egov.2.module) · [6.5.11-egov.2 메타데이터](https://maven.egovframe.go.kr/maven/org/springframework/security/spring-security-core/6.5.11-egov.2/spring-security-core-6.5.11-egov.2.module)). 센터 기본 JAR의 `Created-By`는 차례로 Oracle `17.0.13`, `17.0.20.1`이며 컴파일러나 대상 Java를 특정하지 않습니다.
 
 [소스 위치 문의 #503](https://github.com/eGovFramework/egovframe-runtime/issues/503)와 [빌드 환경 명세](../artifacts/build-environment.md)를 대조할 때는 버전마다 다음 기록이 필요합니다.
 

@@ -1,0 +1,84 @@
+# 4.3.2 원본 단위시험의 범위와 판정
+
+[태그 `34c80d0f`](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9)의 루트에서 **기본으로 선택되는 시험은 24개 모듈의 180개 클래스, `@Test` 메서드 614개**다. 이는 실행 건수가 아니다. 예를 들어 `ARIAEngineTest`는 한 메서드를 여러 입력으로 실행한다. [기존 패키징](line43.md)의 30/31은 시험을 생략한 결과이고 센터 JAR을 사용한 MVC 4건도 원본 집계에 넣지 않는다.
+
+## Linux arm64 실행 결과 · 2026-12-29 KST
+
+Maven 3.9.16·JDK 8에서 서로 다른 작업 폴더에 원본과 [독립 재컴파일한 파생본](recovery/README.md)을 풀어 각각 `clean test -fae`를 실행했다. Docker의 외부 네트워크를 끄고(`--network none`) 빈 임시 홈과 전용 오프라인 캐시만 사용했다. 컨테이너 내부와 외부의 작업 경로를 같게 두어 XML의 `basedir`를 확인했다. 두 실행 모두 Maven 종료 코드 1이다.
+
+| 입력 | 프로젝트 성공 / 실패 / 생략 | XML | 시험 사례 | 통과 | 실패 | 오류 | 건너뜀 | 미실행 메서드 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Git 원본 | 22 / 8 / 1 | 156 | 1,878 | 1,848 | 2 | 24 | 4 | 79 |
+| validation 재컴파일 | 23 / 7 / 1 | 174 | 1,931 | 1,901 | 2 | 24 | 4 | 26 |
+
+- **차이:** 원본에서 컴파일하지 못한 MVC의 18개 클래스·53개 메서드가 파생본에서 모두 통과했다. 같은 클래스의 매개변수별 실행은 사례별로 센다. 미실행 메서드는 사례 수에 합산하지 않는다.
+- **두 실행 공통:** DB·서버 연결 관련 12건(Access 1, MongoDB 8+1, Cassandra 1, Redis 1)과 외부 도메인 조회 오류 1건을 확인했다. 실제 서비스가 없는 이 실행에서 연결 실패만으로 제품 회귀를 판단하지 않는다.
+- **별도 확인:** 설정 XML 28행의 스키마 선언 해석 오류로 Security 12건이 실패했다. 다른 1건은 파일 시험의 기대 홈과 실제 임시 홈 경로가 달랐다. 파일 모듈 실패로 Excel 26개 메서드는 실행되지 않았다. Surefire의 건너뜀 4건은 Windows 조건부 시험이다. 이 결과는 제품 수정이나 서버 연동 시험으로 대체하지 않는다.
+
+### Security 설정의 오프라인 대조 실험
+
+[시험 설정 8행](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Foundation/org.egovframe.rte.fdl.security/src/test/resources/META-INF/spring/config-context.xml#L8)은 `egov-security-4.3.0.xsd`를 가리킨다. [로컬 스키마 등록](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Foundation/org.egovframe.rte.fdl.security/src/main/resources/META-INF/spring.schemas)은 무버전과 4.3.2만 지원한다. **새 대조군**의 시험 XML에서 이 경로만 `egov-security-4.3.2.xsd`로 바꾸고 같은 망 차단 조건에서 `-pl :org.egovframe.rte.fdl.security -am -Dtest=EgovSecurityConfigTest -Dsurefire.failIfNoSpecifiedTests=false clean test`로 선별 실행하자 12/12 통과했다. 원본 집계는 유지한다. 네트워크가 열린 환경에서의 4.3.0 스키마 응답이나 실제 애플리케이션 설정에 대한 판단은 아니다.
+
+## 기본 선택에서 빠지는 범위
+
+[루트 POM](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/pom.xml#L958-L972)의 Surefire 3.5.2는 `**/*Test.java`만 포함하고 `**/Abstract*.java`, `**/*Suite.java`를 제외한다. `src/test/java`의 Java 395개, `src/test/resources`의 파일 283개를 확인했다. 루트·부모 POM 3개, Boot starter 3개, validation 1개에는 기본 대상이 없다.
+
+| 구분 | 클래스 | 메서드 | 해석 |
+| --- | ---: | ---: | --- |
+| 기본 선택 | 180 | 614 | MVC의 18개 클래스·53개 메서드도 포함한다. 컴파일이 막히면 건너뜀 대신 미실행으로 남긴다. |
+| 복수형 `*Tests.java` | 21 | 25 | Batch 19개와 `ServiceExceptionHandlerTests`, `PropertySourceAnnotationTests`. 포함 패턴 밖이다. |
+| `Abstract*Test.java` | 2 | 9 | `AbstractPOIExcelViewSecurityTest` 3개, `AbstractServiceTest` 6개. 추상 클래스 여부와 무관하게 파일명으로 제외된다. `*Suite.java`는 없다. |
+| 이름만 `*Test.java` | 3 | 0 | `EgovARIAErrorTest`, `EgovEnvCryptoAdminTest`, `EgovEnvCryptoUserTest`는 `main` 진입점만 있고 JUnit 시험이 아니다. |
+
+`EgovSequenceIdGnrServiceTest`의 주석 처리된 세 메서드는 세지 않았다. `EgovFilesSecurityTest`에서 Windows를 요구하는 네 건, 압축·파일 저장 시험에서 Windows를 제외하거나 심볼릭 링크 지원을 요구하는 조건은 파일명 제외와 다르다. 실제 건너뜀은 해당 실행의 XML에서 확인한다.
+
+## 서버와 파일 격리
+
+**기존 서버가 보이는 환경에서 그대로 실행하지 않는다.** `-o`는 Maven의 의존성 요청만 막는다. [공식 시험 안내](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/README.md#L313-L327)와 시험 소스에 다음 연결이 있다.
+
+| 모듈 | 확인할 입력과 영향 |
+| --- | --- |
+| `fdl.access` | `test-jdbc.properties`의 MySQL 루프백 3306, `EgovAccessConfigTest`의 Spring 설정과 권한 조회. 모듈 안의 모든 시험이 DB를 사용한다는 뜻은 아니다. |
+| `psl.data.mongodb`, `psl.reactive.mongodb` | MongoDB 27017. `dropCollection`, `deleteAll`을 호출하므로 보존할 데이터가 없는 전용 인스턴스만 사용한다. |
+| `psl.reactive.cassandra`, `psl.reactive.redis` | 각각 9042와 6379. 설정 로딩만이 아니라 샘플을 저장하고 `StepVerifier`로 결과를 확인한다. `psl.reactive.r2dbc`의 H2 시험과 구분한다. |
+| `fdl.filehandling`, `fdl.xml` | `FilehandlingServiceTest.testIOUtils`는 `https://commons.apache.org/`를 열고 `CacheXMLTest`에는 로컬 64208 소켓과 예외 처리가 있다. 통과만으로 원격 서비스 정상 동작을 입증하지 못한다. |
+
+아래는 **외부 및 로컬 서버로 나가는 연결을 차단**한 macOS 실행 예다. 서버가 필요하거나 외부 URL을 여는 시험은 실패할 수 있고, 차단 때문에 생긴 오류는 제품 결함으로 단정하지 않는다. 네트워크 차단을 제공할 수 없다면 네트워크를 끈 일회용 VM에서 실행한다. 시험이 만드는 파일·로그·DB와 캐시는 로컬 작업 폴더에만 두고 다른 실행의 `target`을 가져오지 않는다.
+
+```bash
+set -euo pipefail
+export PATH="$(mise where python@3.12.16)/bin:$PATH"
+export JAVA_HOME="$(python3 -m tools.jdks --home 8)"
+export PATH="$JAVA_HOME/bin:$PATH"
+mkdir -p build/phase9/05
+run=$(mktemp -d "$PWD/build/phase9/05/original-XXXXXXXX")
+src="$run/source43"; repo="$run/repo"
+mkdir "$src" "$repo" "$run/home" "$run/tmp"
+git -C build/phase5/runtime/objects.git archive 34c80d0f2c1dd6aaa491481e27a9961fa7222fb9 | tar -xf - -C "$src"
+python3 -m tools.runtime43_tests --source "$src" --output "$run/inventory.json"
+cp -R build/phase7/maven43/. "$repo/"
+rsync -a --ignore-existing build/phase7/maven-control43/org/apache/maven/surefire/ "$repo/org/apache/maven/surefire/"
+test ! -e "$repo/org/egovframe/rte/spring-modules-validation"
+settings="$PWD/verification/web-sample/settings.xml"
+status=0
+(
+  cd "$src"
+  export HOME="$run/home" TMPDIR="$run/tmp"
+  sandbox-exec -p '(version 1)(allow default)(deny network-outbound)' \
+    mvn -B -ntp -o -fae -Dstyle.color=never -s "$settings" -gs "$settings" \
+    -Dmaven.repo.local="$repo" -Duser.home="$HOME" -Djava.io.tmpdir="$TMPDIR" clean test
+) >"$run/maven.log" 2>&1 || status=$?
+printf '%s\n' "$status" >"$run/maven.status"
+python3 -m tools.runtime43_tests --source "$src" --kind original \
+  --log "$run/maven.log" --exit-code "$status" --output "$run/results.json"
+```
+
+`maven43`에는 Surefire의 JUnit 4 제공자가 없어 대조군 캐시에서 `org/apache/maven/surefire/`만 보충한다. Maven 3.9.16 영문 배치 로그 전체와 실행 당시 절대 경로의 XML이 필요하다. 실행 폴더를 이동하기 전에 판정한다. `-q`, `-Dtest`, `-DskipTests`, `-Dmaven.test.skip=true`를 붙이지 않는다. `-fae`는 다른 독립 모듈까지 계속하되 Maven 실패를 숨기지 않는다.
+
+## [검사기](../../tools/runtime43_tests.py) 결과 읽기
+
+- 로그 없이 실행하면 목록만 생성한다. 루트 POM, validation 외 모듈 POM 29개와 시험 Java 395개의 경로·SHA-256을 확인한다. 리소스는 파일 수만 센다. 이 태그의 JUnit 4 선언 형식에 맞춘 목록이며 다른 릴리스의 일반 Java 분석기가 아니다.
+- `original`은 validation 원본 파일을 대조하고 추가 클래스가 있으면 거부한다. `derived`는 **별도 트리**의 `src/main/resources`에 `FieldChecks.class`를 보충한 31개 프로젝트 실행이다. 클래스의 출처는 [조립·복원 도구](../../tools/recovery43.py)의 입력 기록으로 따로 확인한다. `control`은 `-pl '!Presentation/spring-modules-validation'`으로 해당 모듈을 제외한 30개 프로젝트다. 이때만 센터 JAR이 있는 별도 캐시를 쓴다. 서로 다른 실행의 합계를 더하지 않는다.
+- 별도로 서버 관련 5개 모듈을 빼려면 원본에서 `-pl '!Foundation/org.egovframe.rte.fdl.access,!Persistence/org.egovframe.rte.psl.data.mongodb,!Persistence/org.egovframe.rte.psl.reactive.cassandra,!Persistence/org.egovframe.rte.psl.reactive.mongodb,!Persistence/org.egovframe.rte.psl.reactive.redis'`를 지정하고 검사기에는 `--exclude-services`를 붙인다. 모듈 전체가 빠지는 부분 실행이며 외부 URL 등의 격리는 여전히 필요하다.
+- `build`와 `reactor`는 Maven의 상태다. `classification`은 `fieldchecks-compile`(기존 MVC 오류와 일치), `compile`·`testCompile`, `test-issues`(XML 실패·오류), `environment-signal`(의존성·접속 단서), `build-failure`와 미실행을 구분한다. `exceptions`의 `environment_signal`은 예외에 나타난 단서일 뿐 원인 확정이 아니다. `missing`은 XML에 없는 **메서드** 목록이다. 매개변수 일부만 누락된 경우까지 보증하지 않는다.
+- 종료 `0`은 목록 생성 또는 지정한 실행에서 시험 대상이 모두 통과한 경우다. `1`은 결과를 생성했지만 빌드 실패·시험 실패/오류·건너뜀·누락·서버 모듈 제외가 있는 경우다. `2`는 계획·순서·종료 코드, XML과 로그 합계, JDK·실행 경로 등 입력 불일치다. 이때 기존 출력은 새 결과가 아니다. 빈 XML이나 시험이 없는 프로젝트 성공을 시험 통과로 세지 않는다.

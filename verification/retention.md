@@ -13,12 +13,13 @@
 
 ## 어떤 결과가 남나?
 
-[검증 요약](summary.md)의 공통 7개 조합, 기준 JDK의 Tomcat·DB·예제 각 2개 조합, 두 계열의 빌드 영수증을 다시 대조한다. 시험 누락·실패·건너뜀이나 영수증 불일치가 있으면 장기 보관하지 않는다. 예약 작업은 [의존성 대조](parity.md)까지 성공해야 보관한다. `parity.json`은 캐시 경로를 제외하고 작업 간에 전달하며 장기 보관본에는 넣지 않는다.
+[검증 요약](summary.md)의 공통 7개 조합, 기준 JDK의 Tomcat·DB·예제 각 2개 조합, 두 계열의 빌드 영수증을 다시 대조한다. 시험 누락·실패·건너뜀이나 영수증 불일치가 있으면 장기 보관하지 않는다. 예약 작업은 [의존성 대조](parity.md)에 성공하고 `verification-reports/snapshot.md`의 커밋·SBOM 시점이 해당 실행과 일치해야 보관한다. `parity.json`은 캐시 경로를 제외하고 작업 간에 전달하며 장기 보관본에는 넣지 않는다.
 
 - `summary.md`: 해당 실행의 XML과 영수증에서 다시 만든 판정표다. 90일 보관본만으로 원시 시험을 재집계할 수는 없다.
 - `verification-resolved-*.cdx.json`, `receipt-*.json`: 기준 Maven 시험 클래스 경로와 [영수증](../artifacts/integrity.md) 두 쌍이다.
-- `provenance.md`: 실행 시도·검증 커밋 링크, UTC 보관 시각, [SBOM 시점 ID](../sbom/history.md)를 기록한다. 시점 ID가 같아도 실행이 같다는 뜻은 아니다.
-- `SHA256SUMS`: 위 여섯 파일의 SHA-256 목록이다. 목록 자체의 SHA-256은 `matrix-report` 작업 요약에 보관본 링크와 함께 남긴다. 해시는 서명이나 배포 승인이 아니다.
+- `verification-resolved-*.spdx.json`: 위 두 쌍을 대조해 **보관 시각**으로 생성한 [SPDX 2.3](../sbom/spdx.md) 두 건이다. 시험용 JAR 목록이지 운영 설치 목록이나 공식 배포 명세가 아니다. 같은 SBOM 시점도 보관 시각이 다르면 SPDX 파일 해시가 달라진다.
+- `provenance.md`: 실행 시도·검증 커밋 링크, UTC 보관 시각, [SBOM 시점 ID](../sbom/history.md), 보관본 이름을 기록한다. 시점 ID가 같아도 실행이 같다는 뜻은 아니다.
+- `SHA256SUMS`: 위 여덟 파일의 SHA-256 목록이다. 목록 자체의 SHA-256은 `matrix-report` 작업 요약에 보관본 링크와 함께 남긴다. 해시는 서명이나 배포 승인이 아니다.
 
 단기 XML도 집계 필드와 시험 JVM 표식만 전달한다. 원시 XML, 표준 출력·오류 로그, 예외 본문, 호스트·개인 경로, 인증 정보, 캐시, 소스, JAR·WAR 등 바이너리는 보관 묶음에 넣지 않는다. 작업 권한은 `contents: read`이며 결과를 Git·Releases·Packages나 외부 저장소에 쓰지 않는다. [공유 범위](../artifacts/boundary.md)를 지킨다.
 
@@ -31,26 +32,36 @@ gh run list --workflow verification.yml --event schedule --status success --limi
   --json databaseId,createdAt,headSha,url
 ```
 
-`RUN`, `NAME`(보관본 이름), `DIGEST`(작업 요약의 64자리 해시)를 지정한 뒤 아래 명령을 실행한다. 로컬 검증에는 Python 3.12와 `shasum`이 필요하다. **해당 실행의 검증 커밋**에서 영수증을 대조한다. 근거 잠금이 달라지면 새 영수증으로 덮어쓰지 않는다.
+만료 전에 `RUN`, `NAME`(보관본 이름), `COMMIT`(`headSha` 40자리), `DIGEST`(작업 요약의 `SHA256SUMS` 해시 64자리)를 보관본과 **별도로** 기록한다. GitHub의 업로드 ZIP 해시와 구분한다. 다음 다운로드만 네트워크와 GitHub CLI가 필요하다.
 
 ```sh
 set -eu
-: "${RUN:?}" "${NAME:?}" "${DIGEST:?}"
+: "${RUN:?}" "${NAME:?}" "${COMMIT:?}" "${DIGEST:?}"
 mkdir -p build/compatibility
-DEST=$(mktemp -d "build/compatibility/$NAME.XXXXXX")
+DEST=$(mktemp -d build/compatibility/download.XXXXXX)
 gh run download "$RUN" --name "$NAME" --dir "$DEST"
-(
-  cd "$DEST"
-  printf '%s  SHA256SUMS\n' "$DIGEST" | shasum -a 256 -c -
-  shasum -a 256 -c SHA256SUMS
-  cat provenance.md
-)
-POINT=$(python3 -m tools.sbom_history snapshot --input "$DEST" --history build/compatibility/sbom)
-grep -Fx "SBOM 시점: \`$POINT\`" "$DEST/provenance.md"
+```
+
+## 오프라인 대조와 장기 보관
+
+Python 3.12와 **해당 검증 시점의 배포 근거 잠금·원장**이 있는 저장소가 필요하다. `DEST`는 파일을 풀어 놓은 디렉터리다. 다른 장비나 새 이름의 디렉터리로 옮겨도 원래 `NAME`, `COMMIT`, `DIGEST`로 검사한다. 받은 파일에서 해시를 다시 계산해 `DIGEST`로 쓰면 안 된다.
+
+```sh
+set -eu
+: "${DEST:?}" "${NAME:?}" "${COMMIT:?}" "${DIGEST:?}"
+python3 -m tools.compatibility_archive verify --input "$DEST" \
+  --digest "$DIGEST" --name "$NAME" --commit "$COMMIT"
+cat "$DEST/provenance.md"
 printf '검증 결과: %s/summary.md\n' "$DEST"
 ```
 
-링크의 실행 ID·시도와 커밋이 선택한 실행과 같은지 확인한다. 두 날짜를 비교하려면 각각 빈 폴더에 받아 `summary.md`의 조합별 판정을 대조한다. 같은 배포 근거 잠금을 사용한 두 시점은 [이력 비교](../sbom/history.md)의 `compare --history build/compatibility/sbom`으로 계열별 의존성 변화도 확인한다. 파일이 만료됐거나 해시가 다르면 해당 시점의 근거로 사용하지 않는다.
+`verify`는 파일을 고치지 않는다. 외부 해시, 파일 목록과 각 해시, 이름에 담긴 날짜·실행 ID·시도와 링크, 커밋, 시점 ID, 잠금·영수증, 요약의 통과 건수와 SBOM 행을 대조한다. SPDX는 같은 시각으로 재생성해 바이트 단위로 비교한다. **이전 형식**은 보관본 이름 줄과 SPDX가 모두 없는 여섯 파일과 `SHA256SUMS` 그대로 확인한다. 새 형식에서 SPDX를 빼거나 파일을 추가하면 실패한다. 중복·경로가 든 목록, 링크와 하위 폴더도 거부한다. 오류나 외부 해시 누락 시 해당 시점의 근거로 사용하지 않는다. 다른 시점의 영수증으로 대체하지 않는다.
+
+90일 이후에도 필요하면 대조에 성공한 디렉터리 전체를 접근이 제한된 내부 보관소로 옮기고 위 검사를 반복한다. GitHub의 만료 기한은 늘어나지 않는다. 원래 저장소와 실행 링크를 확인한 뒤 두 날짜의 `summary.md`를 비교한다. 같은 잠금을 쓴 두 시점은 각각 아래 명령으로 별도 이력에 넣고 [이력 비교](../sbom/history.md)의 `compare --history build/compatibility/sbom`으로 계열별 의존성 변화도 확인한다. 이력에는 CycloneDX·영수증 두 쌍만 들어가므로 보관본을 대체하지 않는다.
+
+```sh
+python3 -m tools.sbom_history snapshot --input "$DEST" --history build/compatibility/sbom
+```
 
 ## 로컬 보관 연습
 
@@ -59,6 +70,7 @@ printf '검증 결과: %s/summary.md\n' "$DEST"
 ```sh
 set -e
 DIR=$(python3 -m tools.compatibility_archive archive --input "$ROOT" --history build/compatibility)
-(cd "$DIR" && shasum -a 256 -c SHA256SUMS)
+DIGEST=$(shasum -a 256 "$DIR/SHA256SUMS" | cut -d ' ' -f 1)
+python3 -m tools.compatibility_archive verify --input "$DIR" --digest "$DIGEST" --name "${DIR##*/}"
 python3 -m unittest discover -s tests -p 'test_compatibility_archive.py'
 ```

@@ -37,6 +37,18 @@ python3 -m tools.review_packet report --output build/phase6/center-technical.pdf
 - **2쪽과 3쪽 02:** 4.3.2의 `spring-modules-validation 0.9` 부분 빌드에서 `FieldChecks.class`가 없었던 차이입니다. 센터의 원본 입력·파서 생성·조립 명령을 확인해야 하며 소스 누락으로 단정하지 않습니다.
 - **3쪽 03·04:** 11월 추가 조치의 실행환경·CVE 쌍은 [공지 1972](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972) 74행, [FAQ 0944](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944) 75행입니다. `CVE-2026-40984`는 4.3.2에서는 양쪽에, 5.1.0-Beta-2에서는 FAQ에만 있습니다. 적용 차수·모듈은 미확인입니다. Boot 3.5.16 유지 시 `CVE-2026-59411`·`CVE-2026-59414` 각각의 적용 조건과 4.x 전환 시 지원 조합은 [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)의 별도 질문입니다.
 
+### 기술 문의를 나누는 기준
+
+**4.3.2 빌드를 막는 질문은 검증 모듈의 조립 방법입니다.** `RteFieldChecks`는 이 모듈을 사용하는 쪽입니다. 이름에 MVC가 들어가더라도 아래 세 건은 빌드 입력과 답변을 확인할 담당이 다릅니다. [질문별 요청 자료와 판독 기준](supplier.md)을 먼저 적용합니다.
+
+| 확인할 대상 | 기존 문서가 다루는 범위 | 미해결일 때 검토할 경로 |
+| --- | --- | --- |
+| 4.3.2 `org.egovframe.rte:spring-modules-validation:0.9` | 종합보고서 2쪽의 부분 빌드와 3쪽 02의 조립 질문뿐입니다. [공개 소스 재컴파일과 센터 클래스 보충의 차이](../verification/runtime/recovery/README.md)는 별도 근거입니다. | [묻고 답하기](https://www.egovframe.go.kr/home/sub.do?menuNo=69)에서 `spring-modules-validation`, `FieldChecks`와 계열로 기존 답변부터 찾습니다. 별도 문의가 필요하면 **4.3.2 검증 모듈의 클래스 입력과 조립 절차**로 한정하고 실행환경 빌드 담당 확인을 요청합니다. |
+| 실행환경 `org.egovframe.rte:egovframe-rte-ptl-mvc:5.1.0` | 문의문·종합보고서 모두 이 JAR의 게시 이력을 묻지 않습니다. 2쪽의 4.3.2 MVC 의존성 링크는 이 배포본의 근거가 아닙니다. | [센터 적용지원](https://www.egovframe.go.kr/home/content/contentRead.do?menuNo=67&contentId=25) 절차에서 별건으로 **게시 파일별 빌드 커밋**을 배포 담당에게 확인합니다. Beta 이름 대신 파일 해시로 특정합니다. |
+| Spring `org.springframework:spring-webmvc:6.2.19-egov.2` | 문의문 두 질문과 종합보고서 1쪽·3쪽 01의 공통 사례입니다. [한 쪽 안내](../tools/center_report.py)와 [README 제안](readme-pr.md)은 조회용입니다. | 기존 [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)을 먼저 확인합니다. 소스 조회와 실제 수정 이력을 구분하며, 별도 센터 문의와 중복하지 않습니다. |
+
+첫 두 건은 **외부 문안이 없는 내부 질문**입니다. 기존 [문서별 검토 대상](reviews.md) 일곱 건의 결정으로 대신할 수 없습니다. 해당 문의를 새로 검토할 때는 공개 근거와 남은 질문만으로 문안을 따로 확정하고 검토 대상에 포함하기 전까지 중단합니다. 세 쪽 보고서나 이 표를 그대로 보내지 않습니다.
+
 ### 발송 전 중단 조건과 결정 기록
 
 [실행환경 문의 안내](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#문의)와 [센터 적용지원 안내](https://www.egovframe.go.kr/home/content/contentRead.do?menuNo=67&contentId=25)를 기준으로 합니다. 대조일에 [#503 상태](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)는 열림·댓글 0건이었습니다. 전체 FAQ나 다른 경로에도 답이 없다는 뜻은 아닙니다.
@@ -58,6 +70,13 @@ python3 -m tools.document_reviews check contribution/center-letter.md --require-
 [대조 도구](../tools/letter_review.py)는 문의문의 문구·좌표·링크 역할, 문의 절차의 주소와 중단 조건, 보고서 1·3쪽의 공통 근거와 질문을 검사합니다. 문의문 SHA-256은 `ee09d71d4aa3c33be8f4f6f82c2a80e80c465c3da114055247e5ca9fc518569b`입니다. 문의문 또는 보고서 HTML의 값이 다르면 기준값만 바꾸지 말고 변경된 주장과 근거부터 다시 검토합니다. 마지막 명령은 미승인 상태에서 종료 코드 1을 반환합니다. 판본 대조와 달리 **내부 결정**을 확인하는 명령입니다.
 
 첫 명령은 PDF를 읽지 않습니다. `--pdf`는 인쇄 기록과 Chromium이 직접 적은 ASCII URI를 추가로 대조합니다. 대조한 PDF의 SHA-256은 `50cde2fe3dff5f8c0f549fb06a1542cbb20e1b9bd8c4f24c25f2ccc599d2060e`입니다. 링크 주석 33개에 중복을 뺀 목적지 28개가 있었습니다. 같은 링크가 줄바꿈으로 나뉠 수 있으므로 재인쇄본의 주석 수를 고정하지 않습니다. 다른 PDF 구조는 판독하지 못할 수 있습니다. URI 대조만으로 화면의 클릭 영역·본문·숨은 동작을 검증할 수 없습니다. 위 네 명령 모두 웹 조회·승인 기록 변경·발송을 하지 않습니다.
+
+### 보관본과 공식 주소 재대조 · 2026-12-29 KST
+
+- 위 해시의 PDF를 PDFKit으로 읽어 1쪽의 Spring 좌표, 2쪽의 `FieldChecks.class`, 3쪽의 0.9 파서 생성·조립 질문을 확인했습니다. 쪽별 주석은 15·9·9개입니다. 본문에서 `egovframe-rte-ptl-mvc`는 찾지 못했습니다. 문의문 해시도 위 값과 같았습니다.
+- PDF의 서로 다른 URI 28개를 로그인 없이 HTTPS GET으로 조회했습니다. 줄 번호 등 `#` 뒤 부분은 서버에 보내지 않았습니다. **27개는 200, 1쪽의 [Maven 루트](https://maven.egovframe.go.kr/maven/)는 403**이었습니다. 저장소 설정 주소를 파일 목록 조회 링크로 안내하지 않습니다. PDF는 이 링크의 용도와 표시를 다시 검토하기 전까지 전달하지 않습니다. 문의문 링크 7개는 모두 200인 쪽에 포함됩니다.
+- PDF의 고정 Maven 파일 7개(검증 모듈 3개·Spring 4개)와 PDF 밖의 [실행환경 MVC POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.pom)·[소스](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0-sources.jar)·[기본 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.jar)은 모두 200이었고 SHA-256이 [실행환경 파일 원장](../artifacts/build-inputs.json)과 위 Spring 파일별 기록에 각각 일치했습니다. 루트의 403과 구분합니다.
+- 별도로 적용지원·FAQ 목록·묻고 답하기는 각 포털 페이지 제목과 200 응답을 확인했습니다. 최신 README와 #503 API도 200이었습니다. **주소가 열린다는 확인이지 질문 접수·답변·승인이 아닙니다.**
 
 ## 3. 내부 검토 묶음 만들기
 

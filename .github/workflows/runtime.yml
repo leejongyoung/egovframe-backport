@@ -1,0 +1,170 @@
+name: Original runtime builds
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: ${{ matrix.tag }} / Temurin ${{ matrix.java }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - line: line43
+            tag: v4.3.2-Final
+            commit: 34c80d0f2c1dd6aaa491481e27a9961fa7222fb9
+            java: '8'
+          - line: line51
+            tag: v5.1.0-Beta-2
+            commit: 617153f5854ed707b93a3783f2b95743035460b1
+            java: '17'
+    env:
+      LINE: ${{ matrix.line }}
+      TAG: ${{ matrix.tag }}
+      COMMIT: ${{ matrix.commit }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          settings-path: ${{ runner.temp }}/unused-maven-settings
+      - name: Verify and unpack Maven 3.9.16
+        env:
+          MAVEN_SHA512: 831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsS -o maven.tar.gz https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz
+          printf '%s  maven.tar.gz\n' "$MAVEN_SHA512" | sha512sum -c -
+          tar -xzf maven.tar.gz
+      - name: Check tag, commit, Git blobs and root POM before building
+        run: |
+          db="$RUNNER_TEMP/objects.git"
+          ref="refs/tags/$TAG"
+          git init --bare -q "$db"
+          git -C "$db" fetch --no-tags --depth=1 https://github.com/eGovFramework/egovframe-runtime.git "$ref:$ref"
+          test "$(git -C "$db" rev-parse "$ref^{commit}")" = "$COMMIT"
+          git -C "$db" config core.eol lf
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from tools import phase2, repeat_build
+
+          work = Path(os.environ['RUNNER_TEMP'])
+          archive = work / 'runtime.tar'
+          line = os.environ['LINE']
+          pin, files = repeat_build.archive_source(line, work / 'objects.git', archive)
+          if pin['tag'] != os.environ['TAG'] or pin['commit'] != os.environ['COMMIT']:
+              raise SystemExit('릴리스 원장과 지정 태그·커밋 불일치')
+          for label in (['source', 'control'] if line == 'line43' else ['source']):
+              root = work / label
+              repeat_build.extract(archive, root, files)
+              phase2.checked_xml(root / 'pom.xml', pin['root_pom_sha256'])
+          (work / 'revision.json').write_text(json.dumps(pin))
+          PY
+      - name: Run the original reactor and an independent 4.3.2 control
+        run: |
+          build() {
+            local label=$1 status=0
+            shift
+            local base="$RUNNER_TEMP/$label"
+            mkdir "$base.repo" "$base.home" "$base.tmp"
+            (
+              cd "$base" || exit 2
+              env -i PATH="$PATH" JAVA_HOME="$JAVA_HOME" HOME="$base.home" TMPDIR="$base.tmp" \
+                LANG=en_US.UTF-8 TZ=Asia/Seoul MAVEN_SKIP_RC=1 \
+                JAVA_TOOL_OPTIONS="-Duser.home=$base.home -Djava.io.tmpdir=$base.tmp -Dfile.encoding=UTF-8" \
+                "$RUNNER_TEMP/apache-maven-3.9.16/bin/mvn" -B -V -ntp -fae \
+                -s "$settings" -gs "$settings" -Dmaven.repo.local="$base.repo" "$@"
+            ) > "$base.log" 2>&1 || status=$?
+            echo "$status" > "$base.exit"
+            printf '%s Maven 종료: %s\n\n' "$label" "$status" >> "$GITHUB_STEP_SUMMARY"
+          }
+          settings="$GITHUB_WORKSPACE/verification/web-sample/settings.xml"
+          if [[ $LINE == line43 ]]; then
+            build source -Dmaven.test.skip=true clean package
+            build control -pl '!Presentation/spring-modules-validation' -Dmaven.test.skip=true clean package
+          else
+            build source clean verify
+          fi
+      - name: Classify the Maven logs and Surefire XML
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          if [[ $LINE == line43 ]]; then
+            python3 -m tools.reactor43 --pom "$RUNNER_TEMP/source/pom.xml" \
+              --source "$RUNNER_TEMP/source.log" --control "$RUNNER_TEMP/control.log" > "$RUNNER_TEMP/reactor.json"
+          else
+            python3 -m tools.reactor51 --source "$RUNNER_TEMP/source" \
+              --log "$RUNNER_TEMP/source.log" > "$RUNNER_TEMP/reactor.json"
+          fi
+      - name: Verify JVM, validation inputs and actual test coverage
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          from zipfile import ZipFile
+          from tools import recovery43, validation_inputs as validation, windows_cases
+          from verification.runtime.container.run import check_control
+
+          work = Path(os.environ['RUNNER_TEMP'])
+          source = work / 'source'
+          line43 = os.environ['LINE'] == 'line43'
+          data = json.loads((work / 'reactor.json').read_text())
+          receipt = {'revision': json.loads((work / 'revision.json').read_text()), 'maven': '3.9.16',
+                     'run_id': os.environ['GITHUB_RUN_ID'], 'attempt': os.environ['GITHUB_RUN_ATTEMPT'],
+                     'workflow_commit': os.environ['GITHUB_SHA'], 'exit': {}, 'reactor': data}
+          for label in (['source', 'control'] if line43 else ['source']):
+              receipt['exit'][label] = int((work / f'{label}.exit').read_text())
+              with (work / f'{label}.log').open() as log:
+                  banner = ''.join(log.readline() for _ in range(12))
+              java = re.search(r'^Java version: ([\d._]+),', banner, re.M)
+              if not re.search(r'^Apache Maven 3\.9\.16 ', banner, re.M) or not java or not java[1].startswith('1.8.' if line43 else '17.'):
+                  raise SystemExit(f'{label}: Maven·JDK 버전 불일치')
+              receipt['java'] = java[1]
+          if line43:
+              if receipt['exit'] != {'source': 1, 'control': 0}:
+                  raise SystemExit('4.3.2 Maven 종료 코드 불일치')
+              recovery43.clean_cache(work / 'source.repo')
+              check_control(work / 'control.repo')
+              with ZipFile(source / validation.MODULE / 'target' / validation.BINARY.name) as jar:
+                  if any(name.endswith('.class') for name in jar.namelist()):
+                      raise SystemExit('원본 validation JAR에 클래스가 있음')
+              with ZipFile(work / 'control.repo' / validation.BINARY) as jar:
+                  jar.getinfo(validation.FIELD + '.class')
+              message = '원본 **BUILD FAILURE** 30/31 · MVC FieldChecks 누락. 센터 JAR 대조군만 30/30 성공. 시험 생략.'
+          else:
+              totals = data['totals']
+              expected = sorted(f'{cls}#{name}' for cls, names in windows_cases.windows_methods(source).items() for name in names)
+              skipped = []
+              for project in data['projects'].values():
+                  skipped.extend(item['case'] for item in project.pop('exceptions') if item['outcome'] == 'skipped')
+              if (receipt['exit']['source'] or data['build'] != 'SUCCESS' or len(data['projects']) != 34
+                      or totals != dict(tests=3104, passed=3099, failures=0, errors=0, skipped=5, xml=374)
+                      or sorted(skipped) != expected):
+                  raise SystemExit(f'Beta-2 원본 빌드 또는 기본 시험 범위 불일치: {totals}')
+              message = '원본 34/34 성공 · XML 374개 · 3,099건 통과, Windows 전용 5건 건너뜀. 원본 POM의 시험 생략 유지.'
+          with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as summary:
+              print(message, file=summary)
+          (work / 'runtime.json').write_text(json.dumps(receipt, indent=2) + '\n')
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runtime-${{ github.run_attempt }}-${{ matrix.line }}
+          path: ${{ runner.temp }}/runtime.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve original Maven exit status (4.3.2 is not a successful build)
+        run: exit "$(<"$RUNNER_TEMP/source.exit")"

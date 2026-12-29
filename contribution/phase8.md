@@ -72,13 +72,12 @@
 ```sh
 python3 -m tools.phase8_report \
   --input build/verification/run-yp_e9vyw \
-  --platform build/phase7/22/hosted-flat \
   --repository build/phase3/maven --rebuild build/phase8/12/original.json \
   --output build/phase8/report.md
 ```
 
 - **지정 실행:** 저장된 `summary.md` 대신 JUnit XML·검증 SBOM·빌드 영수증과 Maven·Gradle 시험 JAR을 대조합니다. [비공개 Actions의 `5d7e178a` 검증](../verification/actions.md)과 비교하려면 `--input`을 `build/phase8/31/hosted-52443739509`로, `--output`을 별도 파일로 바꿉니다. 디렉터리 이름은 출처 증명이 아닙니다. 두 실행의 누락을 서로 채우거나 건수를 합산하지 않습니다.
-- **교차 OS:** [보관본](../verification/platform-results.json)의 실행·시도·커밋과 시험 입력을 대조합니다. `--platform`은 선택 사항으로, 주면 네 JSON을 다시 집계하고 보관본과 내용도 비교합니다. 일치해도 로컬 파일의 출처를 증명하거나 해당 커밋 이후 변경을 시험한 것은 아닙니다. 해시는 변경 감지용이지 서명이 아닙니다.
+- **교차 OS:** [보관본](../verification/platform-results.json)의 실행·시도·커밋과 시험 입력을 대조합니다. `--platform`은 선택 사항으로, 주면 현재 Linux·Windows·macOS의 여섯 JSON을 다시 집계하고 보관본과 내용도 비교합니다. 일치해도 로컬 파일의 출처를 증명하거나 해당 커밋 이후 변경을 시험한 것은 아닙니다. 위 Phase 8 실측은 두 운영체제의 당시 결과이며, 현재 검증에 누락된 macOS 자료를 대신하지 않습니다. 해시는 변경 감지용이지 서명이 아닙니다.
 - **현재 검토 상태:** [잠금 원장](../artifacts/evidence-lock.json)과 별도로 인계서 생성 시점의 권고 결정·검토 이력과 초안별 해시·마지막 결정을 읽습니다. 실행 당시의 승인 상태를 복원하지 않습니다. `--repository`, 실제 권리 검토 기록이 있을 때의 `--reviews`, `--rebuild`는 [내부 후보 검토](candidate.md)와 같은 입력입니다. 생략한 근거를 통과로 간주하지 않습니다.
 - **별도 확인:** [실제 웹 요청](../verification/web-sample/journeys.md)·[서버 DB](../verification/database/README.md)·[성능 측정](../verification/web-sample/timings.md)·[주간 예약 실행](../verification/health.md)은 인계서의 Java 시험 집계에 포함하지 않습니다.
 

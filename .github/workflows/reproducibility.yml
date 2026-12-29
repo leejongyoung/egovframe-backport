@@ -1,0 +1,186 @@
+name: Runtime JAR reproducibility
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    name: Repeat / ${{ matrix.label }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: baseline51
+            label: 5.1.0-Beta-2 original
+            line: line51
+          - case: original43
+            label: 4.3.2 MVC failure control
+            line: line43
+          - case: derived43
+            label: 4.3.2 rebuilt validation
+            line: line43
+    env:
+      CASE: ${{ matrix.case }}
+      LINE: ${{ matrix.line }}
+      RUN: ${{ github.workspace }}/build/phase9/35
+      TZ: UTC
+      MAVEN_SKIP_RC: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.16'
+      - name: 원장의 SHA-512와 SHA-256으로 Maven과 Temurin 확인
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "$RUN")"
+          mkdir "$RUN"
+          unpack() {
+            local archive=$1 algorithm=$2 dest=$3 pin url digest
+            pin=$(jq -ce --arg suffix "/$archive" '
+              [.reference_tools[] | select(.url | endswith($suffix))] | select(length == 1) | .[0]
+            ' artifacts/build-inputs.json)
+            url=$(jq -er '.url' <<< "$pin")
+            digest=$(jq -er --arg key "$algorithm" '.[$key]' <<< "$pin")
+            curl -fsSL --proto '=https' --proto-redir '=https' "$url" -o "$RUN/$archive"
+            printf '%s  %s\n' "$digest" "$RUN/$archive" | "${algorithm}sum" --check --strict
+            mkdir "$RUN/$dest"
+            tar -xzf "$RUN/$archive" --strip-components=1 -C "$RUN/$dest"
+          }
+          unpack apache-maven-3.9.16-bin.tar.gz sha512 maven
+          if [[ $LINE == line51 ]]; then
+            unpack OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz sha256 jdk
+          else
+            unpack OpenJDK8U-jdk_x64_linux_hotspot_8u514b01.tar.gz sha256 jdk
+          fi
+          echo "JAVA_HOME=$RUN/jdk" >> "$GITHUB_ENV"
+          printf '%s\n' "$RUN/maven/bin" "$RUN/jdk/bin" >> "$GITHUB_PATH"
+      - name: 공식 태그·커밋·파일·POM 확인 후 별도 트리에서 의존성 수집
+        run: |
+          set -euo pipefail
+          umask 022
+          python3 - <<'PY'
+          import os, subprocess
+          from pathlib import Path
+          from tools import phase2, repeat_build as repeat
+
+          root, line = Path(os.environ['RUN']), os.environ['LINE']
+          objects, archive = root / 'objects.git', root / 'seed.tar'
+          tag = 'refs/tags/' + repeat.TAGS[line]
+          subprocess.run(['git', 'init', '--bare', '-q', objects], check=True)
+          git = ['git', '-C', objects]
+          subprocess.run([*git, 'fetch', '--no-tags', '--depth=1',
+                          'https://github.com/eGovFramework/egovframe-runtime.git', f'{tag}:{tag}'], check=True)
+          actual = subprocess.check_output([*git, 'rev-parse', tag + '^{commit}'], text=True).strip()
+          identity, files = repeat.archive_source(line, objects, archive)
+          if actual != identity['commit']:
+              raise SystemExit('태그와 릴리스 원장 커밋 불일치')
+          repeat.extract(archive, root / 'seed', files)
+          phase2.checked_xml(root / 'seed/pom.xml', identity['root_pom_sha256'])
+          PY
+          settings="$PWD/verification/web-sample/settings.xml"
+          status=0
+          (cd "$RUN/seed" && mvn -B -ntp -fae -s "$settings" -gs "$settings" \
+            -Dmaven.repo.local="$RUN/repository" -Dmaven.test.skip=true -Dmaven.javadoc.skip=true \
+            clean package) > "$RUN/seed.log" 2>&1 || status=$?
+          if [[ $LINE == line43 ]]; then
+            test "$status" = 1
+            python3 -m tools.reactor43 --pom "$RUN/seed/pom.xml" --source "$RUN/seed.log"
+          else
+            exit "$status"
+          fi
+      - name: 파생본 전용 validation 소스·대조용 배포본·컴파일 의존성 확인
+        if: matrix.case == 'derived43'
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from urllib.request import build_opener
+          from tools import cache, phase2, validation_inputs as inputs
+          from tools.sync import NoRedirect
+          from verification.runtime.validation.build import dependencies
+
+          root = Path(os.environ['RUN'])
+          pins = {pin.relative: pin for pin in cache.runtime_pins(phase2.ROOT)}
+          opener = build_opener(NoRedirect)
+          for key in (inputs.SOURCES, inputs.BINARY):
+              cache.check(root / 'center', pins[key], opener)
+          for jar in dependencies(root / 'deps', fetch=True):
+              print(jar.name)
+          PY
+      - name: 분리된 두 트리에서 오프라인 패키징 및 기본 JAR 전체 해시 비교
+        id: pair
+        run: |
+          set -euo pipefail
+          umask 022
+          extra=()
+          if [[ $CASE == derived43 ]]; then
+            extra=(--rebuild-validation "$RUN/deps" --center "$RUN/center")
+          fi
+          status=0
+          python3 -m tools.repeat_build --line "$LINE" --objects "$RUN/objects.git" \
+            --repository "$RUN/repository" --work "$RUN/pair" "${extra[@]}" \
+            > "$RUN/compare.log" || status=$?
+          if (( status > 1 )); then exit "$status"; fi
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: 경로 없는 비교 영수증 생성 및 대조군별 판정
+        id: gate
+        env:
+          PAIR_STATUS: ${{ steps.pair.outputs.status }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from tools import reactor43
+
+          pair = Path(os.environ['RUN']) / 'pair'
+          case, line = os.environ['CASE'], os.environ['LINE']
+          result = json.loads((pair / 'result.json').read_text())
+          for evidence in result.get('validation', []):
+              del evidence['field_checks']  # 클래스 경로를 키로 쓰는 상세 항목은 제외
+          public = json.dumps(result, sort_keys=True, indent=2)
+          if '/' in public or '\\' in public:
+              raise SystemExit('영수증에 경로 또는 이스케이프 문자 포함')
+          with (Path(os.environ['RUNNER_TEMP']) / 'repeat.json').open('x') as stream:
+              print(public, file=stream)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+              print('receipt=ready', file=stream)
+          print(f"{case}: JAR SHA-256 일치 {result['identical']}/{result['expected']}, "
+                f"차이 {result['different']}, 누락 {result['missing']}, 빌드 판정 {result['passed']}")
+
+          negative, derived = case == 'original43', case == 'derived43'
+          count = 31 if line == 'line51' else 28
+          mode = 'derived-validation-builds' if derived else 'independent-builds'
+          if (result['line'] != line or result['module'] is not None or result['comparison'] != mode
+                  or int(os.environ['PAIR_STATUS']) != int(negative) or result['passed'] != (not negative)
+                  or [b['exit'] for b in result['builds']] != [int(negative)] * 2
+                  or result['expected'] != count or result['identical'] != count - int(negative)
+                  or result['different'] or result['missing'] != int(negative)):
+              raise SystemExit('실행 범위·종료 코드·기본 JAR 일치 수가 기준과 다릅니다.')
+          if line == 'line43':
+              for side in ('a', 'b'):
+                  modules = reactor43.projects(pair / side / 'source/pom.xml')
+                  reactor43.verify((pair / side / 'package.log').read_text(), modules, recovered=derived)
+          if negative:
+              missing = [(r['gav'], r['status']) for r in result['jars'] if r['status'] != 'identical']
+              if missing != [(f'org.egovframe.rte:{reactor43.MVC}:4.3.2', 'missing-both')]:
+                  raise SystemExit('원본 양쪽에서 MVC만 누락되어야 합니다.')
+              print('음성 대조군 확인: 원본 빌드는 두 번 모두 실패했습니다.')
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.gate.outputs.receipt == 'ready' }}
+        with:
+          name: repeat-${{ matrix.case }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/repeat.json
+          if-no-files-found: error
+          retention-days: 14

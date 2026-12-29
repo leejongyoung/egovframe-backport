@@ -26,7 +26,7 @@ jobs:
       - run: python3 -m tools.module_manifest --output build/phase8/10/modules.json
       - run: python3 -m tools.reconcile --check
       - run: python3 -m tools.reviews check
-      - name: Verify the retained Linux and Windows run against the current test inputs
+      - name: Verify the retained cross-platform run against the current test inputs
         run: python3 -m tools.platform_results check
       - name: Prepare the reviewer queue and check the local draft archive
         run: |
@@ -38,6 +38,8 @@ jobs:
           python3 -m tools.submission --output build/phase5/submission.zip
           python3 -m tools.publication --verify build/phase5/submission.zip
       - run: python3 -m unittest discover -s tests
+      - name: Check standalone assembly and isolated container evidence
+        run: python3 -m unittest verification.runtime.validation.test_build verification.runtime.container.test_run
       - run: python3 tools/catalog.py summary
       - name: Generate managed inventory SBOMs
         run: python3 -m tools.sbom --output build/sbom

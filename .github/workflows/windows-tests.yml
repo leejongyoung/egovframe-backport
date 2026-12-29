@@ -1,0 +1,75 @@
+name: Windows original file tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          settings-path: ${{ runner.temp }}/unused-maven-settings
+      - name: Verify and unpack Maven 3.9.16
+        env:
+          MAVEN_SHA512: 831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'maven.tar.gz'
+          Invoke-WebRequest -Uri 'https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA512).Hash -ne $env:MAVEN_SHA512) { throw 'Maven SHA-512 mismatch' }
+          tar -xzf $archive -C $env:RUNNER_TEMP
+      - name: Verify upstream revision and run the five Windows-only methods
+        run: |
+          chcp.com 65001 | Out-Null
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+          $run = Join-Path 'C:\' ('egov-' + [guid]::NewGuid().ToString('N').Substring(0,8))
+          $tmp = Join-Path $run 'tmp'
+          $env:JAVA_TOOL_OPTIONS = "-Dfile.encoding=UTF-8 -Djava.io.tmpdir=$tmp"
+          $env:Path = (Join-Path $env:RUNNER_TEMP 'apache-maven-3.9.16/bin') + ';' + $env:Path
+          $src = Join-Path $run 'src'
+          $db = Join-Path $run 'objects.git'
+          $repo = Join-Path $run 'repo'
+          $settings = (Resolve-Path 'verification/web-sample/settings.xml').Path
+          $tag = 'refs/tags/v5.1.0-Beta-2'
+          $rev = '617153f5854ed707b93a3783f2b95743035460b1'
+          New-Item -Type Directory -Path $src,$repo,$tmp | Out-Null
+          Write-Host $run
+          git init --bare -q $db
+          git -C $db fetch --no-tags --depth=1 https://github.com/eGovFramework/egovframe-runtime.git "${tag}:${tag}"
+          if ((git -C $db rev-parse "$tag^{commit}") -ne $rev) { throw '태그 대상 불일치' }
+          git -C $db -c core.autocrlf=false -c core.eol=lf archive -o "$run/runtime.tar" $rev
+          tar -xf "$run/runtime.tar" -C $src
+          $cases = python -X utf8 -m tools.windows_cases --source $src --selector
+          if ($LASTEXITCODE -ne 0 -or !$cases) { throw '원본 시험 선택 실패' }
+          mvn.cmd -V -B -ntp -f "$src/pom.xml" -s $settings -gs $settings "-Dmaven.repo.local=$repo" `
+            -pl :egovframe-rte-fdl-filehandling -am "-Dtest=$cases" '-Dsurefire.failIfNoSpecifiedTests=false' clean test
+          if ($LASTEXITCODE -ne 0) { throw 'Maven 실패' }
+          $reports = Join-Path $src 'Foundation/org.egovframe.rte.fdl.filehandling/target/surefire-reports'
+          $json = python -X utf8 -m tools.windows_cases --source $src --reports $reports
+          if ($LASTEXITCODE -ne 0) { throw '시험 기록 불일치' }
+          $json | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'windows-cases.json') -Encoding utf8NoBOM
+          $json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-cases-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/windows-cases.json
+          if-no-files-found: error
+          retention-days: 14

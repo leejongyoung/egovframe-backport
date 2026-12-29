@@ -1,0 +1,276 @@
+"""같은 릴리스의 Git 아카이브를 두 번 풀어 오프라인 패키징하고 기본 JAR을 대조한다."""
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tarfile
+import zlib
+from pathlib import Path
+from xml.etree import ElementTree as ET
+from zipfile import BadZipFile
+
+from verification.runtime.validation import build as validation_build
+from . import checksums, jar_compare, phase2, rebuild_report, recovery43, validation_inputs
+
+ROOT = phase2.ROOT
+SETTINGS = ROOT / 'verification/web-sample/settings.xml'
+TAGS = {'line43': 'v4.3.2-Final', 'line51': 'v5.1.0-Beta-2'}
+TIMESTAMP = '2026-01-01T00:00:00Z'
+
+
+def projects(source, digest):
+    # 빈 핀 목록: 센터 JAR이나 소스 JAR은 이 비교의 입력이 아니다.
+    rows = rebuild_report.reactor(source, digest, None, {}, False)
+    if any(not row.gav for row in rows):
+        raise ValueError('모듈 POM 누락')
+    return rows
+
+
+def selected(rows, module):
+    jars = [row for row in rows if row.packaging == 'jar' and
+            (module is None or row.gav.split(':')[1] == module)]
+    if not jars or (module is not None and len(jars) != 1):
+        raise ValueError('비교할 기본 JAR이 없거나 모듈 선택이 모호합니다.')
+    return jars
+
+
+def observe(source, row, seen):
+    if row.target is None:
+        return None
+    path = source / row.path / row.target['path']
+    info = path.stat()
+    key = info.st_dev, info.st_ino
+    if key in seen:
+        raise ValueError(f'{row.gav}: 같은 JAR 재사용')
+    seen.add(key)
+    jar = jar_compare.inventory(path)
+    group, name, _ = row.gav.split(':')
+    embedded = f'META-INF/maven/{group}/{name}/pom.xml'
+    if jar.files['metadata'].get(embedded) != row.pom_sha256:
+        raise ValueError(f'{row.gav}: 내장 POM 누락 또는 불일치')
+    return jar
+
+
+def compare(line, left, right, module=None, *, root=ROOT):
+    """두 소스 루트의 POM에서 분모를 구한다. 실행·소스 출처 확인은 호출자 몫이다."""
+    left, right = left.resolve(), right.resolve()
+    if left.is_relative_to(right) or right.is_relative_to(left):
+        raise ValueError('서로 독립된 두 소스 경로를 지정하세요.')
+    digest = phase2.releases(root / 'artifacts/releases.csv')[TAGS[line]]
+    a, b = projects(left, digest), projects(right, digest)
+    if [(r.path, r.gav, r.pom_sha256) for r in a] != [(r.path, r.gav, r.pom_sha256) for r in b]:
+        raise ValueError('두 빌드의 모듈 목록 또는 POM 해시 불일치')
+    jars = []
+    seen = set()
+    for first, second in zip(selected(a, module), selected(b, module), strict=True):
+        x, y = observe(left, first, seen), observe(right, second, seen)
+        row = {'gav': first.gav, 'pom_sha256': first.pom_sha256,
+               'left': x.summary if x else None, 'right': y.summary if y else None}
+        if x is None or y is None:
+            row['status'] = 'missing-both' if x is y else 'missing-left' if x is None else 'missing-right'
+        elif x.summary['sha256'] == y.summary['sha256']:
+            row['status'] = 'identical'
+        else:
+            row['status'] = 'different'
+            row['changed_payloads'] = [kind for kind in jar_compare.KINDS if x.files[kind] != y.files[kind]]
+            changes = jar_compare.zip_changes(x, y)
+            row['zip_changes'] = {key: changes[key] for key in
+                                  ('changed_counts', 'central_order_changed', 'local_order_changed', 'comment_changed')}
+        jars.append(row)
+    same = sum(r['status'] == 'identical' for r in jars)
+    different = sum(r['status'] == 'different' for r in jars)
+    return {'expected': len(jars), 'compared': same + different, 'identical': same,
+            'different': different, 'missing': len(jars) - same - different, 'jars': jars}
+
+
+def sha256(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def archive_source(line, objects, archive):
+    releases = ROOT / 'artifacts/releases.csv'
+    tag = TAGS[line]
+    digest = phase2.releases(releases)[tag]
+    commit = next(r['commit'] for r in phase2.rows(releases, ('tag', 'commit', 'sha256')) if r['tag'] == tag)
+    git = ['git', '--no-replace-objects', '-C', objects, '-c', 'core.autocrlf=false']
+    tree = subprocess.check_output([*git, 'rev-parse', commit + '^{tree}'], text=True).strip()
+    listing = subprocess.check_output([*git, 'ls-tree', '-rz', commit])
+    files = {}
+    for record in listing.rstrip(b'\0').split(b'\0'):
+        header, path = record.split(b'\t', 1)
+        mode, kind, oid = header.split()
+        name = path.decode()
+        if kind != b'blob' or mode not in (b'100644', b'100755') or 'target' in Path(name).parts:
+            raise ValueError(f'원본 소스 파일이 아닌 항목: {name}')
+        files[name] = (mode == b'100755', oid.decode())
+    subprocess.run([*git, 'archive', '--format=tar', '-o', archive, commit], check=True)
+    return {'tag': tag, 'commit': commit, 'tree': tree, 'files': len(files),
+            'root_pom_sha256': digest, 'archive_sha256': sha256(archive)}, files
+
+
+def extract(archive, source, files):
+    source.mkdir(parents=True)
+    with tarfile.open(archive) as stream:
+        for entry in stream:
+            if not (entry.isdir() or entry.isfile() and entry.name in files):
+                raise ValueError(f'Git 아카이브 항목 오류: {entry.name}')
+            stream.extract(entry, source, filter='data')
+    # Git의 blob 식별자는 헤더를 포함한다. export-ignore·줄바꿈 변환도 허용하지 않는다.
+    for name, (executable, oid) in files.items():
+        path = source / name
+        info = path.stat()
+        digest = hashlib.sha1(f'blob {info.st_size}\0'.encode())
+        with path.open('rb') as stream:
+            hashlib.file_digest(stream, lambda: digest)
+        if digest.hexdigest() != oid or bool(info.st_mode & 0o100) != executable:
+            raise ValueError(f'Git 원본과 추출 파일 불일치: {name}')
+
+
+def check_seed(repository, rows, source):
+    for row in rows:
+        group, artifact, version = row.gav.split(':')
+        if os.path.lexists(repository / checksums.jar_path(group, artifact, version).parent):
+            raise ValueError(f'원본 전용 캐시에 빌드 대상 좌표가 있습니다: {row.gav}')
+    version = ET.parse(source / 'pom.xml').findtext('properties/spring.framework.version', namespaces=phase2.NS)
+    core = checksums.jar_path('org.springframework', 'spring-core', version)
+    checked = set()
+    for _, path, status, digest, size in checksums.entries(checksums.MANIFEST):
+        if status == 'found' and (repository / path).is_file():
+            if checksums.compare(repository, path, digest, size) != 'match':
+                raise ValueError(f'원장과 캐시 불일치: {path}')
+            checked.add(path)
+    if core not in checked:
+        raise ValueError(f'원장 또는 캐시 누락: {core}')
+    return len(checked)
+
+
+def copy_seed(repository, dest):
+    dest.mkdir()
+    digest = hashlib.sha256()
+    count = 0
+    for path in sorted(repository.rglob('*')):
+        relative = path.relative_to(repository)
+        target = dest / relative
+        if path.is_symlink():
+            raise ValueError(f'캐시 심볼릭 링크: {relative}')
+        if path.is_dir():
+            target.mkdir()
+        elif path.is_file():
+            shutil.copyfile(path, target)
+            digest.update(relative.as_posix().encode() + b'\0' + bytes.fromhex(sha256(target)))
+            count += 1
+        else:
+            raise ValueError(f'캐시 일반 파일 아님: {relative}')
+    return {'files': count, 'sha256': digest.hexdigest()}
+
+
+def package(line, run, module):
+    source = run / 'source'
+    home, tmp = run / 'home', run / 'tmp'
+    home.mkdir()
+    tmp.mkdir()
+    env = {key: os.environ[key] for key in ('PATH', 'JAVA_HOME') if key in os.environ}
+    env.update(HOME=str(home), TMPDIR=str(tmp), TZ='UTC', LANG='en_US.UTF-8', MAVEN_SKIP_RC='1',
+               MAVEN_BASEDIR=str(source), MAVEN_OPTS='-Duser.timezone=UTC -Dfile.encoding=UTF-8',
+               JAVA_TOOL_OPTIONS=f'"-Duser.home={home}" "-Djava.io.tmpdir={tmp}"')
+    args = ['mvn', '-o', '-B', '-V', '-ntp', '-fae', '-s', SETTINGS, '-gs', SETTINGS,
+            f'-Dmaven.repo.local={run / "repository"}', '-Dmaven.test.skip=true', '-Dmaven.javadoc.skip=true',
+            f'-Dproject.build.outputTimestamp={TIMESTAMP}']
+    if module:
+        args += ['-pl', ':' + module]
+    log = run / 'package.log'
+    with log.open('xb') as output:
+        result = subprocess.run([*args, 'clean', 'package'], cwd=source, env=env, umask=0o022,
+                                stdout=output, stderr=subprocess.STDOUT)
+    with log.open(encoding='utf-8', errors='replace') as stream:
+        banner = ''.join(stream.readline() for _ in range(12))
+    java = re.search(r'^Java version: ([\d._]+),', banner, re.M)
+    if (not re.search(r'^Apache Maven 3\.9\.16 ', banner, re.M) or not java or
+            not java[1].startswith('1.8.' if line == 'line43' else '17.')):
+        raise ValueError(f'{line}: Maven 3.9.16 및 계열별 JDK 버전을 확인하세요. ({log})')
+    return {'maven': '3.9.16', 'java': java[1], 'exit': result.returncode}
+
+
+def rebuild_validation(directory, center, dependencies):
+    work = directory / 'validation'
+    work.mkdir()
+    copy_seed(dependencies, work / 'deps')
+    source = directory / 'source'
+    validation_build.build(source, center, work, fetch=False)
+    evidence, _, _, _ = recovery43.overlay(
+        source, center, work / validation_inputs.BINARY.name, work / 'receipt.json')
+    return evidence
+
+
+def run(args):
+    work = args.work.resolve()
+    objects = args.objects.resolve(strict=True)
+    repository = args.repository.resolve(strict=True)
+    inputs = [objects, repository]
+    if args.rebuild_validation:
+        inputs.extend([args.rebuild_validation.resolve(strict=True), args.center.resolve(strict=True)])
+    if (ROOT / 'build' not in work.parents or
+            any(work.is_relative_to(path) or not path.is_dir() for path in inputs)):
+        raise ValueError('입력과 분리된 build/ 아래 새 작업 경로와 전용 Maven 캐시가 필요합니다.')
+    work.mkdir(parents=True)
+    archive = work / 'source.tar'
+    identity, files = archive_source(args.line, objects, archive)
+    first, second = work / 'a', work / 'b'
+    for directory in (first, second):
+        extract(archive, directory / 'source', files)
+    rows = projects(first / 'source', identity['root_pom_sha256'])
+    selected(rows, args.module)
+    checked = check_seed(repository, rows, first / 'source')
+    seeds = [copy_seed(repository, directory / 'repository') for directory in (first, second)]
+    if seeds[0] != seeds[1]:
+        raise ValueError('두 Maven 캐시의 초기 파일 불일치')
+    supplements = []
+    if args.rebuild_validation:
+        supplements = [rebuild_validation(directory, args.center, args.rebuild_validation)
+                       for directory in (first, second)]
+    builds = [package(args.line, directory, args.module) for directory in (first, second)]
+    result = compare(args.line, first / 'source', second / 'source', args.module)
+    passed = (all(b['exit'] == 0 for b in builds) and builds[0] == builds[1] and
+              result['expected'] == result['identical'])
+    receipt = {'schema_version': 1, 'comparison': 'independent-builds', 'line': args.line,
+               'module': args.module, 'source': identity, 'seed': {**seeds[0], 'pinned_jars': checked},
+               'settings_sha256': sha256(SETTINGS), 'outputTimestamp': TIMESTAMP, 'timezone': 'UTC',
+               'umask': '022', 'tests': 'skipped', 'builds': builds, 'passed': passed, **result}
+    if supplements:
+        receipt.update(comparison='derived-validation-builds', validation=supplements,
+                       passed=passed and supplements[0] == supplements[1])
+    rebuild_report.save(work / 'result.json', receipt)
+    return receipt
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--line', choices=TAGS, required=True)
+    parser.add_argument('--objects', type=Path, default=ROOT / 'build/phase5/runtime/objects.git')
+    parser.add_argument('--repository', type=Path, required=True, help='복사할 오프라인 Maven 캐시')
+    parser.add_argument('--work', type=Path, required=True, help='build/ 아래 새 작업 경로')
+    parser.add_argument('--module', help='단일 기본 JAR의 artifactId (생략 시 전체)')
+    parser.add_argument('--rebuild-validation', type=Path, metavar='DEPS',
+                        help='4.3.2 파생 실험: 두 트리에서 각각 0.9 Java를 다시 컴파일할 의존성 캐시')
+    parser.add_argument('--center', type=Path, default=ROOT / 'build/phase7/center',
+                        help='파생 실험용 0.9 소스와 대조용 센터 원본')
+    args = parser.parse_args(argv)
+    if args.rebuild_validation and (args.line != 'line43' or args.module is not None):
+        parser.error('validation 재컴파일은 4.3.2 전체 파생 빌드 전용입니다.')
+    try:
+        receipt = run(args)
+    except (OSError, ValueError, csv.Error, ET.ParseError, tarfile.TarError, subprocess.SubprocessError,
+            BadZipFile, zlib.error) as exc:
+        parser.error(str(exc))
+    print(json.dumps({key: value for key, value in receipt.items() if key != 'jars'}, indent=2))
+    return int(not receipt['passed'])
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

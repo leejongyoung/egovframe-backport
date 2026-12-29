@@ -32,9 +32,8 @@ def platform_status(directory):
     if directory is None:
         return lines, not holds
 
-    # 최초 반입분에는 run 필드가 없다. 표의 통과 여부와 보관한 영수증과의 일치는 별개다.
-    tagged = any('run' in item['receipt'] for item in artifacts.values())
-    table, passed = platform_results.report(directory, plan, expected, run if tagged else None)
+    # 현재 보관본은 모든 조합이 같은 실행·시도·커밋에 귀속되어야 한다.
+    table, passed = platform_results.report(directory, plan, expected, run)
     names = platform_results.artifact_names(attempt, plan)
     matches = passed and all(
         json.loads((directory / f'{system}-{profile}.json').read_bytes(), object_pairs_hook=provenance.unique_object)

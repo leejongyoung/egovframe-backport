@@ -2,15 +2,18 @@
 
 import argparse
 import csv
+import json
 from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urldefrag
 
-from . import catalog, review_queue, reviews
+from . import advisory_evidence, catalog, review_queue, reviews
 
 FIELDS = ('cve', 'line', 'project', 'state', 'remaining', 'check', 'reason', 'decision_source',
           'source_relation', 'advisory', 'runtime_source', 'bom_source', 'coordinates')
+REFRESH_FIELDS = ('comparison', 'differences', 'limited', 'revisions', 'history_problem', 'recheck',
+                  'input_sha256', 'previous_sha256')
 REMAINING = {
     'pending': '계열별 사용 조건 대조 결과와 공개 출처 미기록 · 별도 검토자 대조 필요',
     'reviewing': '담당자 대조 마무리 · 별도 검토자가 근거와 결론을 원문에서 재확인',
@@ -30,7 +33,47 @@ def source_relation(source, advisory, runtime, bom):
     return 'other'
 
 
-def coverage_rows(root, counts):
+def references(path, scope):
+    digest, rows = advisory_evidence.snapshot(path, scope)
+    return digest, {cve: advisory_evidence.reconcile(ledger, rows.get(cve))
+                    for cve, ledger in scope.items()}
+
+
+def reference_status(current, previous, line, problem):
+    # Common fields belong to both units. A correction to a single managed line does not.
+    suffix = catalog.LINES[line]
+    fields = (*advisory_evidence.META, 'artifacts', 'oss_fixes', 'versions', f'version_{suffix}',
+              f'range_{suffix}', f'modules_{suffix}', f'fixes_{suffix}')
+    changes = {k: v for k, v in current.get('differences', {}).items() if k in fields}
+    limited = [k for k in current.get('limited', ()) if k in fields]
+    revisions = []
+    if previous is not None:
+        if ('spring' in previous) != ('spring' in current):
+            revisions.append('present')
+        elif 'spring' in current:
+            revisions = [k for k in fields
+                         if previous['spring'].get(k) != current['spring'].get(k)
+                         or (k in previous['limited']) != (k in limited)]
+
+    actions = []
+    if 'spring' not in current:
+        status = 'missing'
+        actions.append('입력 범위와 Spring 원문에서 식별자 재확인')
+    else:
+        status = 'changed' if changes else 'limited' if limited else 'same'
+        if changes:
+            actions.append('원장과 Spring 값 대조: ' + ', '.join(changes))
+        if limited:
+            actions.append('원문에서 보완: ' + ', '.join(limited))
+    if revisions:
+        actions.append('이전 입력과 재대조: ' + ', '.join(revisions))
+    if problem:
+        actions.append(problem)
+    return (status, json.dumps(changes, ensure_ascii=False) if changes else '', ', '.join(limited),
+            ', '.join(revisions), problem or '', ' · '.join(actions))
+
+
+def coverage_rows(root, counts, *, source=None, previous=None):
     _, current, _ = catalog.load(root)
     notes = reviews.load_reviews(current, root)
     decisions = reviews.load_decisions(notes, root)
@@ -39,6 +82,14 @@ def coverage_rows(root, counts):
     boms = {(r['line'], r['artifact']): r['bom'] for _, r in catalog.table(
         root, 'compatibility/bom.csv', 'line project artifact version bom'.split())}
     candidates = sorted(catalog.select(current, 'core'), key=lambda r: (r['project'], r['cve']))
+    if source is not None:
+        scope = {row['cve']: row for row in candidates}
+        digest, latest = references(source, scope)
+        prior_digest, prior = references(previous, scope) if previous is not None else ('', {})
+        events = dict(reviews.history(root))
+        revisions = reviews.revisions(current, notes, decisions, root)
+    elif previous is not None:
+        raise ValueError('--previous를 지정하려면 --input이 필요합니다.')
     for values in review_queue.review_rows(candidates, notes, decisions):
         row = dict(zip(review_queue.FIELDS, values, strict=True))
         cve, line, project, state = row['cve'], row['line'], row['project'], row['state']
@@ -51,17 +102,27 @@ def coverage_rows(root, counts):
         coordinates = ', '.join(f"{module}:{row['version']}" for module in modules)
         relation = source_relation(row['source'], row['advisory'], pom, bom)
         counts[line][state] += 1
-        yield (cve, line, project, state, REMAINING[state], row['check'], row['reason'], row['source'],
-               relation, row['advisory'], pom, bom, coordinates)
+        base = (cve, line, project, state, REMAINING[state], row['check'], row['reason'], row['source'],
+                relation, row['advisory'], pom, bom, coordinates)
+        if source is None:
+            yield base
+        else:
+            key = cve, line
+            problem = reviews.history_problem(decisions.get(key), revisions.get(key), events.get(key))
+            refresh = reference_status(latest[cve], prior.get(cve), line, problem)
+            yield (*base, *refresh, digest, prior_digest)
 
 
-def export(output, root=catalog.ROOT):
+def export(output, root=catalog.ROOT, *, source=None, previous=None):
     target = review_queue.output_path(output, root)
+    if any(path is not None and path.resolve() == target for path in (source, previous)):
+        raise ValueError('입력과 출력 경로는 달라야 합니다.')
     counts = {line: Counter() for line in catalog.LINES}
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent) as directory:
         pending = Path(directory) / 'coverage.csv'
-        review_queue.write_csv(pending, FIELDS, coverage_rows(root, counts))
+        rows = coverage_rows(root, counts, source=source, previous=previous)
+        review_queue.write_csv(pending, FIELDS if source is None else FIELDS + REFRESH_FIELDS, rows)
         pending.replace(target)
     counts[None] = sum(counts.values(), Counter())
     return counts
@@ -76,10 +137,12 @@ def summary(counts):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--input', type=Path, help='원장·이력 재대조에 쓸 tools.sync 정규화 JSON')
+    parser.add_argument('--previous', type=Path, help='변경 항목을 찾을 이전 tools.sync 정규화 JSON')
     parser.add_argument('--output', required=True, type=Path, help='저장소 build/ 아래의 검토 근거 CSV 경로')
     args = parser.parse_args()
     try:
-        counts = export(args.output)
+        counts = export(args.output, source=args.input, previous=args.previous)
     except (OSError, ValueError, csv.Error) as exc:
         parser.exit(1, f'계열별 검토 근거 분류 실패: {exc}\n')
     for line in summary(counts):
