@@ -15,6 +15,29 @@
 | 이전 권고가 다른 계열에서만 조치됐나? | [이전 권고 재검토](advisories/prior.csv) | 별도로 선별한 28건입니다. 공식 목록에 없다는 이유만으로 미조치로 판정하지 않습니다. |
 | 어떤 버전과 모듈을 비교했나? | [실행환경 기준](compatibility/runtime.csv) · [BOM 모듈](compatibility/bom.csv) | 릴리스 태그의 관리 버전과 실제 애플리케이션에 포함된 라이브러리는 다를 수 있습니다. |
 
+## Phase 4 · 첫 기여 검토
+
+첫 제안은 [실행환경 README](contribution/readme-change.md)에 `spring-webmvc`의 모듈 POM과 소스 JAR을 찾아가는 예시를 추가하는 것입니다. **문서 한 파일만** 바꿉니다. 공개 이슈·PR 제출이나 공급자의 빌드 변경은 포함하지 않습니다.
+
+| 할 일 | 검토 자료 |
+| --- | --- |
+| 01–05 범위와 대상 브랜치 협의 | [기여 절차](contribution/upstream.md) · [README 변경본](contribution/runtime-readme.patch) · [#503 소스 문의](contribution/issue-503.md) · [#505 Boot 지원 논의](contribution/issue-505.md) · [한국어](contribution/brief.ko.md) / [영문](contribution/brief.en.md) 제안서 |
+| 06–10 출처와 권리 확인 | [모듈 322개](upstream/origins.md) · [빌드 환경](artifacts/build-environment.md) · [저작권·고지](upstream/attribution.md) · [Maven 메타데이터](artifacts/metadata.md) · [공식 배포본과 시험 결과 구분](artifacts/boundary.md) |
+| 11–16 정상 기능 확인 | [공식 예제 전체 빌드](verification/web-sample/README.md) · [MVC·권한·메시지·트랜잭션](verification/regression.md) · [JDK·Tomcat·예제 통합 보고서](verification/summary.md) |
+| 17–20 검토와 인계 | [담당자 검토](reviews/README.md) · [SBOM 이력](sbom/history.md) · [대시보드와 PDF](reports/README.md) · [제출 전 검토용 ZIP](contribution/package.md) |
+
+**먼저 읽을 자료:** [한국어 제안서](contribution/brief.ko.md)에서 범위를 확인하고, [원문 대조 절차](contribution/readme-change.md)에 따라 패치를 별도 사본에 적용합니다. 이 저장소의 검증 통과는 업스트림의 승인이나 공식 시험 통과를 의미하지 않습니다.
+
+```sh
+# 저장소 루트 · Python 3.12 이상 · 오프라인 검토
+python3 -m tools.review_queue --output build/phase4/review-queue.csv
+python3 -m tools.report --output build/reports/index.html --summary
+python3 -m tools.submission --output build/phase4/submission.zip
+python3 -m tools.submission --verify build/phase4/submission.zip
+```
+
+호환성 확인은 [JDK 4종과 빌드 도구](verification/README.md)를 준비한 뒤 `python3 -m tools.run_matrix --integrations`로 실행합니다. 공식 웹 예제 전체 빌드는 원본 의존성을 사용하므로 이 시험과 별도로 실행합니다.
+
 ## Phase 3 · 기여 전 확인 사항
 
 **[계열별 사용 조건과 검토 상태](reviews/README.md)**에서 시작합니다. 핵심 권고 38건을 두 실행환경으로 나누면 확인할 항목은 69건입니다. 원문을 정리한 것과 담당자가 검토를 마친 것은 별개입니다. [Spring Boot 지원 경로](reviews/boot.md)는 별도입니다.
@@ -32,7 +55,7 @@ python3 -m tools.reviews check
 python3 -m tools.report --output build/reports/index.html
 ```
 
-공개 파일을 다시 받을 때만 [Release evidence](.github/workflows/evidence.yml)를 수동 실행합니다. 고정된 SHA-256과 대조한 뒤 소스·바이너리 대응, 고지, 빌드 메타데이터 CSV만 14일 보관합니다. JAR은 공유하지 않습니다. 같은 좌표와 해시만으로 수정 소스의 정확한 커밋이나 재배포 허가를 확정할 수 없습니다.
+공개 파일을 다시 받을 때만 [Release evidence](.github/workflows/evidence.yml)를 수동 실행합니다. 고정된 SHA-256과 Maven 메타데이터, 출처 목록을 대조하고 소스·바이너리 대응, 고지, 빌드 근거 CSV를 14일 보관합니다. JAR은 공유하지 않습니다. 같은 좌표와 해시만으로 수정 소스의 정확한 커밋이나 재배포 허가를 확정할 수 없습니다.
 
 ## Phase 2 · 배포 근거와 재현 검증
 

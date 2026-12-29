@@ -1,7 +1,9 @@
 import unittest
 from html.parser import HTMLParser
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from tools import catalog, report, reviews
+from tools import catalog, report, report_pdf, reviews
 
 
 class ReviewHTML(HTMLParser):
@@ -107,6 +109,35 @@ class ReportTests(unittest.TestCase):
         for tag, attrs in fragment.tags:
             self.assertNotIn(tag, ('script', 'img'))
             self.assertNotIn('onclick', attrs)
+
+    def test_filtered_print_preserves_comparison_and_literal_search_input(self):
+        row = next(r for r in self.current if r['cve'] == 'CVE-2026-59497')
+        term = '조건" autofocus onfocus="alert(1)"><script>추가</script>&'
+        page = ReviewHTML()
+        page.feed('\n'.join(report.dashboard(
+            [row], [], self.notes, {}, scope='core', line='5.1.0-Beta-2',
+            severity='HIGH', status='pending', search=term,
+        )))
+        search, = [attrs for tag, attrs in page.tags if tag == 'input']
+        self.assertEqual(search['value'], term)
+        self.assertNotIn('onfocus', search)
+        self.assertNotIn('추가', page.text)
+        self.assertEqual([a['data-scope'] for t, a in page.tags if a.get('aria-pressed') == 'true'], ['core'])
+        self.assertEqual([a['value'] for t, a in page.tags if t == 'option' and 'selected' in a],
+                         ['5.1.0-Beta-2', 'HIGH', 'pending'])
+        self.assertEqual(set(page.sections), {(row['cve'], line) for line in catalog.LINES})
+
+    def test_truncated_browser_output_does_not_replace_previous_report(self):
+        with TemporaryDirectory() as folder:
+            output = Path(folder) / 'existing.pdf'
+            source = Path(folder) / 'incomplete.pdf'
+            output.write_bytes(b'previous report')
+            for invalid in (b'%PDF-1.7\ntruncated', b'error\n%%EOF'):
+                with self.subTest(invalid=invalid):
+                    source.write_bytes(invalid)
+                    with self.assertRaises(ValueError):
+                        report_pdf.publish_pdf(source, output)
+                    self.assertEqual(output.read_bytes(), b'previous report')
 
     def test_source_host_must_not_be_userinfo(self):
         row = dict(self.current[0], source_51='https://github.com@untrusted.example/path')

@@ -23,6 +23,8 @@
 - [권고별 조건](reviews/README.md)과 담당자의 검토 상태는 분리합니다. `python3 -m tools.reviews check`로 계열별 근거를 대조합니다. 실제 확인 전에는 완료 상태를 기록하지 않습니다.
 - [무결성 명세](artifacts/integrity.md) 변경은 근거 CSV와 함께 검토합니다. `python3 -m tools.provenance check`가 알린 차이는 기존 값을 자동 승인하지 않습니다. [본문 조사](upstream/notices.md)로 확인되지 않는 제3자 고지와 수정·재배포 조건은 별도로 확인합니다.
 - [제안서](contribution/proposal.md)와 [PR](contribution/pull-request.md)은 검토용 초안입니다. 센터의 최신 안내와 기존 이슈를 다시 확인한 뒤 공개 가능한 자료만 사용합니다. 이 저장소의 워크플로는 외부에 제출하지 않습니다.
+- [기여 절차와 대상 브랜치](contribution/upstream.md)를 확인하고, [#503 의견](contribution/issue-503.md)과 [#505 의견](contribution/issue-505.md)을 각각 해당 논의에 맞게 검토합니다. 문서 패치만 [지정한 README 사본](contribution/readme-change.md)에 적용합니다. 비공개 저장소 이력을 포크로 푸시하지 않습니다.
+- [검토용 ZIP](contribution/package.md)은 한·영 제안서, 두 이슈 의견, 문서 패치만 인계하는 자료입니다. 압축 파일 자체는 게시하지 않습니다. 원본 조회 결과·고지·권리 확인은 [산출물 구분 기준](artifacts/boundary.md)에 따라 검토합니다. 업스트림에 제출할 문안과 대상은 사람이 따로 승인합니다.
 
 ## 향후 패치와 배포 준비 조건
 

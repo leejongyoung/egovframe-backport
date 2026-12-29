@@ -13,7 +13,7 @@ from pathlib import Path
 from . import jdks
 
 PACKAGE = 'org.egovframe.backport.'
-REQUIRED = {'FrameworkTest', 'IntegrationTest', 'SecurityTest'}
+REQUIRED = {'FrameworkTest', 'IntegrationTest', 'SecurityTest', 'MvcTest', 'JdbcTest'}
 SCOPES = {'baseline': '기준', 'exploratory': '탐색', 'excluded': '제외'}
 OUTCOMES = {'failure': ('failures', '실패'), 'error': ('errors', '오류'), 'skipped': ('skipped', '건너뜀')}
 
@@ -108,8 +108,8 @@ class Run:
                 self.issues.append(f'{suite}: {key} 집계와 testcase 불일치')
         self.counts.update(counts)
 
-    def collect(self, source):
-        files = sorted((source / self.directory).rglob('TEST-*.xml'))
+    def collect(self, source, *, directory=None, required=REQUIRED):
+        files = sorted((source / (directory or self.directory)).rglob('TEST-*.xml'))
         if not files:
             self.issues.append('조합 누락: TEST-*.xml 없음')
             return
@@ -120,7 +120,7 @@ class Run:
                 self.issues.append('JUnit XML 읽기 또는 구문 오류')
                 continue
             self.read_suite(root)
-        for suite in sorted(REQUIRED - self.suites):
+        for suite in sorted(required - self.suites):
             self.issues.append(f'{suite}: 클래스 누락')
         if len(self.versions) > 1:
             self.issues.append('클래스별 java.version 불일치')
@@ -144,7 +144,7 @@ class Run:
         return f'{prefix} {self.tool} | {versions} | {len(self.suites)} | {counts} | {seconds} | {status} |'
 
 
-def report(source):
+def collect(source):
     with jdks.MATRIX.open(encoding='utf-8', newline='') as stream:
         plan = [Run(**row) for row in csv.DictReader(stream)]
     runs = [run for run in plan if run.scope != 'excluded']
@@ -156,11 +156,17 @@ def report(source):
             run.compare(baselines[run.profile])
     first, second = baselines.values()
     second.compare(first)
+    return plan
 
+
+def report(source):
+    plan = collect(source)
+    runs = [run for run in plan if run.scope != 'excluded']
+    baselines = [run for run in runs if run.scope == 'baseline']
     passed = sum(not run.issues for run in runs)
     lines = ['# 공통 회귀 시험 · JDK 조합별 결과', '',
              f'대상 {len(runs)}개 조합 중 **{passed}개 통과** · 제외 {len(plan) - len(runs)}개', '']
-    for run in baselines.values():
+    for run in baselines:
         lines.append(f'- `{run.profile}`: {run.line} · 컴파일 목표 {run.target} · `{run.servlet_api}`')
     lines.extend(['', '| 실행환경 | 요청 JDK | 구분 | 도구 | 관측 java.version | 클래스 | 시험 | 실패 | 오류 | 건너뜀 | 초 | 판정 |',
                   '| --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |'])
@@ -169,7 +175,7 @@ def report(source):
                   '시험 수는 건너뜀을 포함한 testcase 수다. 시간은 클래스별 XML 시간의 합이며 빌드 시간이나 성능 비교값이 아니다.',
                   '', '## 시험 목록과 판정 근거', '',
                   '탐색 조합은 같은 계열의 기준과, 두 기준은 서로 클래스·메서드 이름을 대조한다. 필수 클래스가 빠진 쌍은 비교하지 않는다.', ''])
-    for run in baselines.values():
+    for run in baselines:
         by_suite = Counter(name.partition('.')[0] for name in run.tests)
         details = ', '.join(f'{suite} {by_suite[suite]}개' for suite in sorted(run.suites))
         lines.append(f'- `{run.directory}` 기준: {len(run.tests)}개 고유 시험' + (f' ({details})' if details else ''))

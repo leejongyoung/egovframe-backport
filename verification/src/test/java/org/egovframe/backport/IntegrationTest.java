@@ -1,9 +1,17 @@
 package org.egovframe.backport;
 
+import java.nio.charset.StandardCharsets;
+
 import org.junit.Test;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.integration.IntegrationMessageHeaderAccessor;
 import org.springframework.integration.channel.DirectChannel;
 import org.springframework.integration.channel.PublishSubscribeChannel;
 import org.springframework.integration.channel.QueueChannel;
+import org.springframework.integration.filter.MessageFilter;
+import org.springframework.integration.router.RecipientListRouter;
+import org.springframework.integration.transformer.MessageTransformingHandler;
+import org.springframework.integration.transformer.ObjectToStringTransformer;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHandler;
 import org.springframework.messaging.support.MessageBuilder;
@@ -98,6 +106,81 @@ public class IntegrationTest {
         assertFalse(forwarded.getHeaders().containsKey("note"));
         assertEquals("preview", original.getHeaders().get("stage"));
         assertEquals("internal", original.getHeaders().get("note"));
+    }
+
+    @Test
+    public void routingSequencesOnlyMatchingRecipientsAndFallsBackForDrafts() {
+        DirectChannel input = new DirectChannel();
+        QueueChannel review = new QueueChannel();
+        QueueChannel notifications = new QueueChannel();
+        QueueChannel drafts = new QueueChannel();
+        RecipientListRouter router = new RecipientListRouter();
+        router.addRecipient(review, event -> "submitted".equals(event.getHeaders().get("stage")));
+        router.addRecipient(notifications, event -> Boolean.TRUE.equals(event.getHeaders().get("notify")));
+        router.setDefaultOutputChannel(drafts);
+        router.setApplySequence(true);
+        new DefaultListableBeanFactory().initializeBean(router, "applicationRouter");
+        input.subscribe(router);
+
+        Message<String> draft = message("신청서 A", 1);
+        Message<String> submitted = MessageBuilder.fromMessage(draft).setHeader("stage", "submitted").build();
+        Message<String> withNotice = MessageBuilder.withPayload("신청서 B")
+                .setHeader("stage", "submitted").setHeader("notify", true).build();
+        assertTrue(input.send(draft));
+        assertTrue(input.send(submitted));
+        assertTrue(input.send(withNotice));
+
+        assertEquals(draft, drafts.receive(0));
+        assertSequence(review.receive(0), submitted, 1, 1);
+        assertSequence(review.receive(0), withNotice, 1, 2);
+        assertSequence(notifications.receive(0), withNotice, 2, 2);
+        assertNull(drafts.receive(0));
+        assertNull(review.receive(0));
+        assertNull(notifications.receive(0));
+    }
+
+    @Test
+    public void onlySubmittedPayloadsAreDecodedAndDeliveredToTheReplyChannel() {
+        DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
+        DirectChannel input = new DirectChannel();
+        DirectChannel accepted = new DirectChannel();
+        QueueChannel drafts = new QueueChannel();
+        QueueChannel replies = new QueueChannel();
+        MessageFilter filter = new MessageFilter(event -> "submitted".equals(event.getHeaders().get("stage")));
+        filter.setOutputChannel(accepted);
+        filter.setDiscardChannel(drafts);
+        beans.initializeBean(filter, "submissionFilter");
+        input.subscribe(filter);
+        MessageTransformingHandler decoder = new MessageTransformingHandler(
+                new ObjectToStringTransformer(StandardCharsets.UTF_8.name()));
+        beans.initializeBean(decoder, "submissionDecoder");
+        accepted.subscribe(decoder);
+
+        Message<byte[]> draft = MessageBuilder.withPayload("초안".getBytes(StandardCharsets.UTF_8))
+                .setHeader("stage", "draft").setReplyChannel(replies).build();
+        assertTrue(input.send(draft));
+        assertEquals(draft, drafts.receive(0));
+        assertNull(replies.receive(0));
+
+        Message<byte[]> submitted = MessageBuilder.withPayload("신청 완료".getBytes(StandardCharsets.UTF_8))
+                .setHeader("stage", "submitted").setHeader("position", 2).setReplyChannel(replies).build();
+        assertTrue(input.send(submitted));
+        Message<?> reply = replies.receive(0);
+        assertNotNull(reply);
+        assertEquals("신청 완료", reply.getPayload());
+        assertEquals("submitted", reply.getHeaders().get("stage"));
+        assertEquals(Integer.valueOf(2), reply.getHeaders().get("position", Integer.class));
+        assertNull(replies.receive(0));
+        assertNull(drafts.receive(0));
+    }
+
+    private static void assertSequence(Message<?> delivery, Message<?> source, int number, int size) {
+        assertNotNull(delivery);
+        assertEquals(source.getPayload(), delivery.getPayload());
+        IntegrationMessageHeaderAccessor headers = new IntegrationMessageHeaderAccessor(delivery);
+        assertEquals(source.getHeaders().getId(), headers.getCorrelationId());
+        assertEquals(number, headers.getSequenceNumber());
+        assertEquals(size, headers.getSequenceSize());
     }
 
     private static Message<String> message(String payload, int position) {

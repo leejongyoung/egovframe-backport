@@ -25,6 +25,11 @@ jobs:
       - run: python3 -m tools.provenance check
       - run: python3 -m tools.reconcile --check
       - run: python3 -m tools.reviews check
+      - name: Prepare the reviewer queue and check the local draft archive
+        run: |
+          python3 -m tools.review_queue --output build/phase4/review-queue.csv
+          python3 -m tools.submission --output build/phase4/submission.zip
+          python3 -m tools.submission --verify build/phase4/submission.zip
       - run: python3 -m unittest discover -s tests
       - run: python3 tools/catalog.py summary
       - name: Generate managed inventory SBOMs
@@ -40,6 +45,7 @@ jobs:
           name: catalog-review
           path: |
             build/reports/index.html
+            build/phase4/review-queue.csv
             build/sbom/managed-*.cdx.json
             build/sbom/lines.md
           if-no-files-found: error

@@ -23,6 +23,7 @@
       <properties>
         <line43.active>true</line43.active>
         <line>line43</line>
+        <egov.line>4.3.2</egov.line>
         <maven.compiler.release>8</maven.compiler.release>
         <jdk.range>[1.8,1.9)</jdk.range>
         <servlet.group>javax.servlet</servlet.group>
@@ -41,6 +42,7 @@
       <properties>
         <line51.active>true</line51.active>
         <line>line51</line>
+        <egov.line>5.1.0-Beta-2</egov.line>
         <maven.compiler.release>17</maven.compiler.release>
         <jdk.range>[17,18)</jdk.range>
         <servlet.group>jakarta.servlet</servlet.group>
@@ -218,7 +220,12 @@
       <plugin>
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.5.4</version>
-        <configuration><failIfNoTests>true</failIfNoTests></configuration>
+        <configuration>
+          <failIfNoTests>true</failIfNoTests>
+          <systemPropertyVariables>
+            <egov.line>${egov.line}</egov.line>
+          </systemPropertyVariables>
+        </configuration>
       </plugin>
     </plugins>
   </build>

@@ -1,6 +1,6 @@
 # 공통 API 회귀 시험
 
-두 실행환경에서 같은 신청서 편집, 작업 위임, 메시지 전달 시나리오를 비교한다. [빌드 방법](README.md)에 따라 `4.3.2`는 JDK 8에서, `5.1.0-Beta-2`는 JDK 17에서 실행한다. 저장소 루트에서 기준 JDK를 각각 선택한 뒤 해당 명령만 실행한다.
+두 실행환경에서 신청서 편집, HTTP 요청 처리, 작업 위임과 권한 판정, 메시지 전달, DB 저장 시나리오를 비교한다. [빌드 방법](README.md)에 따라 `4.3.2`는 JDK 8에서, `5.1.0-Beta-2`는 JDK 17에서 실행한다. 저장소 루트에서 기준 JDK를 각각 선택한 뒤 해당 명령만 실행한다.
 
 ```sh
 # JDK 8
@@ -14,8 +14,10 @@ mvn -f verification/pom.xml -Pline51 clean test
 | 클래스 | 비교할 동작 |
 | --- | --- |
 | [FrameworkTest](src/test/java/org/egovframe/backport/FrameworkTest.java) | 로드된 Framework 모듈 버전과 Servlet 네임스페이스가 선택한 계열과 일치한다. 신청서에서 편집 가능한 날짜와 인원만 반영하고, 공백과 숫자 변환 오류에는 서로 다른 한국어 안내를 표시한다. |
-| [SecurityTest](src/test/java/org/egovframe/backport/SecurityTest.java) | Core·Web 버전이 일치한다. 위임 작업에서는 지정한 주체와 권한만 보이고, 작업 종료 후 호출자의 컨텍스트가 복원된다. |
-| [IntegrationTest](src/test/java/org/egovframe/backport/IntegrationTest.java) | Integration Core와 Framework Messaging 각각의 버전을 확인한다. 직접 전달에서 순서와 헤더 타입을 유지하며 가득 찬 큐는 기존 메시지를 덮어쓰지 않는다. |
+| [MvcTest](src/test/java/org/egovframe/backport/MvcTest.java) | MockMvc가 DispatcherServlet을 통해 한글 경로·질의와 시간을 바인딩하고 UTF-8 응답을 반환한다. 필수값 누락·형 변환 오류는 400, 지원하지 않는 메서드는 405와 `Allow`, 제공할 수 없는 응답 형식은 406으로 구별한다. |
+| [SecurityTest](src/test/java/org/egovframe/backport/SecurityTest.java) | Core·Web 버전이 일치한다. 위임 작업에서 지정한 주체와 권한만 보이고 종료 후 호출자의 컨텍스트가 복원된다. 사전 인증된 독자는 초안을 읽을 수 있지만 편집할 수 없고, 거부 후에도 인증 정보가 남지 않는다. |
+| [IntegrationTest](src/test/java/org/egovframe/backport/IntegrationTest.java) | Integration Core와 Framework Messaging 각각의 버전을 확인한다. 직접 전달에서 순서와 헤더 타입을 유지하며 가득 찬 큐는 기존 메시지를 덮어쓰지 않는다. 초안과 제출본의 수신 경로, 순번, 변환된 응답을 구분한다. |
+| [JdbcTest](src/test/java/org/egovframe/backport/JdbcTest.java) | Spring JDBC와 독립된 H2 메모리 DB에서 커밋 전후 별도 트랜잭션의 조회 결과, 중복 키 오류 시 롤백, 중첩 트랜잭션의 저장점 동작을 확인한다. |
 
 ## 상태가 바뀌는 경계
 
@@ -27,4 +29,7 @@ mvn -f verification/pom.xml -Pline51 clean test
 - **구독 해제:** 초안을 두 큐로 보낸 뒤 미리보기 구독만 해제한다. 미리보기에는 이미 보낸 초안이 남고 보관 큐에는 초안과 제출본이 순서대로 남는다. 두 큐 모두 마지막 메시지 뒤에는 `receive(0)`이 즉시 `null`을 반환해야 한다.
 - **전달용 사본:** 기존 순번을 유지하면서 단계 헤더를 교체하고 메모 헤더를 빼도 원본의 단계와 메모는 바뀌지 않는다.
 
-모든 동작은 메모리에서 동기적으로 비교한다. [메시징·위임 시험](messaging.md)에는 실제 계정이나 자격 증명이 필요 없다. 로그인, 외부 브로커, 데이터베이스, 실제 배포 환경의 설정이나 보안 조치 효과는 판정하지 않는다.
+- **메시지 분기:** 초안에는 기본 경로를, 제출본에는 일치한 수신자만 적용하고 순번과 상관 ID를 확인한다. 제출본만 UTF-8로 변환해 응답 채널에서 읽는다.
+- **부분 롤백:** 중복 키로 트랜잭션을 취소하면 같은 트랜잭션의 앞선 삽입도 사라지고 기존 커밋은 남는다. 중첩 작업만 취소한 경우에는 외부 트랜잭션에서 저장점 전후에 삽입한 두 건이 모두 남아야 한다.
+
+모든 동작은 메모리에서 동기적으로 비교한다. [메시징·위임 시험](messaging.md)에는 실제 계정이나 자격 증명이 필요 없다. 로그인, 외부 브로커, 운영 DB 제품별 동작, 실제 배포 환경의 설정이나 보안 조치 효과는 판정하지 않는다.
