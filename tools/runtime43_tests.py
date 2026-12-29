@@ -15,6 +15,9 @@ from .reactor51 import FIELDS, TOTAL, ENVIRONMENT
 TEST_INPUTS = 'cef24debbabd98f4f2ad06956cfcbf128f45f5b71c91a6f17f0a5f8220607a41'
 SECURITY_XML = 'Foundation/org.egovframe.rte.fdl.security/src/test/resources/META-INF/spring/config-context.xml'
 ORIGINAL_SECURITY = '31d5d16ba86b9d073c87383d7f9479e7de557c8d2f115c83013cb14b15de2135'
+# 원본 validation을 유지하고 세 시험만 바꾼 호스팅 대조군. 서비스·클래스 보충은 없다.
+NATIVE_INPUTS = '8fe6638ec3b0155a5dd08d6029a8923a38a43a96ef95d0778bc2cab07d49a05f'
+NATIVE_SECURITY = 'e2b45d6ff105b87f6e69a4a4c980055feac2c52c0c469fc5b6c2ff8998ca83f8'
 # 같은 태그에 security-xsd, file-home, offline-io 순으로 git apply한 모듈 POM 30개와 src/ 전체.
 # 조립된 validation 클래스는 recovery43의 준비 기록과 따로 대조한다.
 SERVICE_INPUTS = '4139754fad1db4644b4cee98b606aec9ed0156639c655edaeec06dfbb4a233ac'
@@ -26,7 +29,7 @@ EXCEL = 'org.egovframe.rte.fdl.excel'
 PARAMETERIZED = 'org.egovframe.rte.fdl.cryptography.impl.ARIAEngineTest'
 # 원본 Surefire의 유일한 매개변수 시험: 정렬한 사례명 1,344개를 LF로 연결.
 CASE_NAMES = '79eada00f6ce3c8a58110b2c0ee5c349fd2988e837233a56ba2009097769ed2c'
-KINDS = ('original', 'derived', 'control', 'services')
+KINDS = ('original', 'derived', 'control', 'services', 'native')
 SERVICES = {'org.egovframe.rte.' + suffix for suffix in (
     'fdl.access', 'psl.data.mongodb', 'psl.reactive.cassandra', 'psl.reactive.mongodb', 'psl.reactive.redis')}
 METHOD = re.compile(r'^\s*@Test\b[^;{}]*?public\s+void\s+(\w+)\s*\(', re.M)
@@ -143,9 +146,10 @@ def inventory(source, kind, *, after=False):
                       'suites': suites, 'enclosed': enclosed, 'excluded': excluded, 'without_test': helpers}
     if kind == 'services':
         service_inputs(source, paths, rows, hashes, after)
-    elif (tree_sha256(hashes) != TEST_INPUTS or
-          hashlib.sha256((source / SECURITY_XML).read_bytes()).hexdigest() != ORIGINAL_SECURITY):
-        raise ValueError('4.3.2 시험 Java·모듈 POM·Security XML 목록 또는 SHA-256 불일치')
+    else:
+        pins = (NATIVE_INPUTS, NATIVE_SECURITY) if kind == 'native' else (TEST_INPUTS, ORIGINAL_SECURITY)
+        if (tree_sha256(hashes), hashlib.sha256((source / SECURITY_XML).read_bytes()).hexdigest()) != pins:
+            raise ValueError('4.3.2 시험 Java·모듈 POM·Security XML 목록 또는 SHA-256 불일치')
     return paths, rows
 
 
@@ -280,8 +284,8 @@ def project(path, module, build, *, strict=False):
 
 def report(source, kind, text=None, exit_code=None, exclude_services=False):
     services = kind == 'services'
-    if services and exclude_services:
-        raise ValueError('services는 서버 모듈을 포함한 전체 실행만 허용합니다.')
+    if kind in ('services', 'native') and exclude_services:
+        raise ValueError(f'{kind}는 서버 모듈을 포함한 전체 실행만 허용합니다.')
     paths, modules = inventory(source, kind, after=text is not None)
     metadata = Counter()
     for row in modules.values():
@@ -295,7 +299,7 @@ def report(source, kind, text=None, exit_code=None, exclude_services=False):
     if kind == 'control':
         excluded.add(reactor43.VALIDATION)
     active = {name: row for name, row in modules.items() if name not in excluded}
-    result, builds = reactor(text, active, exit_code, kind == 'control', require_clean=services)
+    result, builds = reactor(text, active, exit_code, kind == 'control', require_clean=kind in ('services', 'native'))
     if services and builds[reactor43.VALIDATION]['reactor'] == 'SUCCESS':
         rebuilt_classes(source, paths[reactor43.VALIDATION] / 'target/classes')
     projects, totals = {}, Counter()
@@ -317,7 +321,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--source', required=True, type=Path, help='별도로 푼 루트 또는 시험 실행 트리')
     parser.add_argument('--kind', choices=KINDS, default='original',
-                        help='태그 원본 / validation 보충 / validation 모듈 제외 / 재컴파일 + 시험 수정 3개 전체 실행')
+                        help='태그 원본 / validation 보충 / validation 모듈 제외 / 서비스 연동 / 원본에 시험만 수정')
     parser.add_argument('--log', type=Path, help='-B -ntp -fae test 전체 로그')
     parser.add_argument('--exit-code', type=int, choices=(0, 1), help='해당 Maven 종료 코드')
     parser.add_argument('--exclude-services', action='store_true', help='서버 관련 5개 모듈을 -pl로 제외한 부분 실행')

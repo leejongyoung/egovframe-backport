@@ -1,6 +1,7 @@
-"""GitHub 호스팅 러너에서 실행환경 원본의 기본 시험을 한 번만 실행하고 대조한다."""
+"""GitHub 호스팅 러너에서 원본 또는 시험 전용 대조군의 기본 시험을 한 번 실행한다."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,11 +12,12 @@ import sys
 import xml.etree.ElementTree as ET
 
 from tools import reactor43, reactor51, runtime43_tests
-from . import linux, macos, windows
+from . import cases, linux, macos, windows
 
 
 SETTINGS = str(Path(__file__).resolve().parents[2] / 'web-sample/settings.xml')
 PLATFORMS = {'linux': linux, 'darwin': macos, 'win32': windows}
+PATCHES = {'line43': ('security-xsd', 'file-home', 'offline-io'), 'line51': ('beta-offline-io',)}
 PROVIDERS = {
     'line43': 'org.apache.maven.surefire:surefire-junit4:3.5.2',
     'line51': 'org.apache.maven.surefire:surefire-junit-platform:3.6.0',
@@ -144,6 +146,21 @@ def summarize(result, data):
     result['status'] = 'maven-failure' if red else 'success'
 
 
+def apply_controls(source, line):
+    """원본 캐시를 준비한 뒤 일회용 사본의 시험 입력만 교체한다."""
+    digests = {}
+    env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(source.parent))
+    for name in PATCHES[line]:
+        patch = Path(__file__).resolve().parents[1] / 'controls' / f'{name}.patch'
+        data = patch.read_bytes().replace(b'\r\n', b'\n')
+        subprocess.run(['git', '-c', 'core.autocrlf=false', 'apply', '--whitespace=error', '-'],
+                       input=data, cwd=source, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        digests[patch.name] = hashlib.sha256(data).hexdigest()
+    if line == 'line43':
+        runtime43_tests.inventory(source, 'native')
+    return digests
+
+
 def execute(args, result):
     if os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RunnerError('github-hosted-required')
@@ -179,6 +196,10 @@ def execute(args, result):
         raise RunnerError('provider-download')
     check_providers(line, repo)
 
+    control = args.variant == 'control'
+    if control:
+        result['stage'] = 'controls'
+        patches = apply_controls(source, line)
     result['stage'] = 'test'
     log = work / 'test.log'
     result['exit_code'] = platform.run([*command, '-o', '-fae', 'clean', 'test'], source,
@@ -186,15 +207,20 @@ def execute(args, result):
     result['stage'] = 'report'
     text = read_log(log)
     if line == 'line43':
-        data = runtime43_tests.report(source, 'original', text, result['exit_code'])
+        data = runtime43_tests.report(source, 'native' if control else 'original', text, result['exit_code'])
     else:
         data = reactor51.report(text.splitlines(), modules)
+    if control:
+        evidence = cases.collect(source, line)
+        evidence['patches'] = patches
+        (work / 'cases.json').write_text(json.dumps(evidence, separators=(',', ':')) + '\n', encoding='utf-8')
     summarize(result, data)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--line', choices=PROVIDERS, required=True)
+    parser.add_argument('--variant', choices=('original', 'control'), default='original')
     for name in ('source', 'maven', 'work'):
         parser.add_argument('--' + name, type=Path, required=True)
     args = parser.parse_args(argv)
