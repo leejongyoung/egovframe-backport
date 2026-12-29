@@ -25,7 +25,8 @@ class PortalSbomTest(unittest.TestCase):
         self.war = self.source / 'migrated/portal/target/portal-1.war'
 
     def cli(self, action, created=CREATED):
-        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        self.stderr = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(self.stderr):
             return sbom.main(['--run', str(self.source), '--created', created, action, str(self.output)])
 
     def reject(self, action='--verify', created=CREATED):
@@ -49,6 +50,7 @@ class PortalSbomTest(unittest.TestCase):
         self.assertEqual({item['purl']: item['hashes'][0]['content'] for item in [root, *bom['components']]}, expected)
         jar, = bom['components']
         self.assertEqual(jar['scope'], 'required')
+        self.assertEqual(bom['dependencies'], [{'ref': subject, 'dependsOn': [purl]}])
         self.assertEqual(jar['evidence']['occurrences'], [{'location': path}])
         packages = {p['externalRefs'][0]['referenceLocator']: p for p in doc['packages']}
         self.assertEqual({key: p['checksums'][0]['checksumValue'] for key, p in packages.items()}, expected)
@@ -56,7 +58,8 @@ class PortalSbomTest(unittest.TestCase):
         war_id = packages[subject]['SPDXID']
         self.assertCountEqual([(r['spdxElementId'], r['relationshipType'], r['relatedSpdxElement'])
                                for r in doc['relationships']],
-                              [(doc['SPDXID'], 'DESCRIBES', war_id), (war_id, 'CONTAINS', packages[purl]['SPDXID'])])
+                              [(doc['SPDXID'], 'DESCRIBES', war_id), (war_id, 'CONTAINS', packages[purl]['SPDXID']),
+                               (war_id, 'DEPENDS_ON', packages[purl]['SPDXID'])])
         self.assertEqual(receipt['subject'], {'purl': subject, 'sha256': expected[subject]})
         self.assertEqual(receipt['files'], {k: provenance.fingerprint(files[k]) for k in (sbom.CDX, sbom.SPDX)})
         self.assertIn(receipt['files'][sbom.CDX]['sha256'], doc['comment'])
@@ -75,17 +78,63 @@ class PortalSbomTest(unittest.TestCase):
             archive.writestr('index.html', 'changed')
         self.reject()
 
-    def test_rehashed_spdx_is_not_trusted_or_repaired(self):
+    def test_rehashed_disagreements_are_diagnosed_not_repaired(self):
         self.cli('--output')
-        path = self.output / 'baseline' / sbom.SPDX
-        altered = path.read_bytes().replace(b'CONTAINS', b'TEST_DEPENDENCY_OF')
-        path.write_bytes(altered)
-        manifest = path.with_name(sbom.RECEIPT)
-        receipt = json.loads(manifest.read_bytes())
-        receipt['files'][sbom.SPDX] = provenance.fingerprint(altered)
-        manifest.write_bytes(provenance.encode(receipt))
+        folder = self.output / 'baseline'
+        originals = {path.name: path.read_bytes() for path in folder.iterdir()}
+        for change, reason in [('purl', '식별자'), ('checksum', 'SHA-256'), ('path', '내장 경로'),
+                               ('duplicate', '식별자'), ('missing', '구성 누락'),
+                               ('contains', '포함 관계'), ('depends', '포함 관계'),
+                               ('dangling', '포함 관계'), ('repeated', '포함 관계'),
+                               ('cdx', 'WAR 의존 관계')]:
+            with self.subTest(change=change):
+                bom = json.loads(originals[sbom.CDX])
+                doc = json.loads(originals[sbom.SPDX])
+                receipt = json.loads(originals[sbom.RECEIPT])
+                war, jar = doc['packages']
+                edge = next(r for r in doc['relationships'] if r['relationshipType'] == 'DEPENDS_ON')
+                if change == 'purl':
+                    jar['externalRefs'][0]['referenceLocator'] = 'pkg:maven/org.example/lib@1'
+                elif change == 'checksum':
+                    jar['checksums'][0]['checksumValue'] = war['checksums'][0]['checksumValue']
+                elif change == 'path':
+                    jar['sourceInfo'] = 'WEB-INF/lib/other.jar'
+                elif change == 'duplicate':
+                    jar['SPDXID'] = war['SPDXID']
+                elif change == 'missing':
+                    doc['packages'].remove(jar)
+                elif change == 'contains':
+                    doc['relationships'] = [r for r in doc['relationships'] if r['relationshipType'] != 'CONTAINS']
+                elif change == 'depends':
+                    edge['spdxElementId'], edge['relatedSpdxElement'] = jar['SPDXID'], war['SPDXID']
+                elif change == 'dangling':
+                    edge['relatedSpdxElement'] = 'SPDXRef-Unknown'
+                elif change == 'repeated':
+                    doc['relationships'].append(edge)
+                else:
+                    bom['dependencies'][0]['dependsOn'] *= 2
+                for name, data in ((sbom.CDX, bom), (sbom.SPDX, doc)):
+                    raw = provenance.encode(data)
+                    (folder / name).write_bytes(raw)
+                    receipt['files'][name] = provenance.fingerprint(raw)
+                (folder / sbom.RECEIPT).write_bytes(provenance.encode(receipt))
+                self.reject()
+                self.assertIn(reason, self.stderr.getvalue())
+                self.assertEqual((folder / sbom.SPDX).read_bytes(), raw)
+
+    def test_agreeing_documents_with_wrong_jar_hash_fail_war_replay(self):
+        self.cli('--output')
+        folder = self.output / 'baseline'
+        for name in (sbom.CDX, sbom.SPDX):
+            path = folder / name
+            data = json.loads(path.read_bytes())
+            if name == sbom.CDX:
+                data['components'][0]['hashes'][0]['content'] = '0' * 64
+            else:
+                data['packages'][1]['checksums'][0]['checksumValue'] = '0' * 64
+            path.write_bytes(provenance.encode(data))
         self.reject()
-        self.assertEqual(path.read_bytes(), altered)
+        self.assertIn('WAR에서 재계산', self.stderr.getvalue())
 
     def test_no_partial_output_on_non_utc_time_or_corrupt_second_war(self):
         self.reject('--output', '2026-12-29T09:30:00+00:00')

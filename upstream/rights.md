@@ -88,16 +88,51 @@ python3 -m unittest discover -s tests -p 'test_rights.py'
 
 표의 18건과 Groovy 2건 외 20건은 파일 앞에서 조사 대상 주석을 찾지 못했습니다. `no-clue`는 **첫 주석에 조사한 라이선스 단서가 없었다**는 뜻입니다. 본문·다른 문서까지 근거가 없다거나, 패키지 설명 파일이나 생성물은 검토에서 제외해도 된다는 뜻이 아닙니다.
 
+## 35묶음의 권리자·고지 질문 · Phase 14-53
+
+**2026-12-29 · 322개 모두 보류입니다.** 위 35묶음의 번호를 유지하고 소스 JAR 322개를 다시 열었습니다. 첫 주석에 단서가 없거나 별도 조건을 확인할 파일은 **24묶음 228개 GAV의 2,673건**입니다. 나머지 **11묶음 94개 GAV**도 원판 권리자, 센터 수정 권한, 실제 배포물의 고지를 확인해야 합니다. 조사표에 없는 `egov.3`을 포함해 어느 계열의 배포도 승인하지 않습니다.
+
+| 질문 대상 | 묶음 | GAV | 첫 주석 단서 없음 | 별도 조건 단서 | 파일별 질문 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 현행 우선 01–04 | 4 | 39 | 338 | 1 | 339 |
+| 현행 나머지 05–23 | 19 | 144 | 1,229 | 69 | 1,298 |
+| 이전 전용 24–35 | 12 | 139 | 1,000 | 36 | 1,036 |
+
+### 누구에게 어떤 근거를 요청할까요?
+
+1. **공급자·법무** — `group-evidence.csv`에서 `phase12_group`별 `ownership_question`을 봅니다. 원판 권리자, 센터가 실제 수정한 파일·커밋과 권한 근거, 추가로 붙은 조건을 구분합니다. `component_hints`는 포함 증명이 아닙니다. 가령 08·28은 파일 질문이 없어도 ASM·CGLIB·Objenesis 중 실제로 포함한 부분과 조건부 소스 제공 범위를 물어야 합니다.
+2. **공급자·배포 담당자** — `notice_question`에서 기본에만 고지가 있는 20묶음, 양쪽 미발견 12묶음, 양쪽 본문이 같은 3묶음을 구분합니다. 01·03·24·26의 기본 JAR은 저작권 연도 변경 근거를, 21·34는 제목 버전의 차이를 확인합니다. 본문이 같은 02·25는 원본과 수정분별 귀속 범위가, 04는 양쪽 모두 **제목과 실제 버전**이 문제입니다. 고지가 없을 때는 원본 배포에 NOTICE가 있었는지부터 확인합니다.
+3. **개발·배포 담당자** — 같은 번호의 `module-questions.csv`에서 **GAV·태그·세 SHA-256**으로 대상을 고정하고 `binary_actions`와 `sources_actions`를 **각각** 검토합니다. 예를 들어 18에서 Reactor의 회신을 Security에 적용하거나 19에서 AI와 Batch test를 합쳐 답하지 않습니다. 파일별 근거는 `source-questions.csv`의 GAV·`sources_sha256` → `source_entry`·`file_sha256`으로 찾습니다. 106개 별도 단서는 `header_sha256`도 대조합니다. `request`는 질문 분류이고 `source_question`은 담당자에게 물어볼 내용입니다.
+
+### 부모 선언이 있는 4건
+
+[Maven의 상속 규칙](https://maven.apache.org/pom.html#Inheritance)에 `licenses`가 포함되지만 [프로젝트의 선언](https://maven.apache.org/pom.html#Licenses)은 의존성 전체의 조건 목록이 아닙니다. 직접 선언 31묶음(318개)과 구별해 아래 네 자식 POM에서 첫 선언까지 참조 6개를 다시 대조했습니다. 모두 `declared_spdx=NOASSERTION`, `parent_spdx=Apache-2.0`입니다. `parent_chain`은 자식과 가까운 순의 `GAV@SHA-256`입니다. **참조·이름·공식 주소 일치는 Maven 유효 모델 계산이나 센터 수정분의 권리 입증이 아닙니다.**
+
+| 번호 | 자식 → 중간 부모 → 첫 선언 | 별도로 받을 근거 |
+| --- | --- | --- |
+| 02·25 | Commons `2.7.18-egov.2`·`2.7.18-egov.1` → `spring-data-parent:2.7.18` | 두 판 각각의 `Sink.java` 원본·수정 권한과 `ValueConverterRegistry.java`의 `https//` 표기 근거. 주소를 임의 정정하지 않음 |
+| 04 | JPA → `spring-data-jpa-parent:3.5.13-egov.2` → `spring-data-parent:3.5.13` | 부모 선언과 문법·생성기·수정분의 관계, `2.7 M2`가 아닌 해당 판의 고지 원문 |
+| 06 | MongoDB → `spring-data-mongodb-parent:3.4.18-egov.1` → `spring-data-parent:2.7.18` | 부모 판본과 다른 모듈에 적용되는 파일 범위, 양쪽 주 사본과 고지 위치·비대상 근거 |
+
+### 첫 주석 밖에서 새로 확인한 단서
+
+`no-clue` 2,567건에 한해 파일 전체에서 `* @author …` 형태의 줄과 단독 `@Generated("…")` 형태의 줄을 찾았습니다. **이름을 권리자로 기록하지 않으며**, 한 파일에 여러 줄이 있어도 표지별로 한 번 셉니다. 문자열·주석 문맥을 해석한 결과가 아니며 다른 표기까지 배제하지 않습니다. `other-clues` 106건의 `author_tag`는 `not-checked`입니다.
+
+- `author_tag=present` **78건**은 Java 패키지 설명 51건, ANTLR 표지 18건, Kotlin 5건과 `Sink.java` 2건·`JpaQueryTransformerSupport.java` 1건·`StepExecutionRequestHandler.java` 1건입니다. 표기한 사람과 실제 권리자의 관계, 변경 주체와 변경 표시 위치를 요청합니다. 16의 CGLIB 경로 7건은 이 표지가 없으며 ASM 조건을 그대로 대입하지 않습니다.
+- 04의 `generator_hint` **4건**은 `QAbstractAuditable.java`·`QAbstractPersistable.java`의 `com.querydsl.codegen.DefaultSupertypeSerializer`, `AbstractAuditable_.java`·`AbstractPersistable_.java`의 `org.hibernate.processor.HibernateProcessor`입니다. 파일명이 아니라 **표기**가 근거입니다. 입력 모델과 도구 판본·생성 명령, 생성 부분과 수동 수정 부분의 조건·고지를 나눠 요청합니다.
+- 04의 별도 18건은 맨 앞의 `grammar_hint`·`antlr_version_hint`로 찾습니다. [ANTLR 4.13.2의 원문](https://github.com/antlr/antlr4/blob/4.13.2/LICENSE.txt)은 해당 코드 재배포 시 소스의 저작권·조건·면책 유지, 바이너리 동봉 자료의 재현, 사전 서면 허가 없는 추천·홍보 제한을 명시합니다. **표지만으로 생성 결과에 이 조건을 적용하지 않습니다.** 문법 저작자·입력 해시와 실제 포함한 도구 코드가 있는지부터 확인합니다.
+
 ### 오프라인 재대조
 
-[12차 조사](permissions.md)의 `build/phase12/41` 보관표와 원장에 맞는 소스 캐시가 필요합니다. 아래 명령은 보관표를 바꾸지 않습니다.
+[12차 조사](permissions.md)의 `build/phase12/41` 보관표와 원장에 맞는 소스·자식 POM 및 부모 POM 캐시가 필요합니다. 다음 명령은 **`build/phase14/53`** 아래에만 표 세 개를 씁니다. 기존 `build/phase13/42`의 `group-evidence.csv`·`no-clue.csv`는 보관본입니다.
 
 ```sh
-mise exec python@3.12.16 -- python -B -m tools.license_groups --repository build/phase3/maven
+mise exec python@3.12.16 -- python -B -m tools.license_groups --repository build/phase3/maven \
+  --parent-repository build/phase7/maven43 --parent-repository build/phase7/maven51
 mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_license_groups.py'
 ```
 
-`build/phase13/42/group-evidence.csv`에서 `phase12_group`별 GAV 수·주석 분류별 파일 수와 병행 요청을 봅니다. `no-clue.csv`에서 같은 번호로 **소스 JAR 해시 → 전체 경로 → 파일 SHA-256**을 찾습니다. `kind`가 `package-info.java`가 아닌 항목이 위 40건입니다. `grammar_hint`와 `antlr_version_hint`는 맨 앞 생성 표지에서만 읽습니다. `cohort=priority`는 **현행** 우선 39개만 가리킵니다. `historical`은 `priority=reconcile`이어도 이전 전용입니다.
+`source-questions.csv`에서 `finding=no-clue`이고 `kind`가 `package-info.java`가 아닌 항목이 위 40건입니다. `cohort=priority`는 **현행** 우선 39개만 가리킵니다. `historical`은 `priority=reconcile`이어도 이전 전용입니다. 기본 JAR·고지 본문·공개판 대조와 태그는 12차 보관표의 근거입니다. `disposition=hold`는 미확인 질문표의 상태이지 [독립된 결정 기록](permissions.md)이 아닙니다.
 
 종료 0은 대조 완료일 뿐입니다. 12차 `review-groups.csv`·`license-evidence.csv` 판본, 소스 원장·캐시 또는 분류 불일치 등으로 실패하면(종료 2) 이전 결과를 쓰지 않습니다. 새로 만든 묶음에 이 번호를 붙이거나 같은 경로·해시가 있다는 이유로 다른 GAV의 회신을 옮기지 않습니다.
 

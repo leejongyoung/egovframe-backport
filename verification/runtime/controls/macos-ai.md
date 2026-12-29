@@ -6,6 +6,44 @@
 
 [추가 진단 #52477356831](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1)은 **133/134**였다. `EgovMarkdownTextExtractorTest.linkPatternsAreLinear` 55행에서 `AssertionFailedError` → `AssertTimeoutPreemptively$ExecutionTimeoutException`이 확인됐다. 이 실행의 단일 호출 제한은 3초다. 연동 두 프로젝트는 미실행이다. 최초 원본의 실패 ID는 여전히 알 수 없다. 다른 세 모듈의 시험 계측을 바꾼 실행이므로 머신 부하나 특정 구현을 원인으로 단정하지 않으며 제한 시간도 연장하지 않는다.
 
+## 14단계 21 · Intel 원본 반복은 미실행
+
+**신규 Intel 실행 0회, HOLD.** 현재 arm64 장비에서 [Intel 전용 명령](ai-timing/intel.py)의 사전 확인과 3회 실행 요청은 모두 시험 시작 전에 종료 2로 거부됐다. 로컬 결과를 Intel 대조군에 넣지 않았다.
+
+| 다시 읽은 자료 | AI core | 링크 제한 3초 | 연동 모듈 |
+| --- | --- | --- | --- |
+| Intel 원본 | 133/134 | 실패 메서드 미상 | 두 프로젝트 미실행 |
+| Intel 파일 처리 대조군 | 134/134 | 미통과 기록 없음 | 57/57·60/60 |
+| Intel 시작 계측 진단 | 133/134 | 55행의 JUnit 시간 초과 신호 | 두 프로젝트 미실행 |
+| 13단계 arm64 원본 | 세 번 모두 134/134 | 신호 없음, 메서드 중앙값 0.496초 | 시험 범위 밖 |
+
+Intel은 세 시도 모두 전체 Maven 종료 1이다. 원본과 진단의 통과 수가 같아도 같은 실패라는 근거는 없다. 12·13단계 arm64의 같은 환경에서 각 3회분 XML을 대조한 결과, 링크 메서드의 중앙값 차이는 −0.022초였다. **Intel에는 비교할 메서드 시간이 없으며** 이 차이로 Intel의 성능이나 실패 원인을 추정할 수 없다.
+
+저장소 루트에서 아래 함수를 정의한다. `--replay`는 보관한 묶음의 이름과 회차 번호를 유지한 폴더를 받는다. `--baseline`은 같은 환경의 다른 묶음과 비교할 때만 쓴다. 첫 명령은 보관본 판독만, 둘째는 이 장비의 실행 조건 확인까지 한다.
+
+```bash
+ai_intel() {
+  mise exec python@3.12.16 -- python -B -m verification.runtime.controls.ai-timing.intel \
+    --original build/phase10/hosted-M3p5dBem/52468091367 \
+    --control build/phase11/hosted-NO5kPZz7/52474598740 \
+    --diagnostic build/phase11/hosted-NO5kPZz7/52477356831 "$@"
+}
+ai_intel --replay build/phase13/17/tmp3jqywh9m --baseline build/phase12/18/tmpr5c48a02
+ai_intel --replay build/phase13/17/tmp3jqywh9m --preflight
+```
+
+**로컬 macOS 15 Intel 실기에서만** 다음 명령을 실행한다. Intel용 Temurin 17.0.21.1+2의 `JAVA_HOME`과 Maven 3.9.16의 `MVN`(`bin/mvn`)을 절대 경로로 내보낸다. 보관 ZIP 외에 `--source`(기본 `build/phase7/source51`), `--repo`(기본 `build/phase7/maven51`), 새 회차를 풀 `build/phase5/runtime/objects.git`이 필요하다.
+
+```bash
+ai_intel --preflight
+ai_intel --runs 3
+```
+
+- `--runs`도 [Intel 사전 확인](premain/intel.py)을 수행한다. arm64·Rosetta·호스팅 러너는 허용하지 않는다. JDK·Maven 버전 확인도 격리하며 시험 제공자와 JaCoCo를 확인한다. AI core에 Mockito 시작 계측이나 다른 시험 패치를 넣지 않는다.
+- 루트와 모듈의 POM·`src` 전체를 원본 해시와 대조한다. [기존 반복 방식](#13단계-17--같은-환경의-회차끼리-비교)대로 원본 134건을 **사전에 정한 2–5회** 직렬 실행한다. 제한 완화·생략·재시도는 없다. 시험 JVM, JDK 경로, 회차별 작업·홈·임시 경로와 XML을 대조한다. 새 `summary.json`은 `build/phase14/21` 아래 별도 폴더에 남긴다.
+- `deadlines`의 `archived.original: null`은 사례 정보가 없다는 뜻이다. `matching_intel_runs`에는 사전 확인을 거친 Intel 묶음이 완전하고 진단에서 신호가 있던 사례에 한해 **같은 메서드·실패 유형·원인·행**이 관측된 회차 번호가 나온다. `[]`는 이번 반복에서 그 신호를 관측하지 못함, `null`은 비교 불가다. `replay_scope: reference-only`는 Intel 재현 판정에서 제외한다.
+- 종료 0은 요청한 판독·사전 확인 성공 또는 해당 묶음 전 회차 통과, 1은 묶음 내 미통과·Maven 실패, 2는 실기 부재·입력 불일치·불완전한 회차 등이다. 종료 0도 최초 실패 해결이나 배포 승인이 아니다.
+
 ## 시간을 재는 네 메서드
 
 [Beta-2 원본](https://github.com/eGovFramework/egovframe-runtime/tree/617153f5854ed707b93a3783f2b95743035460b1/AI/org.egovframe.rte.ai.core/src/test/java/org/egovframe/rte/ai/core)에서 `assertTimeoutPreemptively`를 쓰는 곳이다. 마지막 열은 [8단계 기본 시험](../line51.md)의 별도 macOS **aarch64** JDK 17.0.21.1 XML에 남은 메서드 전체 시간이다. 모두 통과했으며 Intel 측정치가 아니다.

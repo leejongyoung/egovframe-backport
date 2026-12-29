@@ -10,6 +10,29 @@
 
 같은 권고라도 두 계열의 근거를 합치지 않는다. 공통 31건은 두 번, 두 번째 계열만 대상인 7건은 한 번 센다. [Boot](boot.md), [이전 권고](../advisories/prior.csv), [공식 조치 이력](../history/official.csv)은 이 집계에 포함하지 않는다.
 
+## 14차 · 센터가 조치를 공지한 항목과 독립 승인이 있는가
+
+**2026-12-29 · 보관본 오프라인 대조.** 기존 38개 번호의 69행 중 Spring 공개 수정판 릴리스에 번호가 한 번이라도 나온 **53행**을 포함해, 같은 실행환경의 [센터 배포 공지](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)와 [FAQ](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944) 조치 목록에 실린 행은 각각 **0행**이었다. 센터 릴리스 본문의 번호 언급과 독립 승인 이력도 없었다. **목록에 없다는 사실은 미조치를 뜻하지 않는다.** 배포물 반영은 69행 모두 미확인, 두 계열과 `egov.3`은 HOLD다.
+
+| Spring 제품 | 4.3.2 / Beta-2 대상 | OSS 릴리스 언급 전체 / 일부 / 없음 | 센터 공지 / FAQ / 릴리스 | 독립 승인 |
+| --- | ---: | ---: | ---: | ---: |
+| Framework | 16 / 19 | 23 / 0 / 12 | 0 / 0 / 0 | 0 / 35 |
+| Integration | 11 / 15 | 24 / 2 / 0 | 0 / 0 / 0 | 0 / 26 |
+| Security | 4 / 4 | 4 / 0 / 4 | 0 / 0 / 0 | 0 / 8 |
+
+```sh
+python3 -m tools.review_routes --input build/phase9/38/public-spring.json \
+  --repository build/phase3/maven --repository build/phase10/24 \
+  --vendor-data build/phase13/45/vendor.json \
+  --center-html build/phase8/13/notice.html build/phase8/13/faq.html \
+  --output build/phase14/55/routes.csv
+```
+
+- `--center-html`은 보관한 `--vendor-data`와 함께 쓴다. 이번 입력은 [센터 원문 두 건의 해시](../history/reconciliation.md#센터-본문이-바뀌었는지-확인하기)와 아래 13차 공급자 자료의 해시가 각각 같았다. 새 원격 조회나 이후 정정 여부 확인은 아니다.
+- `notice_action`·`faq_action`은 `(line, cve)`가 해당 상세 목록에 있으면 제품까지 대조해 차수를 적고, 없으면 `not-listed`로 표시한다. 설명 속 인용과 다른 계열의 조치 내역은 제외한다. 원문별 `notice_sha256`·`faq_sha256`을 함께 남긴다. 목록 누락·표기 건수 불일치·제품 불일치는 대조를 중단한다.
+- `oss_mention_scope`는 권고가 명시한 공개판 중 번호를 언급한 릴리스가 전체(`all`), 일부(`some`), 없음(`none`) 중 어디에 해당하는지 표시한다. 같은 계열 구독 수정판은 모두 공개 문서 목록에 있었지만, 이는 센터 조치나 사용 권한의 증거가 아니다.
+- `decision_source`는 69행 모두 비어 있고 `source_relation=absent`다. `history_problem`이 없어도 `independent_review=pending`이면 독립 승인 근거가 없다. 공급자 자료로 담당자 결정이나 승인 기록을 채우지 않는다.
+
 ## 13차 · 공급자 릴리스에서 번호를 찾을 수 있는가
 
 **2026-12-29 · 기존 38개 번호, 69행 한정.** Spring 권고에 적힌 공개 수정판 중 한 판 이상에서 해당 번호를 언급한 릴리스 본문은 **53행**에 연결됐다. 센터 [4.3.2-Final](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v4.3.2-Final)과 [5.1.0-Beta-2](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)의 릴리스 본문에는 **0행**이었다. 두 센터 릴리스의 게시일은 11월 17일(UTC)로 [권고 공개일](../advisories/evidence.md)보다 이르다. **번호가 없어도 미반영으로 판정하지 않는다. 언급이 있어도 센터판이나 실제 배포물의 수정 반영은 입증되지 않는다.** 69행 모두 `remediation=unverified`이며 두 계열과 `egov.3`은 HOLD다.

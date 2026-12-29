@@ -23,3 +23,51 @@ python3 -m unittest discover -s tests -p 'test_metadata.py'
 `total`은 검사 대상 수, `jar`·`bom`은 원장 기준 유형별 수, `match`·`failed`는 일치·실패한 POM 수입니다. 근거 목록 오류는 캐시 검사 전에 중단합니다. 캐시 오류는 좌표순으로 각 POM의 첫 실패 사유를 표준 오류에 출력하고 다음 좌표를 계속 검사합니다. 모두 일치하면 종료 코드 `0`, 근거·캐시 불일치나 누락은 `1`, 인자 오류는 `2`입니다. 캐시 누락은 공식 저장소의 파일 부재를 뜻하지 않습니다.
 
 검사 범위는 위 릴리스의 정적 선언입니다. 속성 치환, 프로필, 외부 부모나 Maven 유효 모델을 해석하지 않으며 서명·재배포 권한·실제 설치 버전을 입증하지 않습니다. 차이가 나면 원본과 원장을 보존하고 [캐시 재확인 절차](../upstream/cache.md)에 따라 출처를 확인합니다.
+
+## Phase 14 · 47 — 실행환경 JAR 안에서 달라진 파일
+
+2026-12-29 KST · **센터와 두 로컬 빌드의 내장 `pom.xml`·`pom.properties`는 대조 가능한 원본 58개 좌표에서 각각 모두 일치했습니다.** 4.3.2에서 달라진 메타데이터는 `META-INF/MANIFEST.MF` 하나뿐입니다. Linux Beta-2에서는 이 파일도 일치하지만 전체 JAR 해시는 하나도 같지 않습니다. 두 계열과 `egov.3`은 **HOLD**입니다.
+
+위의 관리 POM 334개와 다른 집합입니다. [실행환경 원장](build-inputs.json)의 기본 JAR 59개를 [4.3.2 원본·파생 반복](reproduction43.md)과 [Beta-2 Linux 독립 컴파일](reproduction51.md)에 대조했습니다. 표의 센터 열은 **센터 ↔ A, 센터 ↔ B 각각**의 결과입니다. 두 번을 합산하지 않았습니다.
+
+| 입력 | 생성 / 대상(각 회) | 센터와 매니페스트 일치 | 센터와 내장 POM / 속성 파일 일치 | 센터와 JAR 전체 일치 | A ↔ B 메타데이터 일치 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4.3.2 원본 | 27/28 | 0/27 | 27/27 · 27/27 | 0/27 | 27/27 |
+| 4.3.2 Validation 재조립 **파생본** | 28/28 | 0/28 | 28/28 · 28/28 | 0/28 | 28/28 |
+| 5.1.0-Beta-2 Linux 원본 | 31/31 | 31/31 | 31/31 · 31/31 | 0/31 | 31/31 |
+
+4.3.2 원본은 양쪽 모두 `org.egovframe.rte:org.egovframe.rte.ptl.mvc:4.3.2`가 미생성입니다. 이 좌표에는 센터 관측값만 남기고 대조 결과를 `null`로 표시합니다. 파생본의 MVC로 빈칸을 채우지 않습니다. 원본 Validation 0.9 역시 **클래스가 없는 JAR**으로, 내장 Maven 파일 일치가 소스 복원의 근거는 아닙니다.
+
+### 매니페스트의 실제 차이
+
+세 유형 모두 첫 줄은 `Manifest-Version: 1.0`입니다. 나머지 줄은 파일에 적힌 순서입니다. 주 절 뒤의 별도 항목에는 차이가 없었습니다.
+
+| 관측 대상 | 첫 줄 다음 속성 순서와 값 | 비압축 SHA-256 앞 12자리 |
+| --- | --- | --- |
+| 센터 59개 및 Linux Beta-2 A·B | `Created-By: Maven JAR Plugin 3.4.1` → `Build-Jdk-Spec: 17` | `e1f972283104` |
+| 4.3.2 A·B, 0.9 제외(원본 26개·파생 27개씩) | `Java-Version: 8` → `Build-Jdk-Spec: 1.8` → `Created-By: Maven JAR Plugin 3.5.0` | `d06b99b1ba26` |
+| 4.3.2 A·B의 Validation 0.9(원본·파생) | `Build-Jdk-Spec: 1.8` → `Created-By: Maven JAR Plugin 3.5.0` | `1acc40462be0` |
+
+따라서 4.3.2에서는 공통 두 속성의 **값과 상대 순서**가 모두 다릅니다. `Java-Version` 추가는 0.9를 제외한 모듈에서만 관측했습니다. [플러그인 대조](manifest-build.md)처럼 이 문자열만으로 센터의 Maven 본체 버전이나 실제 컴파일러를 특정할 수 없습니다. [ZIP 시각·순서·권한](reproducibility.md)이나 클래스·리소스는 이 메타데이터 비교 대상이 아닙니다.
+
+### 같은 입력으로 좌표별 확인
+
+저장소 루트에서 아래 보관 경로를 사용하거나 같은 형식의 별도 실행 폴더를 지정합니다. 파일을 다시 포장하거나 원본·기존 결과를 덮어쓰지 않습니다. 파생 실험을 제외하려면 `--overlay43`만 생략합니다.
+
+```sh
+pair=build/phase14/14/run-aO1KCGvR
+mkdir -p build/phase14/47
+out=$(mktemp -d build/phase14/47/run-XXXXXXXX)
+mise exec python@3.12.16 -- python -B -m tools.jar_metadata \
+  --repository build/phase7/center --line43 "$pair/original" --overlay43 "$pair/overlay" \
+  --linux51 build/phase13/34/jar-oxpocctr --output "$out/report.json" --strict
+```
+
+- **입력 확인:** 센터는 원장 크기·SHA-256, 로컬은 반복 기록과 실제 JAR을 대조합니다. Linux는 `compile` 기록과 두 컨테이너의 ID·목표 실행 로그를 확인합니다. 단순 재포장 기록은 받지 않습니다. 파생본은 원본의 소스 아카이브·초기 캐시 지문·빌드 설정과 연결하되 별도 집계합니다.
+- **파일 확인:** `line43`·`overlay43`·`linux51`의 `modules` 아래에 `groupId:artifactId:version`별 `inputs`와 `pairs`가 있습니다. `inputs`는 `center`·`a`·`b`의 전체 SHA-256과 메타데이터 경로별 비압축 SHA-256, 매니페스트의 주 속성·순서, Maven 좌표 판정을 담습니다. `META-INF/maven/<groupId>/<artifactId>/`의 `pom.xml`은 같은 파일 안의 부모 좌표 상속을, `pom.properties`는 플러그인이 기록한 리터럴 좌표 세 줄을 확인합니다. 별도 부모 파일을 읽지 않습니다.
+- **차이 판독:** `pairs.center_a`·`center_b`·`a_b`의 `left_only`·`right_only`·`changed`는 경로별 차이입니다. `main_changes`는 줄 이음을 복원한 주 속성의 값 차이와 추가·삭제, `common_order_changed`는 공통 속성의 상대 순서, `sections_changed`는 주 절 뒤 바이트의 차이입니다. 빌드 사용자 등 임의 값은 해시로만 표시합니다. 줄바꿈·주석·공백 차이도 원본 파일 해시에서 제외하지 않습니다.
+- **종료:** 기본 `0`은 대조 완료입니다. `--strict`는 미생성, 필수 메타데이터 누락, 좌표 또는 메타데이터 바이트 불일치가 있으면 `1`입니다(위 실행은 `1`). 입력·기록·출력 경로 오류는 `2`입니다. 전체 JAR 일치, 시험, 서명 및 배포 승인은 별도 판정입니다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_jar_metadata.py'
+```

@@ -23,23 +23,25 @@ docker pull maven:3.9.16-eclipse-temurin-8@sha256:0f402712b7a469189cfea5ec69cdca
 
 ### 새 실행과 기준 실행을 한 번에 대조
 
-[자동 대조](automation.py)는 기존 실험 폴더를 읽기 전용 기준으로 삼는다. 조립본 대조용 `build/phase7/center`도 필요하다. 아래 예시의 `build/phase9/03`에는 `spring-modules-validation-0.9.jar`와 `receipt.json`이 있다.
+[자동 대조](automation.py)는 **Phase 13의 실험 폴더**를 읽기 전용 기준으로 삼는다. 조립본 대조용 `build/phase7/center`도 필요하다. 아래 예시의 `build/phase9/03`에는 `spring-modules-validation-0.9.jar`와 `receipt.json`이 있다.
 
 ```bash
 mise exec python@3.12.16 -- python -B -m verification.runtime.services.automation \
-  build/phase12/13/services-hjvbx333 --assembly build/phase9/03
+  build/phase13/13/services-90v6_vsd --assembly build/phase9/03 --case-ids
 ```
 
-`build/phase13/13/services-*`에 새 사본을 준비하고 아래의 단독 실행과 같은 시험 수정안과 서버를 사용한다. 두 실행의 로그·XML·준비 기록을 [사례별로 다시 판정](repeat.py)한 뒤 모듈별 `target/classes`와 `target/test-classes`의 `.class` 경로와 SHA-256을 비교한다. `clean test` 출력이며 배포 JAR이나 센터판과의 비교가 아니다. 새 폴더의 `comparison.json`과 표준 출력에서 다음을 구분한다.
+`build/phase14/15/services-*`에 새 사본을 준비하고 아래의 단독 실행과 같은 시험 수정안과 서버를 사용한다. 두 실행의 로그·XML·준비 기록을 [사례별로 다시 판정](repeat.py)한 뒤 모듈별 `target/classes`와 `target/test-classes`의 `.class` 경로와 SHA-256을 비교한다. `clean test` 출력이며 배포 JAR이나 센터판과의 비교가 아니다. 새 폴더의 `comparison.json`과 표준 출력에서 다음을 구분한다.
 
 - `runs[].full_inventory`와 `windows_only_skips`: [같은 실행의 기본 사례 1,957개와 조건부 건너뜀](../tests43.md#1957건을-한-실행-안에서-다시-판정하기--phase-13-13)을 각각 확인한다. 두 값이 참이어도 전체 통과가 아니다. XML의 OS·아키텍처·Java 버전은 두 실행에서 모두 같아야 한다.
-- `runs[].lifecycle`: Maven 전후 서버와 네트워크 보유 컨테이너의 ID·격리 점검 및 종료 후 정리 확인. Phase 10의 기록은 `null`, Phase 12의 `removal_order`는 `null`이다. 새 실행은 ID별 제거 기록까지 필요하다.
+- `--case-ids`를 붙이면 `case_groups`에 한쪽 이상에서 보고한 모든 ID를 기준(`before`)과 비교 대상(`after`)의 결과별로 묶는다. `absent`는 해당 실행에 보고되지 않았다는 뜻이다. 두 실행의 합집합으로 `full_inventory`를 판정하지 않는다.
+- `runs[].skip_reasons`의 `windows-required`는 Linux에서 [Windows 전용 사례](../windows/line43.md)의 JUnit 조건 미충족을 확인한 경우다. 근거가 부족하면 `unverified`로 남긴다. `skip_reason_changes`가 있으면 결과 건수가 같아도 재현으로 인정하지 않는다.
+- `runs[].lifecycle`: Maven 전후 서버와 네트워크 보유 컨테이너의 ID·격리 점검 및 종료 후 정리 확인. Phase 10의 기록은 `null`, Phase 12의 `removal_order`는 `null`이다. Phase 13과 새 실행 모두 ID별 역순 제거까지 확인하고 접두사와 컨테이너 ID를 공유하지 않아야 `isolated_repeat=true`다. 이 값만으로 시험 통과나 결과 일치를 뜻하지 않는다.
 - `class_changes`: 경로별 이전/이후 해시(`null`은 해당 경로 없음). `paired_match`는 기존 `reproducible`과 클래스 일치가 모두 참일 때만 참이다.
 - `paired_match`와 `both_complete`가 모두 참이면 종료 0, 차이가 있거나 건너뜀 등 미통과가 있으면 1, 준비·격리·정리 또는 근거 오류는 2다. Maven 자체의 종료 코드와 다르다.
 
 Docker를 실행하지 않고 보관된 두 실험만 대조하려면 `--assembly build/phase9/03` 대신 `--against build/phase10/services-GTnJkDkc`처럼 다른 실험 폴더를 지정한다. 기존 파일에 쓰지 않고 결과를 표준 출력으로만 보낸다.
 
-**보관분 대조 결과**: 위 두 Phase 10 실행에서 제품·시험 클래스 1,411개의 경로와 해시가 같았다. `paired_match=true`지만 두 실행 모두 4건을 건너뛰어 `both_complete=false`, 종료 1이었다. 당시 두 실행의 `lifecycle`은 모두 `null`이다. 새 서버의 준비·격리·정리 관측값이 아니다.
+**[Phase 12 → 13 보관분 대조 결과](../tests43.md#phase-14-15--직전-서비스-대조군과-비교)**: 제품·시험 클래스 1,411개와 사례 1,957개의 결과가 같았다. `paired_match=true`지만 두 실행 모두 4건을 건너뛰어 `both_complete=false`, 종료 1이었다. Phase 12에는 제거 순서가 없어 `isolated_repeat=false`다. 새 서버의 준비·격리·정리 관측값이 아니다.
 
 ### 기준 실행을 별도로 만들 때
 
@@ -70,7 +72,7 @@ python3 -m verification.runtime.services.repeat build/phase10/services-GTnJkDkc 
 bash verification/runtime/services/run.sh SOURCE REPO OUTPUTDIR [artifactId ...]
 ```
 
-- 세 경로 모두 **절대 경로**로 지정하고 서로 겹치지 않게 한다. 저장소 안에서는 `build/phase13/13/` 또는 이전의 `build/phase10/`, `build/phase12/13/` 아래에서만 실행한다. 쉼표·큰따옴표·줄바꿈은 사용할 수 없다.
+- 세 경로 모두 **절대 경로**로 지정하고 서로 겹치지 않게 한다. 저장소 안에서는 `build/phase14/15/` 또는 이전의 `build/phase10/`, `build/phase12/13/`, `build/phase13/13/` 아래에서만 실행한다. 쉼표·큰따옴표·줄바꿈은 사용할 수 없다.
 - `SOURCE`는 `target`이 없는 새 4.3.2 시험 사본, `REPO`는 오프라인 의존성과 Surefire JUnit 4 제공자를 갖춘 별도의 쓰기 가능한 캐시 사본이다. 둘 다 변경되므로 원본·공용 캐시·사용자 홈을 지정하지 않는다. `run.sh`는 조립이나 시험 수정안을 적용하지 않는다.
 - `OUTPUTDIR`의 상위 폴더만 미리 만든다. 출력 폴더가 이미 있으면 중단한다. 소스와 결과를 옮기기 전에 판정한다. `SOURCE`의 실제 절대 경로를 컨테이너에서도 그대로 사용해 모듈별 `target/surefire-reports/TEST-*.xml`의 `basedir`를 대조할 수 있다.
 - 모듈을 생략하면 전체를 실행한다. 선별 실행은 예를 들어 위 세 경로 뒤에 `org.egovframe.rte.fdl.access org.egovframe.rte.psl.reactive.redis`를 붙인다. `-pl`과 `-am`으로 의존 모듈도 포함하고 네 서버 모두 준비한다. 선별 결과는 전체 판정에 합산하지 않는다.

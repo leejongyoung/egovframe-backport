@@ -1,6 +1,7 @@
 """4.3.2 서비스 대조군의 두 독립 실행을 사례별로 비교한다."""
 
 import argparse
+from collections import defaultdict
 import hashlib
 import json
 from pathlib import Path
@@ -20,10 +21,14 @@ WINDOWS = frozenset(f'{PACKAGE}:{WINDOWS_CLASS}#{method}' for method in WINDOWS_
 
 def case_inventory(cases, platform, assumptions):
     digest = hashlib.sha256('\n'.join(sorted(cases)).encode()).hexdigest()
-    skipped = {key for key, outcome in cases.items() if outcome == 'skipped'}
+    skipped = sorted(key for key, outcome in cases.items() if outcome == 'skipped')
+    # 입력 지문을 확인한 Windows 전용 메서드에서만 Assume 메시지를 OS 조건으로 해석한다.
+    linux = platform['os.name'] == 'Linux'
+    reasons = {key: 'windows-required' if linux and key in WINDOWS and key in assumptions else 'unverified'
+               for key in skipped}
     return {'case_ids_sha256': digest, 'full_inventory': len(cases) == 1957 and digest == CASE_IDS,
-            'platform': platform, 'skipped': sorted(skipped),
-            'windows_only_skips': platform['os.name'] == 'Linux' and skipped == WINDOWS == assumptions}
+            'platform': platform, 'skipped': skipped, 'skip_reasons': reasons,
+            'windows_only_skips': linux and reasons.keys() == WINDOWS == assumptions}
 
 
 def read_json(path):
@@ -95,19 +100,20 @@ def changes(left, right):
             if left.get(key) != right.get(key)}
 
 
-def compare(first, second):
+def compare(first, second, *, case_ids=False):
     if (first / 'input/source43').samefile(second / 'input/source43'):
         raise ValueError('서로 다른 실행 사본 필요')
-    result = compare_runs(execution(first.resolve()), execution(second.resolve()))
+    result = compare_runs(execution(first.resolve()), execution(second.resolve()), case_ids=case_ids)
     left, right = result['runs']
     if left['platform'] != right['platform']:
         raise ValueError('두 실행의 OS·아키텍처·JDK 불일치')
     result['both_complete'] &= all(run['full_inventory'] for run in result['runs'])
-    result['reproducible'] &= left['windows_only_skips'] == right['windows_only_skips']
+    result['skip_reason_changes'] = changes(left['skip_reasons'], right['skip_reasons'])
+    result['reproducible'] &= not result['skip_reason_changes']
     return result
 
 
-def compare_runs(first, second):
+def compare_runs(first, second, *, case_ids=False):
     a, inputs_a, projects_a, cases_a = first
     b, inputs_b, projects_b, cases_b = second
     if a['finished'] == b['finished'] or a['log_sha256'] == b['log_sha256']:
@@ -116,18 +122,26 @@ def compare_runs(first, second):
     cases = changes(cases_a, cases_b)
     same = (inputs_a == inputs_b and not projects and not cases and
             all(a[key] == b[key] for key in ('missing', 'totals', 'build', 'exit_code', 'complete')))
-    return {'runs': [a, b], 'source_sha256': runtime.SERVICE_INPUTS, 'assembly_equal': inputs_a == inputs_b,
-            'project_changes': projects, 'case_changes': cases, 'reproducible': same,
-            'both_complete': a['complete'] and b['complete']}
+    result = {'runs': [a, b], 'source_sha256': runtime.SERVICE_INPUTS, 'assembly_equal': inputs_a == inputs_b,
+              'project_changes': projects, 'case_changes': cases, 'reproducible': same,
+              'both_complete': a['complete'] and b['complete']}
+    if case_ids:
+        groups = defaultdict(list)
+        for key in sorted(cases_a.keys() | cases_b.keys()):
+            groups[cases_a.get(key, 'absent'), cases_b.get(key, 'absent')].append(key)
+        result['case_groups'] = [{'before': before, 'after': after, 'count': len(ids), 'ids': ids}
+                                 for (before, after), ids in sorted(groups.items())]
+    return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('first', type=Path)
     parser.add_argument('second', type=Path)
+    parser.add_argument('--case-ids', action='store_true', help='결과 조합별로 보고된 모든 사례 ID 포함')
     args = parser.parse_args(argv)
     try:
-        result = compare(args.first, args.second)
+        result = compare(args.first, args.second, case_ids=args.case_ids)
     except (OSError, ValueError, ET.ParseError, KeyError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=False, indent=2))

@@ -16,7 +16,7 @@ from verification.maven.run import VERSION
 
 class CandidateTests(unittest.TestCase):
     def setUp(self):
-        scratch = catalog.ROOT / 'build/phase13/55'
+        scratch = catalog.ROOT / 'build/phase14/51'
         scratch.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(tmp.cleanup)
@@ -91,6 +91,8 @@ class CandidateTests(unittest.TestCase):
         self.assertIn('미대조(`--starters`)', new)
         self.assertNotIn('포털', old)
         self.assertIn('미대조(`--portal`)', new)
+        self.assertIn('영속 DB 전환·복원 미대조(`--persistence`)', new)
+        self.assertEqual(text.count('원본 JAR 재현 미대조로 배포 차단'), 2)
 
     def portal(self):
         return dict(revision=candidate.starter_run.REVISION, starters='run-a', runs=[
@@ -138,6 +140,50 @@ class CandidateTests(unittest.TestCase):
         self.output.write_bytes(b'previous')
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
             candidate.main(['--input', str(self.source), '--portal', str(folder), '--output', str(self.output)])
+        self.assertEqual(error.exception.code, 2)
+        self.assertEqual(self.output.read_bytes(), b'previous')
+
+    def test_persistence_is_scoped_to_beta_and_cannot_replace_other_evidence(self):
+        self.complete_run()
+        portal = self.source.parent / 'run-portal'
+        evidence = self.portal()
+        hashes = {row['phase']: row['war_sha256'] for row in evidence['runs']}
+        engines = [dict(engine=name, version='1', passed=True, restored=True, stages=['before', 'switch', 'restore'])
+                   for name in ('postgres', 'mysql', 'mariadb')]
+        args = ['--input', str(self.source), '--portal', str(portal), '--persistence', str(self.source.parent / 'db'),
+                '--output', str(self.output), '--strict']
+        for count in (2, 3):
+            proof = dict(run=portal.name, war_sha256=hashes, engines=engines[:count], complete=count == 3, release='HOLD')
+            with self.subTest(count=count), patch.object(candidate.portal_run, 'verify', return_value=evidence), \
+                    patch.object(candidate.persistent_run, 'verify', return_value=proof), redirect_stdout(io.StringIO()):
+                self.assertEqual(candidate.main(args), 1)
+                old, new = self.output.read_text(encoding='utf-8').split('## 5.1.0-Beta-2')
+                self.assertNotIn('영속 DB', old)
+                self.assertIn(f'영속 DB 전환·복원 통과: {count}/3', new)
+                if count == 2:
+                    self.assertIn('영속 DB 전환·복원 미대조 — MariaDB', new)
+                else:
+                    self.assertNotIn('영속 DB 전환·복원 미대조', new)
+                self.assertIn('미대조(`--starters`)', new)
+                self.assertIn('원본 JAR 재현 미대조로 배포 차단', new)
+                self.assertIn('이식 패치와 독립 검토 승인 없음', new)
+                self.output.unlink()
+
+    def test_persistence_requires_same_portal_and_does_not_overwrite_evidence(self):
+        portal = self.source.parent / 'run-portal'
+        db = self.source.parent / 'db'
+        db.mkdir()
+        self.output.write_bytes(b'previous')
+        args = ['--input', str(self.source), '--persistence', str(db)]
+        for extra, target in (([], self.output), (['--portal', str(portal)], db / 'report.md')):
+            with self.subTest(extra=extra), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                candidate.main([*args, *extra, '--output', str(target)])
+            self.assertEqual(error.exception.code, 2)
+        self.assertFalse((db / 'report.md').exists())
+        with patch.object(candidate.portal_run, 'verify', return_value=self.portal()), \
+                patch.object(candidate.persistent_run, 'verify', return_value=dict(run=portal.name, war_sha256={})), \
+                redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            candidate.main([*args, '--portal', str(portal), '--output', str(self.output)])
         self.assertEqual(error.exception.code, 2)
         self.assertEqual(self.output.read_bytes(), b'previous')
 
@@ -328,14 +374,24 @@ class CandidateTests(unittest.TestCase):
                   'root_pom_sha256': release['sha256'], 'modules': [vars(root), vars(module)],
                   'summary': rebuild_report.summary([root, module])}
         pins = {module.gav: pin}
-        totals, missing = candidate.rebuild_summary(record, release, pins)
-        self.assertEqual((totals['compared'], missing), (0, [module.gav]))
+        totals, blocked = candidate.rebuild_summary(record, release, pins)
+        self.assertEqual((totals['compared'], blocked), (0, {module.gav: 'target 누락'}))
         module.target = dict(path='target/' + pin.relative.name, sha256=pair['rebuilt']['sha256'],
                              bytes=pair['rebuilt']['bytes'])
         module.binary = pair
         record['summary'] = rebuild_report.summary([root, module])
-        totals, _ = candidate.rebuild_summary(record, release, pins)
+        totals, blocked = candidate.rebuild_summary(record, release, pins)
         self.assertEqual((totals['bytecode_match'], totals['identical']), (1, 0))
+        self.assertEqual(blocked, {module.gav: '전체 SHA-256 불일치'})
+        with patch.object(candidate, 'rebuilds', return_value={record['tag']: (totals, blocked)}), \
+                redirect_stdout(io.StringIO()) as output:
+            code = candidate.main(['--input', str(self.source), '--output', str(self.output), '--strict'])
+        self.assertEqual(code, 1)
+        self.assertIn('4.3.2 · 원본 JAR 배포 차단 1/1', output.getvalue())
+        old, new = self.output.read_text(encoding='utf-8').split('## 5.1.0-Beta-2')
+        self.assertIn(f'| `{module.gav}` | 전체 SHA-256 불일치 |', old)
+        self.assertIn('실행환경: 원본 JAR 배포 차단 1/1', old)
+        self.assertNotIn(module.gav, new)
         with self.assertRaisesRegex(ValueError, '범위 불일치'):
             candidate.rebuild_summary(record, release, {**pins, 'org.egovframe.rte:extra:4.3.2': pin})
         with self.assertRaisesRegex(ValueError, '커밋'):
@@ -346,6 +402,20 @@ class CandidateTests(unittest.TestCase):
         pair['identical'] = True
         with self.assertRaisesRegex(ValueError, '결과 불일치'):
             candidate.rebuild_summary(record, release, pins)
+        module.target.update(sha256=pin.sha256, bytes=pin.size)
+        module.binary = None
+        module.official['status'] = 'cache-missing'
+        record['summary'] = rebuild_report.summary([root, module])
+        _, blocked = candidate.rebuild_summary(record, release, pins)
+        self.assertEqual(blocked, {module.gav: '센터 JAR 미대조'})
+        module.official['status'] = 'verified'
+        with self.assertRaisesRegex(ValueError, '결과 불일치'):
+            candidate.rebuild_summary(record, release, pins)
+        (self.source / 'rebuilt').write_bytes((self.source / 'official').read_bytes())
+        module.binary = jar_compare.compare(self.source / 'official', self.source / 'rebuilt')
+        record['summary'] = rebuild_report.summary([root, module])
+        totals, blocked = candidate.rebuild_summary(record, release, pins)
+        self.assertEqual((totals['identical'], blocked), (1, {}))
 
     def test_identical_dependency_change_in_both_tools_does_not_match_an_old_sbom(self):
         self.complete_run()

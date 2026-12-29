@@ -44,13 +44,19 @@ RESOURCES = {
 }
 
 
-def hosted(path, *, control=False):
+def hosted(path, variant):
     pins = native_compare.sources()
-    record = receipt_archive.approved('52474598740' if control else '52477356831', '1', pins)
-    job = record['jobs'][record['variant'] + '-windows-line43-1']
+    pin = native_compare.DIAGNOSTIC if variant == 'diagnostic' else native_compare.RUNS[variant]
+    record = receipt_archive.approved(pin['id'], pin['attempt'], pins)
+    job = record['jobs'][f"{variant}-windows-line43-{pin['attempt']}"]
     summary, data = receipt_archive.read_job(path, record, job, pins['line43'])
     projects = summary['projects']
-    diagnostic = None if control else data.pop('diagnostic')
+    result = dict(evidence='archived-windows-x64', run=record['run'], attempt=record['attempt'],
+                  commit=pins['line43']['commit'], zip_sha256=job['zip_sha256'], exit_code=job['maven_exit'],
+                  projects={name: projects[name] for name in PROJECTS}, cases=None)
+    if variant == 'original':
+        return result  # 원본 ZIP에는 메서드 목록이 없다.
+    diagnostic = data.pop('diagnostic') if variant == 'diagnostic' else None
     native_compare.check_cases(data, projects, 'windows', 'line43', native_compare.patches('line43'))
     cases = {}
     for issue in data['issues']:
@@ -61,20 +67,29 @@ def hosted(path, *, control=False):
                 issue['line'] != METHODS[method] or issue['status'] != 'error' or
                 issue['type'] != 'org.springframework.jdbc.BadSqlGrammarException' or
                 issue['cause'] != 'org.hsqldb.HsqlException' or
-                not control and diagnostic[method] != ['sql-execute']):
+                variant == 'diagnostic' and diagnostic[method] != ['sql-execute']):
             raise ValueError('Windows 삽입 오류 근거 불일치')
-        cases[method] = dict(status='error', line=issue['line'], stage=None if control else 'sql-execute',
+        cases[method] = dict(status='error', line=issue['line'], stage='sql-execute' if diagnostic else None,
                              sqlstate=None, vendor=None, readback=None)
     if cases.keys() != METHODS.keys():
         raise ValueError('Windows 삽입 오류 누락')
-    return dict(evidence='archived-windows-x64', run=record['run'], attempt=record['attempt'],
-                commit=pins['line43']['commit'], zip_sha256=job['zip_sha256'], exit_code=job['maven_exit'],
-                projects={name: projects[name] for name in PROJECTS}, cases=cases)
+    result['cases'] = cases
+    return result
 
 
-def insert_marker(case, method, status):
-    markers = [line for node in case.iterfind('system-err') for line in (node.text or '').splitlines()
-               if 'EGOV_SQL' in line]
+def archives(paths):
+    runs = {variant: hosted(path, variant)
+            for variant, path in zip(('original', 'control', 'diagnostic'), paths, strict=True)}
+    # 원본의 집계 일치와 나머지 두 실행에서 확인한 사례 ID 일치를 구분한다.
+    if any(run['commit'] != COMMIT or run['projects'][DATA] != runs['original']['projects'][DATA]
+           for run in runs.values()):
+        raise ValueError('Windows Data Access 원본·집계 불일치')
+    return dict(runs=runs, control_diagnostic_error_ids=[f'{SUITE}#{name}' for name in METHODS],
+                native_repeat=None, decision='HOLD')
+
+
+def insert_marker(lines, method, status):
+    markers = [line for line in lines if 'EGOV_SQL' in line]
     if not markers:
         return None
     if len(markers) != 1 or status != 'error':
@@ -86,6 +101,32 @@ def insert_marker(case, method, status):
     if vendor is not None and not -(2**31) <= vendor < 2**31:
         raise ValueError('JDBC 오류 번호 범위 초과')
     return dict(sqlstate=None if match[2] == '-' else match[2], vendor=vendor)
+
+
+def observation(case, method, status, replay):
+    lines = [line for node in case.iterfind('system-err') for line in (node.text or '').splitlines()
+             if any(tag in line for tag in ('EGOV_INSERT', 'EGOV_SQL', 'EGOV_READBACK'))]
+    insert = insert_marker(lines, method, status)
+    readback = f'EGOV_READBACK {method}'
+    result = dict(status=status, insert=insert, readback=None)
+    # 과거 단건 XML에서는 삽입 반환 여부를 소급하지 않는다.
+    if replay or any('EGOV_INSERT' in line for line in lines):
+        start, returned = f'EGOV_INSERT {method} start', f'EGOV_INSERT {method} returned'
+        stages = [start, returned, readback]
+        if insert:
+            if len(lines) != 2 or lines[0] != start:
+                raise ValueError('삽입 예외 표식 순서 불일치')
+        elif (lines != stages[:len(lines)] or (status == 'passed') != (lines == stages)
+              or (status == 'skipped' and lines)):
+            raise ValueError('삽입·조회 표식 순서 또는 결과 불일치')
+        result['insert_status'] = 'returned' if returned in lines else status if lines else None
+    elif not insert and lines not in ([], [readback]):
+        raise ValueError('조회 단언 표식·사례 불일치')
+    if any('EGOV_READBACK' in line for line in lines):
+        if status != 'passed' or lines[-1] != readback:
+            raise ValueError('조회 단언 표식·사례 불일치')
+        result['readback'] = '8/8'
+    return result
 
 
 def sql_report(xml, exit_code, *, replay=False):
@@ -102,14 +143,7 @@ def sql_report(xml, exit_code, *, replay=False):
                 or len(outcomes) > 1 or (outcomes and outcomes[0] not in ('failure', 'error', 'skipped'))):
             raise ValueError('사례·상태·재시도 불일치')
         status = outcomes[0] if outcomes else 'passed'
-        markers = [line for node in case.iterfind('system-err') for line in (node.text or '').splitlines()
-                   if 'EGOV_READBACK' in line]
-        if markers and (status != 'passed' or markers != ['EGOV_READBACK ' + method]):
-            raise ValueError('조회 단언 표식·사례 불일치')
-        if replay and status == 'passed' and not markers:
-            raise ValueError('조회 단언 근거 누락')
-        cases[method] = dict(status=status, insert=insert_marker(case, method, status),
-                             readback='8/8' if markers else None)
+        cases[method] = observation(case, method, status, replay)
     counts = {field: sum(c['status'] == status for c in cases.values())
               for field, status in [('errors', 'error'), ('failures', 'failure'), ('skipped', 'skipped')]}
     if (cases.keys() != METHODS.keys() or suite.get('tests') != str(len(cases))
@@ -158,16 +192,22 @@ exit "$status"
 
 def replay_source(work, label, duplicate):
     if label == 'diagnostic':
-        subprocess.run(['git', '-c', 'core.autocrlf=false', 'apply', '--whitespace=error',
-                        Path(__file__).with_name('windows-sql.patch')],
+        patch = Path(__file__).with_name('windows-sql.patch').read_bytes().replace(b'\r\n', b'\n')
+        subprocess.run(['git', '-c', 'core.autocrlf=false', 'apply', '--whitespace=error', '-'], input=patch,
                        cwd=work, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(work.parent)},
                        check=True, stderr=subprocess.DEVNULL)
     source = (work / JAVA).read_bytes()
     # 두 사본 모두 원래 단언을 유지하고 HSQL의 빈 문자열·센티널과 미지정 네 열까지 대조한다.
     check = b'        checkResult(vo, resultVO);'
     nullable = b'        //assertNull(resultVO.getComm());'
-    if source.count(check) != 1 or source.count(nullable) != 1:
-        raise ValueError('조회 단언 위치 불일치')
+    before, after = b'        // insert\n', b'        // select\n'
+    if (source.count(check) != 1 or source.count(nullable) != 1
+            or source.count(before) != len(METHODS) or source.count(after) != len(METHODS)):
+        raise ValueError('삽입·조회 단언 위치 불일치')
+    for method in METHODS:
+        marker = f'        System.err.println("EGOV_INSERT {method} '.encode()
+        source = source.replace(before, marker + b'start");\n', 1)
+        source = source.replace(after, marker + b'returned");\n', 1)
     source = source.replace(check, check + b'\n        System.err.println("EGOV_READBACK testParameterMapInsert");')
     source = source.replace(nullable, check +
                             b'\n        System.err.println("EGOV_READBACK testParameterMapInsertWithNullValue");')
@@ -187,7 +227,22 @@ def comparison(runs, system, duplicate):
                          for case in runs['diagnostic']['cases'].values()):
         raise ValueError('음성 대조 진단 누락')
     evidence = 'local-linux-arm64' if system == 'Linux' else 'native-windows-x64'
-    return dict(evidence=evidence, commit=COMMIT, duplicate=duplicate, runs=runs)
+    matches = {f'{SUITE}#{method}': all(runs['baseline']['cases'][method][key] ==
+                                       runs['diagnostic']['cases'][method][key]
+                                       for key in ('status', 'insert_status', 'readback'))
+               for method in METHODS}
+    return dict(evidence=evidence, commit=COMMIT, duplicate=duplicate, runs=runs, matching_outcomes=matches)
+
+
+def repeated(first, second):
+    if (any(first[key] != second[key] for key in ('evidence', 'commit', 'duplicate'))
+            or first['runs']['baseline']['jdk'] != second['runs']['baseline']['jdk']):
+        raise ValueError('반복 비교 실행 조건 불일치')
+    stable = {label: {f'{SUITE}#{method}': run['cases'][method] == second['runs'][label]['cases'][method]
+                      for method in METHODS}
+              for label, run in first['runs'].items()}
+    return dict(evidence=first['evidence'], commit=COMMIT, duplicate=first['duplicate'],
+                rounds=[first, second], stable=stable, decision='HOLD')
 
 
 def compare(duplicate):
@@ -195,7 +250,7 @@ def compare(duplicate):
     image = (build / 'phase9/12/line43-arm64.iid').read_text().strip()
     if not os.getuid() or not os.getgid() or not re.fullmatch('sha256:[a-f0-9]{64}', image):
         raise ValueError('일반 사용자와 로컬 이미지 필요')
-    parent = build / 'phase13/11'
+    parent = build / 'phase14/16'
     parent.mkdir(parents=True, exist_ok=True)
     runs = {}
     with tempfile.TemporaryDirectory(dir=parent) as directory:
@@ -321,27 +376,39 @@ def main(argv=None):
     mode.add_argument('--source', type=Path, help='기존 전체 시험 루트')
     mode.add_argument('--artifact', type=Path, help='보관한 Windows 4.3.2 진단 ZIP')
     mode.add_argument('--control-artifact', type=Path, help='보관한 Windows 4.3.2 대조군 ZIP')
+    mode.add_argument('--archives', type=Path, nargs=3, metavar=('ORIGINAL', 'CONTROL', 'DIAGNOSTIC'),
+                      help='Windows 4.3.2 원본·대조군·진단 ZIP의 집계와 확인 가능한 사례 ID 비교')
     mode.add_argument('--windows-compare', action='store_true', help='격리한 호스팅 Windows 사본 두 개 비교')
     mode.add_argument('--sql-xml', type=Path, help='두 삽입만 선별한 Surefire XML')
     mode.add_argument('--compare', action='store_true', help='로컬 격리 사본에서 계측 전후 비교')
+    parser.add_argument('--repeat', action='store_true', help='독립 사본으로 두 번째 비교 후 사례별 변동 판독')
     parser.add_argument('--duplicate', action='store_true', help='양쪽에서 같은 삽입을 반복하는 별도 음성 대조')
     parser.add_argument('--kind', choices=('original', 'native'))
     parser.add_argument('--log', type=Path)
     parser.add_argument('--exit-code', type=int, choices=(0, 1))
     args = parser.parse_args(argv)
-    if (args.duplicate and not args.compare or bool(args.source) != bool(args.kind)
+    if (args.duplicate and not args.compare or args.repeat and not (args.compare or args.windows_compare)
+            or bool(args.source) != bool(args.kind)
             or bool(args.source) != bool(args.log) or bool(args.source or args.sql_xml) != (args.exit_code is not None)):
         parser.error('실행별 입력 옵션을 확인하세요.')
     try:
-        if args.artifact or args.control_artifact:
-            result = hosted(args.artifact or args.control_artifact, control=bool(args.control_artifact))
+        if args.archives:
+            result = archives(args.archives)
+            status = max(run['exit_code'] for run in result['runs'].values())
+        elif args.artifact or args.control_artifact:
+            result = hosted(args.artifact or args.control_artifact, 'control' if args.control_artifact else 'diagnostic')
             status = report_status(result)
         elif args.sql_xml:
             result = sql_report(args.sql_xml.read_bytes(), args.exit_code)
             status = report_status(result)
         elif args.compare or args.windows_compare:
-            result = windows_compare() if args.windows_compare else compare(args.duplicate)
+            execute = windows_compare if args.windows_compare else lambda: compare(args.duplicate)
+            result = execute()
             status = max(map(report_status, result['runs'].values()))
+            if args.repeat:
+                second = execute()
+                result = repeated(result, second)
+                status = max(status, *map(report_status, second['runs'].values()))
         else:
             result = diagnose(args.source, args.kind, read_log(args.log), args.exit_code)
             status = int(result['build'] != 'SUCCESS' or

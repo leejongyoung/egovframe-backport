@@ -41,11 +41,34 @@ mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_d
 mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_data --compare --duplicate
 ```
 
-[기존 격리 비교와 같은 준비물](factors.md)을 사용한다. `build/phase13/11` 아래 임시 폴더에 태그 아카이브와 시험 파일을 준비한다. 두 실행 모두 입력은 읽기 전용이며 로컬 이미지·`--pull=never --network=none`·Maven `-o -fae clean test`·JDK 8을 사용한다. `psl.dataaccess`와 선행 모듈을 빌드하되 MyBatis 클래스 하나만 지정한다. 매퍼·DDL·초기 데이터·JDBC 설정의 SHA-256을 소스와 `target/test-classes` 양쪽에서 대조한다. Maven 로그는 컨테이너 임시 공간에만 두고 XML은 비공개 파이프로 읽는다. 음성 대조의 키 중복은 Windows 원인 추정에 쓰지 않는다.
+[기존 격리 비교와 같은 준비물](factors.md)을 사용한다. 현재는 `build/phase14/16` 아래 임시 폴더에 태그 아카이브와 시험 파일을 준비한다. 두 실행 모두 입력은 읽기 전용이며 로컬 이미지·`--pull=never --network=none`·Maven `-o -fae clean test`·JDK 8을 사용한다. `psl.dataaccess`와 선행 모듈을 빌드하되 MyBatis 클래스 하나만 지정한다. 매퍼·DDL·초기 데이터·JDBC 설정의 SHA-256을 소스와 `target/test-classes` 양쪽에서 대조한다. Maven 로그는 컨테이너 임시 공간에만 두고 XML은 비공개 파이프로 읽는다. 음성 대조의 키 중복은 Windows 원인 추정에 쓰지 않는다.
 
 Windows는 [전용 격리 작업](../native/windows.md)의 `line43` x64에서 원본과 Maven 검증 및 `BASE/work/repo` 준비가 끝난 뒤 같은 작업 안에서만 `python -B -m verification.runtime.controls.windows_data --windows-compare`를 사용한다. 기존 `BASE/objects.git`에서 두 사본을 다시 추출하고 각자 별도 캐시·홈·임시 공간에서 WFP 격리와 바인드 차단 확인 후 오프라인으로 실행한다. 두 JVM의 OS·아키텍처·JDK 패치·UTF-8·`en_US`·`Asia/Seoul`을 대조한다. 원시 로그·XML은 반출하지 않는다. `--sql-xml <XML> --exit-code <Maven 종료 코드>`는 단건 판독용이며 독립적인 Windows 실행 증명이 아니다.
 
 선별 진단 종료 0은 두 건 모두 통과, 1은 실패·오류·건너뜀(음성 대조도 실패 유지), 2는 입력·실행·근거 불일치다. 두 사례가 모두 있어야 하며 XML 집계·JVM·선택자·Maven 종료와 대조한다. 전체 모듈이나 다른 OS의 결과와 합산하지 않는다. **HOLD 유지.**
+
+## 14차 · Windows x64 반복 판정
+
+**2026-12-29 KST · 새 Windows 실행은 미실행이다.** Windows x64 러너가 없어 세 보관 ZIP을 원장과 다시 대조했다. 세 작업 각각 Data Access 128/130, 오류 2, Maven 종료 1이었다. 원본에는 사례 목록이 없어 `cases: null`이다. 대조군·추가 진단에서만 다음 오류 ID가 일치했다. `sql-execute`는 추가 진단에서만 확인됐다. 과거의 삽입 반환·8열 일치 근거는 없으며, `native_repeat: null`을 재실행 성공으로 세지 않는다.
+
+- `org.egovframe.rte.psl.dataaccess.mybatis.ParameterMapTest#testParameterMapInsert`
+- `org.egovframe.rte.psl.dataaccess.mybatis.ParameterMapTest#testParameterMapInsertWithNullValue`
+
+```bash
+# 저장소 루트에서 원본 → 대조군 → 추가 진단 ZIP 순으로 지정한다. 보관본 판독 종료 1.
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_data --archives \
+  build/phase10/hosted-M3p5dBem/52468091367/original-windows-line43-1.zip \
+  build/phase11/hosted-NO5kPZz7/52474598740/control-windows-line43-1.zip \
+  build/phase11/hosted-NO5kPZz7/52477356831/diagnostic-windows-line43-1.zip
+
+# 별도 Linux arm64 대조군. Windows 실행을 대체하지 않는다.
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_data --compare --repeat
+```
+
+Windows에서는 위의 격리 작업 안에서만 `python -B -m verification.runtime.controls.windows_data --windows-compare --repeat`를 사용한다. 두 차례 각각 기본 사본과 삽입 예외 진단 사본을 새로 풀어 총 네 번 실행한다. 두 차례의 OS·아키텍처·JDK 패치와 매회 선별한 두 ID를 확인한다. `--duplicate`는 이 반복과 달리 Linux에서 중복 키를 유도한다.
+
+- `insert_status: "returned"`는 매퍼 호출이 반환됐다는 뜻이다. 삽입 시작 뒤 반환 전 오류와 반환 뒤 조회 오류를 구분한다. 시작 표식이 없으면 `null`이다. **삽입 반환과 8개 열의 일치는 별개**다. 통과에는 호출 시작 → 반환 → `checkResult` 성공 순서가 필요하다.
+- `matching_outcomes`는 한 차례 안에서 ID별 시험 상태·삽입 결과·8열 조회 결과가 두 사본 간에 같은지 표시한다. `stable`은 같은 사본의 두 차례를 비교하며 진단 사본의 SQLState·공급자 번호도 포함한다. 같은 오류가 반복돼도 종료 1이다. 네 번 모두 두 사례의 삽입과 8열 대조를 통과해야 종료 0이며, 격리·입력·근거가 맞지 않으면 종료 2다. 전체 Windows 회귀나 제출 승인은 아니다.
 
 ## 실행하지 않고 대조하기
 

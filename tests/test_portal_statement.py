@@ -83,6 +83,11 @@ class PortalStatementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'WAR와 SBOM'):
             self.check()
 
+    def test_receipt_alone_cannot_attest_database_handoff(self):
+        (self.root / 'receipt.json').write_bytes(provenance.encode({'complete': True}))
+        with self.assertRaisesRegex(ValueError, 'DB별 복귀 기록 누락'):
+            statement.checked_persistence(self.work, self.root, self.runs)
+
     def test_rejects_other_boot_parent_despite_same_maven_coordinates(self):
         pom = self.root / 'pom.xml'
         pom.write_bytes(starters.parent_pom(run.PHASES['baseline']))

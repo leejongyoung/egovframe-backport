@@ -6,7 +6,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 
 from tools import attestation, provenance
-from verification.transition.portal import signature
+from verification.transition.portal import signature, statement
 from verification.transition.starters import run as starters
 
 
@@ -59,6 +59,19 @@ class PortalSignatureTest(unittest.TestCase):
         flags = ['--bundle', str(self.path), '--statement-sha256', hashlib.sha256(raw).hexdigest()]
         self.rejected('서명 저장소', *flags, '--repo', 'other/egovframe-backport')
         flags.extend(['--repo', 'leejongyoung/egovframe-backport'])
-        self.rejected('서명 번들 한 건', *flags)
+        self.rejected('포털 관측서 v2 필요', *flags)
         self.path.write_bytes(raw + b'\n')
         self.rejected('관측서 SHA-256', *flags)
+
+    def test_pinned_v2_still_requires_independent_material_and_phase(self):
+        raw = provenance.encode({**self.doc, 'predicateType': statement.PREDICATE_TYPE})
+        self.path.write_bytes(raw)
+        flags = ['--bundle', str(self.path), '--statement-sha256', hashlib.sha256(raw).hexdigest(),
+                 '--repo', signature.REPOSITORY]
+        self.rejected('--persistence 모두 필요', *flags)
+        for option in ('--run', '--starters', '--sbom'):
+            flags.extend([option, str(self.path.parent)])
+        self.rejected('--persistence 모두 필요', *flags, '--phase', 'migrated')
+        flags.extend(['--persistence', str(self.path.parent)])
+        self.rejected('검토 대상 단계', *flags, '--phase', 'baseline')
+        self.rejected('포털 통합 실행 디렉터리', *flags, '--phase', 'migrated')

@@ -1,14 +1,18 @@
-"""같은 JDK에서 Ant 입력·디버그 설정·호출 방식을, 같은 호스트에서 JDK 배포판을 바꾼다."""
+"""Validation 0.9의 컴파일러·실행 JDK·디버그 대조와 별도 Ant 호출 방식 대조."""
 
+import os
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tools import jdk_vendors, jdks, validation_inputs as vi, validation_sources as release
+from tools import jdk_vendors, jdks, sbom, validation_inputs as vi, validation_sources as release
 from tools.phase2 import ROOT
 from verification.runtime.validation import build, options, recipe
 from . import __main__ as ant
 
-WORK = ROOT / 'build/phase13/08'
+WORK = ROOT / 'build/phase14/10'
+ECJ = ROOT / 'build/phase6/tomcat/apache-tomcat-9.0.125/lib/ecj-4.20.jar'
+ECJ_PIN = {'bytes': 3133846, 'sha256': 'ac0ba5876eaf7ebb47749a0d1be179c51f194b9dd0b875d1c09e1b530f5a2db5'}
 PAIRS = {
     'source': ('ant_tag', 'ant_center'),
     'ant_debug': ('ant_center', 'ant_no_debug'),
@@ -20,13 +24,16 @@ PAIRS = {
 }
 
 
-def difference(left, right, center):
-    # 양쪽 모두 센터와 다른 경로에서도 두 산출물끼리는 같을 수도, 다를 수도 있다.
-    if left.keys() != right.keys():
-        raise ValueError('대조군 클래스 경로 불일치')
-    changed = sorted(name for name in left if left[name] != right[name])
-    gained = [name for name in changed if right[name] == center[name]]
-    lost = [name for name in changed if left[name] == center[name]]
+def difference(left, right, center, *, allow_path_changes=False):
+    # 다른 컴파일러가 생성한 합성 클래스의 추가·누락도 바이트 일치 증감에 반영한다.
+    paths = left.keys()
+    if paths != right.keys():
+        if not allow_path_changes:
+            raise ValueError('대조군 클래스 경로 불일치')
+        paths = paths | right.keys()
+    changed = sorted(name for name in paths if left.get(name) != right.get(name))
+    gained = [name for name in changed if name in center and right.get(name) == center[name]]
+    lost = [name for name in changed if name in center and left.get(name) == center[name]]
     return {'changed': len(changed), 'changed_paths': changed,
             'gained_vs_center': gained, 'lost_vs_center': lost,
             'changed_both_unmatched': len(changed) - len(gained) - len(lost),
@@ -54,17 +61,99 @@ def image_jdk(log, using_ant):
     return {**props, 'javac': compiler[1]}
 
 
-def javac_command(stage, roots, groups, levels):
+def compiler_args(stage, roots, groups, levels, prefix, output, empty, separator):
     # Ant fileset과 같은 파일명 순서. 첫 항목은 앞 단계의 클래스 디렉터리다.
     jars = sorted((stage / 'deps').glob('*.jar'))
-    classpath = ':'.join(['/tmp/classes', *('/in/deps/' + jar.name for jar in jars)])
-    for index, (names, level) in enumerate(zip(groups, levels, strict=True)):
-        args = ['-d', '/tmp/classes', '-classpath', classpath, '-source', level, '-target', level,
-                '-proc:none', '-encoding', 'UTF-8', '-sourcepath', '/tmp/empty', '-extdirs', '/tmp/empty',
-                '-endorseddirs', '/tmp/empty', *('/in/' + roots[name] + name for name in names)]
+    classpath = separator.join([output, *(prefix + 'deps/' + jar.name for jar in jars)])
+    for names, level in zip(groups, levels, strict=True):
+        yield ['-d', output, '-classpath', classpath, '-source', level, '-target', level,
+               '-proc:none', '-encoding', 'UTF-8', '-sourcepath', empty, '-extdirs', empty,
+               '-endorseddirs', empty, *(prefix + roots[name] + name for name in names)]
+
+
+def javac_command(stage, roots, groups, levels):
+    batches = compiler_args(stage, roots, groups, levels, '/in/', '/tmp/classes', '/tmp/empty', ':')
+    for index, args in enumerate(batches):
         (stage / f'{index}.args').write_text('\n'.join(args) + '\n', encoding='utf-8')
     return ('mkdir /tmp/classes /tmp/empty; for f in /in/*.args; do javac -J-Xmx384m "$@" @"$f"; done; '
             'jar c0Mf /tmp/classes.zip -C /tmp/classes .')
+
+
+def control_run(stage, home, compiler, boot, flag, batches):
+    # 같은 상대 경로에 소스와 의존성을 두고 매번 빈 출력으로 시작한다.
+    with TemporaryDirectory(dir=stage) as folder:
+        output = Path(folder) / 'classes'
+        output.mkdir()
+        command = [home / 'bin/java', '-Xmx384m', '-Dfile.encoding=UTF-8', '-cp', *compiler,
+                   flag, '-bootclasspath', boot]
+        for index, args in enumerate(batches, start=1):
+            proc = subprocess.run([*command, *args], cwd=folder, env={'JAVA_HOME': str(home)},
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+            if proc.returncode:
+                raise ValueError(f'{compiler[1]} {flag} {index}단계 종료 {proc.returncode}:\n'
+                                 + proc.stdout.decode(errors='replace'))
+        return {p.relative_to(output).as_posix(): p.read_bytes() for p in output.rglob('*.class')}
+
+
+def control_summary(files, center, expected):
+    if options.FIELD not in files:
+        raise ValueError('컴파일 결과에 FieldChecks.class 누락')
+    info = vi.inventory(files, entries=False)
+    return {'classes': info['classes'], 'class_major': info['class_major'],
+            'tree_sha256': info['tree_sha256']['classes'], 'field': info['field_checks'][options.FIELD],
+            'identical_classes': sum(data == center.get(path) for path, data in files.items()),
+            'field_checks_identical': files[options.FIELD] == center[options.FIELD],
+            'missing_vs_center': sorted(expected - files.keys()), 'extra_vs_center': sorted(files.keys() - expected),
+            'different_major': sorted(p for p in files if p in expected and files[p][6:8] != center[p][6:8])}
+
+
+def compiler_controls(audit, homes, repository, historical, deps, ecj):
+    (base, first), (other, second) = host_pair(homes)
+    tools, boot = base / 'lib/tools.jar', base / 'jre/lib/rt.jar'
+    pins = audit['center']
+    center, _ = vi.unpack(vi.checked(repository / vi.BINARY, pins[vi.BINARY.name]))
+    expected = {p for p in center if p.endswith('.class')}
+    sources, _ = vi.unpack(vi.checked(repository / vi.SOURCES, pins[vi.SOURCES.name]))
+    _, roots = release.release_files(vi.checked(historical / 'tag.zip', recipe.TAG))
+    groups = ant.java_groups(roots)
+    levels = [batch['source_target'] for batch in audit['release']['batches']]
+    hosts = {'base': (base, first), 'other': (other, second)}
+    runtimes = {}
+    for name, (home, props) in hosts.items():
+        runtimes[name] = {k: v for k, v in props.items() if k != 'java.home'}
+        runtimes[name]['java_sha256'] = sbom.sha256(home / 'bin/java')
+    compilers = {'javac': (tools, 'com.sun.tools.javac.Main'),
+                 'ecj': ('../ecj.jar', 'org.eclipse.jdt.internal.compiler.batch.Main')}
+    baseline = {'runtime': 'base', 'compiler': 'javac', 'debug': '-g'}
+    variants = {'baseline': {}, 'jdk_runtime': {'runtime': 'other'}, 'compiler': {'compiler': 'ecj'},
+                'no_vars': {'debug': '-g:lines,source'}, 'no_lines': {'debug': '-g:vars,source'},
+                'no_source': {'debug': '-g:lines,vars'}}
+    result = {'jdks': runtimes, 'tools_jar_sha256': sbom.sha256(tools), 'rt_jar_sha256': sbom.sha256(boot),
+              'ecj': ECJ_PIN, 'runs': {}, 'comparisons': {}}
+    WORK.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=WORK) as folder:
+        stage = Path(folder)
+        (stage / 'ecj.jar').write_bytes(vi.checked(ecj or ECJ, ECJ_PIN))
+        (stage / 'empty').mkdir()
+        ant.stage_deps(stage, deps, audit['compile_dependencies'])
+        ant.stage_java(stage, sources, roots, groups)
+        batches = list(compiler_args(stage, roots, groups, levels, '../', 'classes', '../empty', os.pathsep))
+        for name, change in variants.items():
+            settings = baseline | change
+            home, _ = hosts[settings['runtime']]
+            compiler = compilers[settings['compiler']]
+            files = control_run(stage, home, compiler, boot, settings['debug'], batches)
+            summary = control_summary(files, center, expected)
+            if files != control_run(stage, home, compiler, boot, settings['debug'], batches):
+                raise ValueError(f'{name}: 두 차례 컴파일 결과의 경로 또는 바이트 불일치')
+            retained = [mode for mode, item in audit['javac']['modes'].items()
+                        if item['tree_sha256'] == summary['tree_sha256']]
+            result['runs'][name] = {**settings, **summary, 'identical_repeats': 2, 'same_tree_as_retained': retained}
+            if not change:
+                reference = files
+            else:
+                result['comparisons'][name] = difference(reference, files, center, allow_path_changes=True)
+    return result
 
 
 def experiment(audit, homes, repository, historical, deps, ant_dir):

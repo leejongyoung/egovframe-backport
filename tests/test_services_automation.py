@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from verification.runtime.services.automation import OUTPUT, class_hashes, lifecycle
-from verification.runtime.services.repeat import WINDOWS, case_inventory, changes
+from verification.runtime.services.repeat import WINDOWS, case_inventory, changes, compare_runs
 
 
 class ServicesAutomationTest(unittest.TestCase):
@@ -60,6 +60,31 @@ class ServicesAutomationTest(unittest.TestCase):
         cases.pop(next(iter(WINDOWS)))
         cases['other:Test#skipped'] = 'skipped'
         self.assertFalse(case_inventory(cases, linux, cases.keys())['windows_only_skips'])
+
+    def test_assumption_does_not_explain_other_skips_or_missing_evidence(self):
+        unknown = 'other:Test#skipped'
+        unsupported = min(WINDOWS)
+        cases = dict.fromkeys(WINDOWS | {unknown}, 'skipped')
+        data = case_inventory(cases, {'os.name': 'Linux'}, cases.keys() - {unsupported})
+        self.assertFalse(data['windows_only_skips'])
+        self.assertEqual('unverified', data['skip_reasons'][unknown])
+        self.assertEqual('unverified', data['skip_reasons'][unsupported])
+        for key in WINDOWS - {unsupported}:
+            self.assertEqual('windows-required', data['skip_reasons'][key])
+
+    def test_full_case_groups_keep_passes_and_never_fill_gaps_from_other_run(self):
+        def record(label, cases):
+            summary = dict(finished=label, log_sha256=label, complete=False, build='SUCCESS',
+                           exit_code=0, missing={}, totals={'passed': 2, 'skipped': 1})
+            return summary, {}, {}, cases
+
+        before = {'m:C#p[0]': 'passed', 'm:C#p[1]': 'passed', 'm:C#p[2]': 'skipped'}
+        after = {'m:C#p[0]': 'passed', 'm:C#p[1]': 'skipped', 'm:C#p[3]': 'passed'}
+        data = compare_runs(record('first', before), record('second', after), case_ids=True)
+        self.assertFalse(data['reproducible'])
+        self.assertEqual({('passed', 'passed'): ['m:C#p[0]'], ('passed', 'skipped'): ['m:C#p[1]'],
+                          ('skipped', 'absent'): ['m:C#p[2]'], ('absent', 'passed'): ['m:C#p[3]']},
+                         {(row['before'], row['after']): row['ids'] for row in data['case_groups']})
 
     def test_case_count_cannot_substitute_for_the_default_inventory(self):
         cases = {f'm:Test#case[{i}]': 'passed' for i in range(1957)}

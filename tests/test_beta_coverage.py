@@ -9,6 +9,7 @@ from tools import beta_coverage as beta
 
 EXCEL = 'org.egovframe.rte.fdl.excel'
 FILES = 'org.egovframe.rte.fdl.filehandling'
+OUTPUT = Path(__file__).resolve().parents[1] / 'build/phase14/24'
 
 
 def row(tests, xml, kind='passed', status='SUCCESS', skipped=0, errors=0):
@@ -34,6 +35,10 @@ def report(excel, files):
 
 
 class BetaCoverageTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        OUTPUT.mkdir(parents=True, exist_ok=True)
+
     def test_case_skips_outside_targets_are_not_reactor_skips(self):
         result = beta.coverage(report(row(65, 15), row(191, 17, 'partial', skipped=5)))
         self.assertTrue(result['all_passed'])
@@ -42,7 +47,7 @@ class BetaCoverageTest(unittest.TestCase):
 
     def test_unreached_project_cannot_borrow_a_success(self):
         data = report(row(0, 0, 'reactor-skipped', 'SKIPPED'), row(191, 17, 'test-issues', 'FAILURE', errors=1))
-        with TemporaryDirectory() as directory:
+        with TemporaryDirectory(dir=OUTPUT) as directory:
             path = Path(directory) / 'result.json'
             path.write_text(json.dumps(data), encoding='utf-8')
             result = beta.coverage(beta.native_report(path))
@@ -103,7 +108,7 @@ class BetaCoverageTest(unittest.TestCase):
         self.assertFalse(control['baseline_skips_match'])
 
     def test_xml_rejects_mixed_runs_retries_and_duplicate_ids(self):
-        with TemporaryDirectory() as directory:
+        with TemporaryDirectory(dir=OUTPUT) as directory:
             module = Path(directory) / 'Foundation' / FILES
             reports = module / 'target/surefire-reports'
             reports.mkdir(parents=True)
@@ -121,6 +126,35 @@ class BetaCoverageTest(unittest.TestCase):
             path.write_text(xml % '', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'XML 실행 환경'):
                 beta.case_ids(module, 'original')
+
+    def test_same_counts_do_not_hide_changed_ids_or_swapped_skips(self):
+        original = {FILES: {'a': 'passed', 'b': 'skipped', 'c': 'passed'}}
+        observed = {FILES: Counter(['a', 'b', 'd'])}
+        projects = {FILES: dict(exceptions=[dict(case='a', outcome='skipped')])}
+        self.assertEqual(beta.differences(original, observed, projects), {FILES: dict(
+            missing=['c'], unexpected=['d'], outcomes={
+                'a': dict(expected='passed', actual='skipped'),
+                'b': dict(expected='skipped', actual='passed'),
+            })})
+
+    def test_xml_binding_rejects_other_run_other_group_and_legacy_mix(self):
+        with TemporaryDirectory(dir=OUTPUT) as directory:
+            module = Path(directory) / 'Foundation' / FILES
+            reports = module / 'target/surefire-reports'
+            reports.mkdir(parents=True)
+            path = reports / 'TEST-Suite.xml'
+            xml = f'''<testsuite name="Suite"><properties>
+              <property name="basedir" value="/source/Foundation/{FILES}"/>
+              <property name="os.name" value="Linux"/><property name="os.arch" value="aarch64"/>
+              %s</properties><testcase classname="Suite" name="one"/></testsuite>'''
+            path.write_text(xml % '<property name="egovframe.backport.execution" value="run:default"/>')
+            self.assertEqual(beta.case_ids(module, 'default', binding='run:default'), {'Suite#one': 1})
+            for binding in ('other:default', 'run:services', ''):
+                with self.subTest(binding=binding), self.assertRaisesRegex(ValueError, 'XML 실행 ID'):
+                    beta.case_ids(module, 'default', binding=binding)
+            path.write_text(xml % '')
+            with self.assertRaisesRegex(ValueError, 'XML 실행 ID'):
+                beta.case_ids(module, 'default', binding='run:default')
 
     def test_services_exclude_prerequisites_and_report_case_substitution(self):
         projects = {name: row(1, 1) for name in beta.SERVICES}

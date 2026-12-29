@@ -41,10 +41,22 @@ mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_v
 
 두 번째 명령은 `build/phase5/runtime/objects.git`, `build/phase9/05/original`의 파일 시험 XML과 `maven43`, [로컬 이미지](../container/README.md) `build/phase9/12/line43-arm64.iid`를 사용한다. 각 입력을 별도 Linux arm64 컨테이너(`--pull=never --network=none`)의 공백 경로에서 실행한다. 고정 원본에 기존 홈·스트림 변경을 적용한 뒤 위 한 메서드만 실행한다.
 
-Windows용은 **미실행**이다. 별도 승인을 받은 [Windows 2025 격리 환경](../native/windows.md) 전용이며 개인 PC에서는 실행하지 않는다. 전용 `BASE` 아래 짧은 경로의 저장소와 위 `objects.git`, Temurin 8 x64, Maven 3.9.16과 준비된 오프라인 캐시가 필요하다. 다음 명령 자체는 호스팅 작업을 만들지 않으며 기존 동적 WFP 차단을 통과해야만 각 새 사본에서 `-o -pl Foundation/org.egovframe.rte.fdl.filehandling -am`과 같은 한 메서드를 실행한다.
+## Phase 14 · Windows 원본 진단과 신규 시험 구별
+
+**신규 Windows 실행 0건 · URI 효과 미확인 · HOLD.** 위 ZIP은 `windows_diagnostic`에만 기록한다. `--receipt-only`와 Linux 실행 모두 `new_windows_runs=0`이다. Phase 13의 `build/phase13/12`는 Linux 사본의 기록이며 Windows 결과로 변환하지 않는다.
+
+별도 승인을 받은 [Windows Server 2025 격리 환경](../native/windows.md)의 `line43` 작업에서만 아래 명령을 쓴다. 개인 PC에서 실행하지 않는다. [공통 준비 절차](../../../.github/workflows/native.yml)가 같은 작업의 `BASE`에 만든 `revision.json`, `runtime.tar`, `objects.git`, 검증된 Maven 3.9.16, 시험 공급자를 포함한 `work/repo`와 Temurin 8 x64가 필요하다. `$zip`은 **이전** 진단 ZIP의 로컬 경로다. 아래 명령은 호스팅 작업이나 다운로드를 시작하지 않는다.
 
 ```powershell
-mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_vfs --diagnostic $zip --windows $mvnCmd $repo
+$mvnCmd = Join-Path $env:BASE 'maven\bin\mvn.cmd'
+$repo = Join-Path $env:BASE 'work\repo'
+python -B -m verification.runtime.controls.windows_vfs --diagnostic $zip --windows $mvnCmd $repo
 ```
 
-`build/phase13/12/vfs-*/results.json`에 과거 `windows_diagnostic`과 신규 `local` 또는 `windows_replay`를 분리한다. 세 입력 모두 통과하면 **0**, 하나라도 미통과면 **1**, 준비 오류·표식 누락·종료 코드 불일치는 **2**다. 이전 `build/phase12/11`의 개별 컨테이너 종료 3은 당시의 인증 객체 누락 표시다. 새 판정에 합산하지 않는다. 원시 로그와 사본은 로컬에만 둔다.
+1. 현재 작업의 실행 번호·시도·커밋과 리비전, 원본 아카이브 SHA-256과 Git 파일을 대조한다. 세 입력마다 `BASE` 아래 새 `work dir`에 풀고 별도 홈·임시 폴더와 오프라인 캐시 사본을 쓴다. 동적 WFP 차단 확인 후에만 `-o -pl Foundation/org.egovframe.rte.fdl.filehandling -am`으로 위 한 메서드를 실행한다.
+2. 고정 C:·D: 예시 외에 JVM이 사용한 실제 드라이브 절대 경로와 URI를 다시 해석한다. 공백 경로, 드라이브 없는 `getPath()`, 루트·경로·URI 일치를 확인한 뒤에만 `windows` 표식을 남긴다. 이 표식은 파일 생성 성공이 아니다. 생성 전에는 링크까지 포함해 파일이 없어야 하며 생성 후에는 일반 파일과 `Files.isSameFile`을 확인한다.
+3. Maven 버전·종료·빌드 결과와 단 하나의 Surefire XML에서 실행 JVM·모듈 경로·캐시·VFS 2.10.0 클래스 경로·시험 ID·표식을 대조한다. 실패는 대상 메서드의 예외 근거가 필요하고 인증 객체 누락·교체는 해당 JUnit 단언 실패여야 한다. `same_file_verified=true`라면 Maven 종료 후에도 그 모듈의 파일을 확인한다.
+
+`build/phase14/17/vfs-*/results.json`은 과거 `windows_diagnostic`과 신규 `local` 또는 `windows_replay`를 구분한다. Windows 세 입력의 근거가 모두 갖춰지면 `new_windows_runs=3`이며 한 작업에서 실행한 선별 시험 세 건을 뜻한다. `windows_replay`에는 현재 리비전, 시험 파일·VFS JAR·각 XML과 로그의 SHA-256, JDK 버전, 단계와 결과를 남긴다. 원시 로그·XML·시험 사본은 전용 환경 밖으로 내보내지 않는다.
+
+세 입력 모두 통과하면 **0**, 하나라도 미통과면 **1**, 준비 오류·표식 누락·종료 코드 불일치는 **2**다. 이전 `build/phase12/11`의 개별 컨테이너 종료 3은 당시의 인증 객체 누락 표시다. 새 판정에 합산하지 않는다.

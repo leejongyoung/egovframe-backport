@@ -20,6 +20,22 @@ def dump(path, data):
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
 
+def declared_cases(module):
+    # 이 태그의 네 모듈은 모두 인자 없는 일반 @Test다. 설정 시험도 제외하지 않는다.
+    cases = []
+    root = module / 'src/test/java'
+    for path in sorted(root.rglob('*Test.java')):
+        source = path.read_text(encoding='utf-8')
+        methods = re.findall(r'@Test\s+(?:@\w+\([^\n]*\)\s+)*public void (\w+)\(\)', source)
+        if not methods or len(methods) != source.count('@Test'):
+            raise ValueError(f'{path}: @Test 목록을 확인하세요.')
+        cls = '.'.join(path.relative_to(root).with_suffix('').parts)
+        cases.extend(f'{cls}#{method}' for method in methods)
+    if not cases or len(cases) != len(set(cases)):
+        raise ValueError(f'{module.name}: 원본 사례 누락 또는 중복')
+    return cases
+
+
 def prepare(work, *, services_only=False):
     services = work / 'services/source'
     plan = {}
@@ -37,19 +53,7 @@ def prepare(work, *, services_only=False):
         if data.count(skip) != 1:
             raise ValueError(f'{name}: 원본 skipTests 설정 불일치')
         pom.write_bytes(data.replace(skip, b'<skipTests>false</skipTests>'))
-        # 이 태그의 네 모듈은 모두 인자 없는 일반 @Test다. 설정 시험도 제외하지 않는다.
-        cases = []
-        root = module / 'src/test/java'
-        for path in sorted(root.rglob('*Test.java')):
-            source = path.read_text(encoding='utf-8')
-            methods = re.findall(r'@Test\s+(?:@\w+\([^\n]*\)\s+)*public void (\w+)\(\)', source)
-            if not methods or len(methods) != source.count('@Test'):
-                raise ValueError(f'{path}: @Test 목록을 확인하세요.')
-            cls = '.'.join(path.relative_to(root).with_suffix('').parts)
-            cases.extend(f'{cls}#{method}' for method in methods)
-        if not cases or len(cases) != len(set(cases)):
-            raise ValueError(f'{name}: 원본 사례 누락 또는 중복')
-        expected[name] = cases
+        expected[name] = declared_cases(module)
     dump(work / 'expected.json', {**plan, 'services': expected})
     (work / 'projects').write_text(','.join(paths) + '\n', encoding='utf-8')
 
@@ -113,7 +117,8 @@ def measure(work, group):
         inventory = json.loads((work / 'expected.json').read_text(encoding='utf-8'))['services']
         data['service_totals'] = service_coverage(modules, rows, inventory, issues)
         print('서비스 시험(선행 모듈 제외):', dict(data['service_totals']))
-    data.update(scope=group, exit_code=status, issues=issues)
+    _, _, run = (work / 'inputs').read_text(encoding='ascii').splitlines()
+    data.update(scope=group, execution=f'{run}:{group}', exit_code=status, issues=issues)
     dump(out / 'results.json', data)
     for issue in issues:
         print(issue, file=sys.stderr)

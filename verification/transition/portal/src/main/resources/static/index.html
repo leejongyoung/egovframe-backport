@@ -30,6 +30,11 @@
     <div id="panels">
       <section id="requests" class="panel" hidden>
         <div class="section-head"><h2 id="request-title">최근 신청</h2><a href="#requests" id="all-requests">전체 보기 <span aria-hidden="true">→</span></a></div>
+        <div class="tools" id="tools" hidden>
+          <a class="quiet" href="api/requests.xlsx" download>전체 Excel 내려받기</a>
+          <button class="quiet" id="import" hidden>Excel 올리기</button>
+          <button class="quiet" id="aggregate" hidden>오늘 집계 실행</button>
+        </div>
         <div id="filters" aria-label="처리 상태별 보기" role="group" hidden>
           <button data-filter="ALL">전체</button><button data-filter="PENDING">승인 대기</button><button data-filter="APPROVED">승인 완료</button>
         </div>
@@ -46,6 +51,30 @@
     </div>
   </main>
   <footer class="frame"><span>전자정부 표준프레임워크 · 통합 시험용</span><span id="version"></span></footer>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <h2 id="detail-title"></h2>
+    <p id="description"></p>
+    <h3>처리 이력</h3>
+    <ol id="timeline"></ol>
+    <h3>첨부 파일</h3>
+    <a id="download" download hidden>첨부 파일 내려받기</a>
+    <p id="no-attachment" hidden>첨부된 파일이 없습니다.</p>
+    <form id="attach" hidden>
+      <label>승인 대기 중 한 번만 첨부할 수 있습니다. (최대 1 MiB)<input type="file" name="file" required></label>
+      <button class="quiet" type="submit">첨부하기</button>
+    </form>
+    <p id="detail-info" role="status"></p>
+    <div class="actions"><button class="quiet" type="button" data-close>닫기</button></div>
+  </dialog>
+  <dialog id="spreadsheet" aria-labelledby="sheet-title">
+    <form id="sheet">
+      <h2 id="sheet-title">Excel로 일괄 신청</h2>
+      <p>시트 한 개의 첫 칸에 ‘제목’을 입력하고 첫 열에 신청 제목을 한 줄씩 적어 주세요. 수식 없이 최대 500건까지 새 신청으로 접수됩니다.</p>
+      <label>Excel 파일 (.xlsx, 최대 1 MiB)<input type="file" name="file" accept=".xlsx" required></label>
+      <p id="sheet-error" role="alert"></p>
+      <div class="actions"><button type="button" class="quiet" data-close>취소</button><button class="primary" type="submit">일괄 신청</button></div>
+    </form>
+  </dialog>
   <dialog id="entry" aria-labelledby="entry-title">
     <form id="new-request">
       <h2 id="entry-title">업무 신청</h2><p>제출한 업무는 승인 담당자가 검토합니다.</p>

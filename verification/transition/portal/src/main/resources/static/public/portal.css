@@ -73,7 +73,17 @@ progress::-moz-progress-bar {background: #81e4ca}
 .rows {list-style: none; padding: 0}
 .rows li, details {border-top: 1px solid #e6edee; padding-block: 15px}
 .rows li {gap: 12px; font-weight: 500}
-.subject {min-width: 0}
+.subject {min-width: 0; text-align: left; font-weight: 600}
+.subject:hover {color: var(--teal); text-decoration: underline}
+.tools {display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; font-size: .9rem}
+.tools a, #download {font-weight: 600}
+#detail h3 {font-size: 1rem; margin: 22px 0 8px}
+#timeline {list-style: none; padding: 0; margin: 0}
+#timeline li {font-size: .91rem; border-top: 1px solid var(--line); padding: 10px 0}
+#timeline time {display: block; font-size: .84rem; color: var(--muted)}
+#attach label {margin-top: 0}
+#attach button {margin-top: 10px; color: var(--teal)}
+input[type=file] {min-width: 0; font-size: .85rem}
 .subject small {display: block; margin-top: 3px; color: var(--muted); font-weight: 400}
 .tag {flex: none; margin-left: auto; font-size: .81rem; font-weight: 600; padding: 5px 10px; border-radius: 6px; background: #edf2f5}
 .APPROVED {color: #076459; background: #e5f7f1}

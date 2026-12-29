@@ -10,7 +10,7 @@ from tools import candidate, candidate_board, catalog, reactor43, runtime43_test
 
 class CandidateBoardTests(unittest.TestCase):
     def setUp(self):
-        scratch = catalog.ROOT / 'build/phase13/54'
+        scratch = catalog.ROOT / 'build/phase14/59'
         scratch.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(tmp.cleanup)
@@ -35,6 +35,9 @@ class CandidateBoardTests(unittest.TestCase):
         self.assertIn('--native-control</code> 입력 없음', page)
         self.assertIn('--starters</code> 입력 없음', page)
         self.assertIn('--portal</code> 입력 없음', page)
+        self.assertIn('--persistence</code> 입력 없음', page)
+        self.assertIn('<small>5.1.0-Beta-2</small>Beta-2 포털: 영속 DB 전환·복원 미대조', page)
+        self.assertNotIn('DB 조건 충족', page)
         self.assertNotIn('기록 증감', page)
         self.assertNotIn('시험 통과</span>', page)
         self.assertNotIn('private log', page)
@@ -43,7 +46,9 @@ class CandidateBoardTests(unittest.TestCase):
     def test_missing_target_does_not_inflate_comparison_or_leak_to_other_line(self):
         data = candidate.assess(self.source)
         older, newer = data.lines
-        older['rebuild'] = (dict(jar_projects=4, targets=3, compared=2, identical=1), ['g:mvc:1'])
+        older['rebuild'] = (dict(jar_projects=4, targets=3, compared=2, identical=1),
+                            {'g:mvc:1': candidate.MISSING_TARGET, 'g:other:1': candidate.MISSING_REFERENCE,
+                             'g:changed:1': candidate.DIFFERENT_JAR})
         older['holds'].append('실행환경 target 누락: `g:mvc:1`')
         newer['permissions'] = Counter(match=newer['modules'], approved=0)
         data.verification = data.parity = 'private run: ' + str(self.source)
@@ -51,6 +56,11 @@ class CandidateBoardTests(unittest.TestCase):
         self.assertIn('재빌드 target / 대상 JAR</dt><dd>3/4', page)
         self.assertIn('센터 대조 / 대상 JAR</dt><dd>2/4', page)
         self.assertIn('전체 SHA-256 일치 / 대조</dt><dd>1/2', page)
+        self.assertIn('4.3.2 원본 JAR 배포 차단 3건', page)
+        self.assertIn('g:mvc:1</code> · target 누락', page)
+        self.assertIn('g:other:1</code> · 센터 JAR 미대조', page)
+        self.assertIn('g:changed:1</code> · 전체 SHA-256 불일치', page)
+        self.assertNotIn('5.1.0-Beta-2 원본 JAR 배포 차단', page)
         self.assertIn(f'관리 모듈 캐시 일치</dt><dd>{newer["modules"]}/{newer["modules"]}', page)
         self.assertIn(f'권리 세 항목 모두 충족</dt><dd>0/{newer["modules"]}', page)
         self.assertIn('<small>4.3.2</small>실행환경 target 누락: <code>g:mvc:1</code>', page)
@@ -129,9 +139,53 @@ class CandidateBoardTests(unittest.TestCase):
         self.assertIn('실패 / 오류</dt><dd>1 / 2', migrated)
         self.assertIn('건너뜀</dt><dd>1', migrated)
         self.assertIn('b' * 64, migrated)
+        self.assertIn('--persistence</code> 입력 없음', page)
+        self.assertNotIn('전환·복원 통과', page)
         self.assertIn('--starters</code> 입력 없음', page)
         self.assertNotIn(str(self.source), page)
         self.assertNotIn('private log', page)
+        self.assertIn('후보 보류', page)
+
+    def test_partial_replay_identifies_missing_engines_without_claiming_all_databases(self):
+        proof = dict(complete=False, run=str(self.source), war_sha256=dict(baseline='a' * 64, migrated='b' * 64),
+                     engines=[dict(engine='mysql', version='8.0.46<script>', passed=True, restored=True,
+                                   stages=['before', 'switch', 'restore'], log='private log')])
+        section = candidate_board.persistence_comparison(proof)
+        self.assertIn('전환·복원 통과 1/3종', section)
+        self.assertIn('DB 조건 미충족', section)
+        postgres, mysql, mariadb = section.split('<article>')[1:]
+        for card, label in ((postgres, 'PostgreSQL'), (mariadb, 'MariaDB')):
+            self.assertIn(label, card)
+            self.assertIn('미대조', card)
+            self.assertNotIn('전환·복원 통과', card)
+        self.assertIn('MySQL', mysql)
+        self.assertIn('8.0.46&lt;script&gt;', mysql)
+        self.assertIn('전환·복원 통과', mysql)
+        self.assertNotIn('<script>', section)
+        self.assertNotIn(str(self.source), section)
+        self.assertNotIn('private log', section)
+
+    def test_full_replay_shows_return_to_baseline_and_keeps_release_on_hold(self):
+        data = candidate.assess(self.source)
+        data.persistence = dict(complete=True, war_sha256=dict(baseline='a' * 64, migrated='b' * 64),
+                                engines=[dict(engine=name, version=version, passed=True, restored=True,
+                                              stages=['before', 'switch', 'restore'])
+                                         for name, version in (('mariadb', '11.4.14'), ('postgres', '17.6'),
+                                                               ('mysql', '8.0.46'))])
+        page = candidate_board.dashboard(data)
+        section = page.split('<section id="persistence"', 1)[1].split('</section>', 1)[0]
+        self.assertIn('DB 조건 충족', section)
+        self.assertIn('전환·복원 통과 3/3종', section)
+        self.assertIn('기준 · Boot 3.5.16<code>' + 'a' * 64, section)
+        self.assertIn('이행 후 · Boot 4.1.4<code>' + 'b' * 64, section)
+        cards = section.split('<article>')[1:]
+        for card, label, version in zip(cards, ('PostgreSQL', 'MySQL', 'MariaDB'), ('17.6', '8.0.46', '11.4.14'),
+                                        strict=True):
+            self.assertIn(label, card)
+            self.assertIn('서버 버전 ' + version, card)
+            self.assertIn('신청·첨부 후 백업</dt><dd>Boot 3.5.16', card)
+            self.assertIn('전환 후 승인·집계</dt><dd>Boot 4.1.4', card)
+            self.assertIn('복원 후 재승인·신청</dt><dd>Boot 3.5.16', card)
         self.assertIn('후보 보류', page)
 
     def test_portal_without_cases_is_not_a_pass_even_if_no_failures(self):
@@ -195,7 +249,7 @@ class CandidateBoardTests(unittest.TestCase):
     def test_summary_without_trial_tree_and_log_cannot_replace_previous_report(self):
         self.output.write_bytes(b'previous')
         (self.source / 'results.json').write_text('{"complete":true}', encoding='utf-8')
-        for option in ('--original', '--derived', '--services', '--starters', '--portal'):
+        for option in ('--original', '--derived', '--services', '--starters', '--portal', '--persistence'):
             with self.subTest(option=option), self.assertRaises(SystemExit) as error:
                 self.generate(option, str(self.source))
             self.assertEqual(error.exception.code, 2)
@@ -203,7 +257,8 @@ class CandidateBoardTests(unittest.TestCase):
 
     def test_no_compared_files_does_not_claim_hash_evidence(self):
         older = candidate.assess(self.source).lines[0]
-        older['rebuild'] = (dict(jar_projects=1, targets=1, compared=0, identical=0), [])
+        older['rebuild'] = (dict(jar_projects=1, targets=1, compared=0, identical=0),
+                            {'g:other:1': candidate.MISSING_REFERENCE})
         panel = candidate_board.panel(older)
         self.assertIn('센터 대조 / 대상 JAR</dt><dd>0/1', panel)
         self.assertIn('전체 SHA-256 일치 / 대조</dt><dd>미대조', panel)

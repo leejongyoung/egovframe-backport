@@ -150,10 +150,10 @@ def build(args):
             print(f'{phase} Boot {boot}: Maven {code} · {module / "maven.log"}', flush=True)
             failed |= code != 0
     if failed:
-        return None
+        return work, None
     result = collect(work, source, packages)
     (work / 'results.json').write_bytes(provenance.encode(result))
-    return result
+    return work, result
 
 
 def main():
@@ -167,7 +167,10 @@ def main():
     if args.verify and (args.starters or args.online) or args.maven and not args.starters:
         parser.error('--maven과 --starters를 함께 지정하거나 --verify만 지정하세요.')
     try:
-        result = verify(args.verify) if args.verify else build(args)
+        if args.verify:
+            result = verify(args.verify)
+        else:
+            _, result = build(args)
         if result is None:
             return 1
         for row in result['runs']:

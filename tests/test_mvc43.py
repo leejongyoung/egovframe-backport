@@ -1,6 +1,6 @@
 import unittest
 
-from verification.runtime.mvc43.run import original_failure
+from verification.runtime.mvc43.run import original_failure, validation_copy
 
 
 # 선택 빌드는 -fae 전체 빌드와 달리 MVC 실패 직후 끝난다.
@@ -24,6 +24,19 @@ FAILURE = '''[INFO] Building org.egovframe.rte.root 4.3.2 [1/5]
 [ERROR]   symbol: class FieldChecks
 [ERROR] -> [Help 1]
 '''
+
+
+class ValidationCopyTest(unittest.TestCase):
+    def test_reactor_cannot_borrow_another_modules_copy_or_compile_record(self):
+        header = '[INFO] Building spring-modules-validation 0.9 [4/5]\n'
+        copied = '[INFO] Copying 428 resources from src/main/resources to target/classes\n'
+        empty = '[INFO] No sources to compile\n'
+        mvc = '[INFO] Building org.egovframe.rte.ptl.mvc 4.3.2 [5/5]\n'
+        for text in (copied + header + empty + mvc, header + copied + mvc + empty,
+                     header + copied.replace('428', '10') + empty + mvc,
+                     header + copied + copied + empty + mvc):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                validation_copy(text, 428)
 
 
 class OriginalFailureTest(unittest.TestCase):

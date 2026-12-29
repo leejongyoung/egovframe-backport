@@ -160,6 +160,41 @@ class NativeComparisonTest(unittest.TestCase):
         self.assertEqual(control['totals']['passed'] + 1, diagnostic['totals']['passed'])
         self.assertEqual(sha256((self.diagnostic / f'{name}.zip').read_bytes()).hexdigest(), diagnostic['zip_sha256'])
 
+    def test_join_preserves_partial_all_skipped_and_missing_xml_per_job(self):
+        self.capture()
+        folder = self.diagnostic / 'diagnostic-macos-line51-1/work'
+        data = json.loads((folder / 'result.json').read_bytes())
+        data['projects'][FILE] = row('SUCCESS', 'all-skipped', skipped=1)
+        data['projects'][EXCEL] = row('FAILURE', 'compile')
+        data['projects'][reactor43.MVC] = row('SKIPPED', 'reactor-skipped')
+        data.update(status='maven-failure', exit_code=1, build='FAILURE')
+        for field in data['totals']:
+            data['totals'][field] = sum(p[field] for p in data['projects'].values())
+        save(folder / 'result.json', data)
+        self.pack()
+
+        out = StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(0, native.main(self.args))
+        archives = json.loads(self.output.read_bytes())['archives']
+        original = archives['original']['jobs']['original-macos-line51-1']
+        control = archives['control']['jobs']['control-macos-line51-1']
+        diagnostic = archives['diagnostic']['jobs']['diagnostic-macos-line51-1']
+        self.assertEqual({}, original['coverage']['partial'])  # 오류와 건너뜀이 함께 있으면 test-issues
+        self.assertEqual({FILE: dict(passed=2, tests=3, skipped=1)}, control['coverage']['partial'])
+        gaps = diagnostic['coverage']
+        self.assertEqual({}, gaps['partial'])
+        self.assertEqual({FILE: dict(passed=0, tests=1, skipped=1)}, gaps['all-skipped'])
+        self.assertEqual(native.WITHOUT_XML['line51'] | {EXCEL: 'compile', reactor43.MVC: 'reactor-skipped'},
+                         gaps['without_xml'])
+        text = out.getvalue()
+        self.assertIn('보관본 15건 · 신규 실행 없음 · HOLD', text)
+        self.assertIn('Linux · v5.1.0-Beta-2 | 별도 진단 | 대상 아님 | —', text)
+        self.assertIn('macOS · v5.1.0-Beta-2 | 대조군 | 성공 | 34/0/0 | 24/34 | 25/26 | 0/0/1 | '
+                      f'{FILE} partial 2/3', text)
+        self.assertIn('macOS · v5.1.0-Beta-2 | 별도 진단 | 실패 | 32/1/1 | 22/34 | 21/22 | 0/0/1 | '
+                      f'{FILE} all-skipped 0/1', text)
+
     def test_missing_scheduled_diagnostic_is_not_an_unscheduled_cell(self):
         self.capture()
         with receipt_archive.LEDGER.open(encoding='utf-8') as stream:

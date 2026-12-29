@@ -41,8 +41,8 @@ report() { PYTHONPATH="$PWD" "$python" -B verification/runtime/beta-services/rep
 db=build/phase5/runtime/objects.git
 rev=617153f5854ed707b93a3783f2b95743035460b1
 [[ $(git -C "$db" rev-parse 'refs/tags/v5.1.0-Beta-2^{commit}') == "$rev" ]] || fail 'Beta-2 태그 불일치'
-mkdir -p build/phase12/21
-work=$(mktemp -d "$PWD/build/phase12/21/services-XXXXXXXX")
+mkdir -p build/phase14/24
+work=$(mktemp -d "$PWD/build/phase14/24/services-XXXXXXXX")
 prefix="egov51-$(openssl rand -hex 12)"
 printf '격리 실행: %s · 결과: %s\n' "$prefix" "$work"
 printf '%s\n' "$rev" "$image" "$prefix" > "$work/inputs"
@@ -106,7 +106,7 @@ measure() {
             chmod -R u+rwX /tmp/repository
             exec mvn -V -B -ntp -o -fae -Dstyle.color=never -s /settings.xml -gs /settings.xml \
                 -Dmaven.repo.local=/tmp/repository -Duser.home="$HOME" "$@" clean test
-        ' bash "$@" >"$out/maven.log" 2>&1 &
+        ' bash "-Degovframe.backport.execution=$prefix:$group" "$@" >"$out/maven.log" 2>&1 &
     wait "$!" || status=$?
     grep -q '^Apache Maven 3\.9\.16 ' "$out/maven.log" || fail "Maven 시작 실패: $out/maven.log"
     printf '%s\n' "$status" >"$out/maven.status"

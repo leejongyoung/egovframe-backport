@@ -1,4 +1,4 @@
-"""4.3.2 원본 MVC 부분 빌드 실패와 validation 의존성 두 대조군을 분리한다."""
+"""4.3.2 MVC 원본 실패를 validation 보충 리액터 또는 외부 의존성 두 대조군과 비교한다."""
 
 import argparse
 import hashlib
@@ -15,6 +15,7 @@ from tools import cache, jar_compare, reactor43, recovery43, validation_inputs a
 from tools.phase2 import ROOT
 from tools.validation_inputs import MVC, BINARY, POM, fingerprint
 from verification.runtime.fieldchecks import assemble, check
+from verification.runtime.validation.assembly import trace
 
 BUILD = ROOT / 'build'
 MODULE = Path('Presentation') / MVC
@@ -25,7 +26,7 @@ PROJECTS = {reactor43.ROOT: 'pom', 'org.egovframe.rte.fdl.logging': 'jar',
 COMPILE = 'Compiling 26 source files with javac [debug parameters release 8] to target/classes'
 
 
-def main_inputs(source, pins):
+def check_mvc_inputs(source, pins):
     for path, key in validation.GIT_POMS.items():
         validation.checked(source / path, pins[key])
     root = source / MODULE
@@ -35,6 +36,9 @@ def main_inputs(source, pins):
         validation.update_tree(digest, name, fingerprint((root / name).read_bytes())['sha256'])
     if digest.hexdigest() != MAIN_SHA256:
         raise ValueError('원본 MVC src/main 파일 목록 또는 SHA-256 불일치')
+
+
+def validation_inputs(source):
     files = validation.module_files(source / validation.MODULE)
     pom = files.pop('pom.xml')
     resources = {name.removeprefix('src/main/resources/'): data for name, data in files.items()}
@@ -54,6 +58,15 @@ def original_failure(text, status):
     if rows != expected or list(rows) != list(PROJECTS) or [m[1] for m in reactor43.BUILD.finditer(body)] != list(PROJECTS):
         raise ValueError('원본 validation 선행 성공·MVC 단독 실패 필요')
     return {'build': 'FAILURE', 'projects': rows, 'diagnostic': 'RteFieldChecks.java:21,43 FieldChecks'}
+
+
+def validation_copy(text, expected):
+    # 다른 선행 모듈의 복사·컴파일 로그를 validation의 기록으로 세지 않는다.
+    start = f'[INFO] Building {validation.NAME} 0.9 '
+    block = text.partition(start)[2].partition('[INFO] Building ')[0]
+    copies = re.findall(r'^\[INFO] Copying (\d+) resources from src/main/resources to target/classes$', block, re.M)
+    if copies != [str(expected)] or '[INFO] No sources to compile\n' not in block:
+        raise ValueError(f'validation의 리소스 {expected}개 복사·Java 소스 없음 기록 불일치')
 
 
 def subset(directory):
@@ -103,10 +116,17 @@ def mvc_jar(source, jar, center):
 def package(args, work, arm, pins):
     source = recovery43.workspace(work / arm, args.objects, args.center, args.cache)
     local = source.parent / 'maven'
-    pom, resources = main_inputs(source, pins)
-    shutil.copytree(args.cache, local, ignore=recovery43.isolated_copy)
+    check_mvc_inputs(source, pins)
     original = arm == 'original'
-    if original:
+    reconstructed = arm == 'reconstructed'
+    if reconstructed:
+        supplement, pom, resources, classes = recovery43.overlay(
+            source, args.center, args.assembly / BINARY.name, args.assembly / 'receipt.json')
+    else:
+        pom, resources = validation_inputs(source)
+        classes = {}
+    shutil.copytree(args.cache, local, ignore=recovery43.isolated_copy)
+    if original or reconstructed:
         selection = ['-pl', ':' + MVC, '-am']
     else:
         validation_input = dependency(arm, args, local, pins)
@@ -127,21 +147,29 @@ def package(args, work, arm, pins):
     raw = log.read_bytes()
     text = raw.decode()
     result = {'exit': status, 'log': fingerprint(raw), 'selection': selection, 'mvc': None}
-    target = source / validation.MODULE / 'target'
     jar = source / MODULE / 'target' / JAR
     if original:
         result.update(original_failure(text, status))
-        recovery43.clean_cache(local)
         if jar.exists():
             raise ValueError('실패한 원본 빌드에서 MVC JAR 발견')
-        data = (target / BINARY.name).read_bytes()
-        recovery43.check_validation(data, pom, resources, {})
-        result['validation'] = {'kind': 'git', 'classes': 0, 'resources': len(resources), **fingerprint(data)}
     else:
-        if status or target.exists():
-            raise ValueError(f'{arm} 대조군 실패 또는 validation 모듈 빌드: {log}')
-        result.update(reactor43.verify(text, PROJECTS, control=True))
+        if status:
+            raise ValueError(f'{arm} Maven 종료 {status}: {log}')
+        result.update(reactor43.verify(text, PROJECTS, control=not reconstructed, recovered=reconstructed))
+    if original or reconstructed:
+        recovery43.clean_cache(local)
+        check_mvc_inputs(source, pins)
+        validation_copy(text, len(resources) + len(classes))
+        packaged = trace(source, pom, resources, classes, classes.keys())
+        result['validation'] = {'kind': 'overlay' if reconstructed else 'git', **packaged}
+        if reconstructed:
+            result['supplement'] = supplement
+            result['added_under'] = (validation.MODULE / recovery43.RESOURCES).as_posix()
+    else:
+        if (source / validation.MODULE / 'target').exists():
+            raise ValueError(f'{arm} 대조군에서 validation 모듈 빌드: {log}')
         result['validation'] = validation_input
+    if not original:
         pin, = (p for p in cache.runtime_pins(ROOT) if p.relative.name == JAR)
         pair = mvc_jar(source, jar, args.center / pin.relative)
         if pair['official']['sha256'] != pin.sha256:
@@ -159,22 +187,28 @@ def main():
     parser.add_argument('--objects', type=Path, default=BUILD / 'phase5/runtime/objects.git')
     parser.add_argument('--cache', type=Path, required=True, help='validation 0.9가 없는 Maven 캐시')
     parser.add_argument('--center', type=Path, default=BUILD / 'phase7/center')
-    parser.add_argument('--fieldchecks', type=Path, required=True, help='부분 조립 JAR 및 fieldchecks.json 디렉터리')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--fieldchecks', type=Path, help='부분 조립 JAR 및 fieldchecks.json 디렉터리')
+    mode.add_argument('--assembly', type=Path, help='javac 전체 조립 JAR 및 receipt.json 디렉터리')
     args = parser.parse_args()
-    base = BUILD / 'phase13/10'
+    base = BUILD / ('phase14/12' if args.assembly else 'phase13/10')
     base.mkdir(parents=True, exist_ok=True)
     work = Path(mkdtemp(dir=base, prefix='run-'))
     print(work, flush=True)
     try:
         pins = validation.pins(ROOT)
-        results = {arm: package(args, work, arm, pins) for arm in ('original', 'center', 'subset')}
-        jars = [work / arm / 'source43' / MODULE / 'target' / JAR for arm in ('center', 'subset')]
-        comparison = jar_compare.compare(*jars)
-        if not comparison['bytecode_match']:
-            raise ValueError('센터 의존성과 조립 의존성 사용 시 MVC 클래스 바이트 차이')
+        arms = ('original', 'reconstructed') if args.assembly else ('original', 'center', 'subset')
+        results = {arm: package(args, work, arm, pins) for arm in arms}
         report = {'commit': recovery43.COMMIT, 'mvc_main_sha256': MAIN_SHA256, 'maven': '3.9.16',
-                  'java': '1.8.0_514', 'tests': 'skipped', 'decision': 'HOLD', 'runs': results,
-                  'controls_bytecode_match': True, 'controls_jar_identical': comparison['identical']}
+                  'java': '1.8.0_514', 'tests': 'skipped', 'decision': 'HOLD', 'runs': results}
+        if args.assembly:
+            report.update(original_restored=False, derived_reactor_success=True)
+        else:
+            jars = [work / arm / 'source43' / MODULE / 'target' / JAR for arm in ('center', 'subset')]
+            comparison = jar_compare.compare(*jars)
+            if not comparison['bytecode_match']:
+                raise ValueError('센터 의존성과 조립 의존성 사용 시 MVC 클래스 바이트 차이')
+            report.update(controls_bytecode_match=True, controls_jar_identical=comparison['identical'])
         (work / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
     except (OSError, ValueError, subprocess.CalledProcessError, BadZipFile) as exc:
         parser.exit(1, f'MVC 대조 실패: {exc}\n')

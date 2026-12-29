@@ -9,7 +9,7 @@ from pathlib import Path
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
-from verification.transition.portal import run as portal_run
+from verification.transition.portal import rollback, run as portal_run
 from verification.transition.starters import run as starter_run
 
 from . import (candidate, catalog, native_compare, phase2, phase9_report, reactor43, report,
@@ -40,7 +40,7 @@ section {scroll-margin-top:14px; margin-top:24px}
 section>.bar {margin-bottom:10px}
 .bar>a {font-size:.92rem}
 .grid {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-top:14px}
-#tests .grid,#starters .grid {grid-template-columns:repeat(3,minmax(0,1fr)); align-items:start}
+#tests .grid,#starters .grid,#persistence .grid {grid-template-columns:repeat(3,minmax(0,1fr)); align-items:start}
 article,form,li {background:white; border:1px solid #d4dee7; border-radius:12px}
 article {padding:18px 22px}
 h2 {font-size:1.35rem; letter-spacing:-.03em}
@@ -63,7 +63,9 @@ article a {display:block; padding-top:8px; border-top:1px solid #d4dee7; font-si
 #tests article+article {border-top-color:#7660a3}
 #tests .guide,#starters article .guide {margin:6px 0}
 #starters article {padding-bottom:8px}
-#starters details code,#portal details code {display:block}
+#starters details code,#portal details code,#persistence details code {display:block}
+#persistence article .guide {margin:4px 0 8px}
+#persistence details {margin-top:8px}
 #tests dl .row:first-child {font-weight:700; font-size:1.06rem; padding:10px 0}
 #native .grid {align-items:start}
 #native article {padding-bottom:4px}
@@ -94,7 +96,7 @@ li code {background:#edf2f7; border-radius:3px; padding:0 3px}
 #empty {padding:16px 0; font-weight:600}
 footer {padding-top:14px; margin-top:24px; border-top:1px solid #d4dee7}
 @media(max-width:960px) {
-  #tests .grid,#starters .grid {grid-template-columns:minmax(0,1fr)}
+  #tests .grid,#starters .grid,#persistence .grid {grid-template-columns:minmax(0,1fr)}
   form:not([hidden]) {grid-template-columns:repeat(3,minmax(0,1fr)) auto}
   form label:first-child {grid-column:1/-1}
 }
@@ -173,8 +175,14 @@ def panel(row):
     if permissions is not None:
         cache = f'{permissions["match"]}/{modules}'
         rights = f'{permissions["approved"]}/{modules}'
+    blockers = ''
     if row['rebuild'] is not None:
-        runtime, _ = row['rebuild']
+        runtime, blocked = row['rebuild']
+        if blocked:
+            entries = ''.join(f'<p><code>{escape(gav)}</code> · {escape(reason)}</p>'
+                              for gav, reason in blocked.items())
+            blockers = (f'<details><summary>{escape(line)} 원본 JAR 배포 차단 {len(blocked)}건</summary>'
+                        f'{entries}</details>')
         targets = f'{runtime["targets"]}/{runtime["jar_projects"]}'
         compared = f'{runtime["compared"]}/{runtime["jar_projects"]}'
         if runtime['compared']:
@@ -195,7 +203,7 @@ def panel(row):
 {metric('재빌드 target / 대상 JAR', targets)}
 {metric('센터 대조 / 대상 JAR', compared)}
 {metric('전체 SHA-256 일치 / 대조', identical)}
-</dl><h4>관리 모듈과 독립 검토</h4><dl>
+</dl>{blockers}<h4>관리 모듈과 독립 검토</h4><dl>
 {metric('기본·소스 JAR 원장 쌍', f'{row["pairs"]}/{modules}')}
 {metric('관리 모듈 캐시 일치', cache)}
 {metric('권리 세 항목 모두 충족', rights)}
@@ -396,6 +404,38 @@ def portal_comparison(portal):
 <div class="grid">{portal_panel('기준', runs['baseline'])}{portal_panel('이행 후', runs['migrated'])}</div>'''
 
 
+DB_STAGES = {'before': '신청·첨부 후 백업', 'switch': '전환 후 승인·집계', 'restore': '복원 후 재승인·신청'}
+
+
+def persistence_comparison(proof):
+    if proof is None:
+        return '''<p class="guide"><span class="badge neutral">미대조</span>
+<code>--persistence</code> 입력 없음 · 포털 시험만으로는 Beta-2의 영속 DB 전환·복원을 확인할 수 없습니다.</p>'''
+    engines = {row['engine']: row for row in proof['engines']}
+    cards = []
+    for name, label in candidate.DB_LABELS.items():
+        if name not in engines:
+            cards.append(f'''<article><div class="bar"><h3>{label}</h3><span class="badge hold">미대조</span></div>
+<p class="guide">이 실행에 전환·복원 기록이 없습니다.</p></article>''')
+            continue
+        engine = engines[name]
+        stages = ''.join(metric(DB_STAGES[stage], f'Boot {portal_run.PHASES[phase]}')
+                         for stage, phase in rollback.STAGES)
+        cards.append(f'''<article><div class="bar"><h3>{label}</h3><span class="badge ok">전환·복원 통과</span></div>
+<p class="guide">서버 버전 {escape(engine['version'])}</p><dl>{stages}</dl></article>''')
+    hashes = ''.join(f'<p>{label} · Boot {portal_run.PHASES[phase]}<code>{escape(proof["war_sha256"][phase])}</code></p>'
+                     for phase, label in candidate.PORTAL_LABELS.items())
+    status = ('<span class="badge ok">DB 조건 충족</span>' if proof['complete'] else
+              '<span class="badge hold">일부만 대조 · DB 조건 미충족</span>')
+    return f'''<p>{status} Beta-2 · 전환·복원 통과 {len(engines)}/{len(candidate.DB_LABELS)}종</p>
+<p class="guide"><a href="#portal">업무 포털 비교</a>의 두 WAR를 사용했습니다. 같은 DB에서 이행한 뒤,
+전환 전 백업을 별도 DB에 복원하고 기준 WAR로 대기 신청·첨부·감사 기록을 확인했습니다.</p>
+<div class="grid">{''.join(cards)}</div>
+<details><summary>DB 시험에 사용한 두 WAR SHA-256</summary>{hashes}</details>
+<p class="guide">세 DB를 한 실행에서 모두 확인해야 합니다. 포털 시험 건수와 합산하지 않으며,
+이 조건을 충족해도 두 계열과 egov.3의 후보 진입은 보류입니다.</p>'''
+
+
 def dashboard(assessment, *, original=None, derived=None, services=None, native=None):
     # 검토서 전문, 로컬 경로, 로그와 비공개 검토표의 자유 서술은 HTML에 싣지 않는다.
     reasons = {}
@@ -426,6 +466,7 @@ def dashboard(assessment, *, original=None, derived=None, services=None, native=
 <a href="#holds" data-kind="manual">별도 결정 {manual}건</a>
 <a href="#starters">Beta-2 스타터 전환</a>
 <a href="#portal">업무 포털 비교</a>
+<a href="#persistence">영속 DB 전환·복원</a>
 <a href="#native">OS별 원본·대조군</a>
 <a href="#tests">4.3.2 원본·파생 시험</a><a href="#evidence">계열별 후보 근거</a></nav>
 <section id="holds" tabindex="-1" aria-labelledby="actions"><div class="bar">
@@ -444,6 +485,8 @@ def dashboard(assessment, *, original=None, derived=None, services=None, native=
 <a href="#top">맨 위로</a></div>{starter_comparison(assessment.starters)}</section>
 <section id="portal" tabindex="-1" aria-labelledby="portal-title"><div class="bar"><h2 id="portal-title">업무 포털 비교</h2>
 <a href="#top">맨 위로</a></div>{portal_comparison(assessment.portal)}</section>
+<section id="persistence" tabindex="-1" aria-labelledby="persistence-title"><div class="bar"><h2 id="persistence-title">영속 DB 전환·복원</h2>
+<a href="#top">맨 위로</a></div>{persistence_comparison(assessment.persistence)}</section>
 <section id="native" tabindex="-1" aria-labelledby="comparison"><div class="bar"><h2 id="comparison">OS별 원본·대조군</h2>
 <a href="#top">맨 위로</a></div>{native_comparison(native)}</section>
 <section id="tests" tabindex="-1" aria-labelledby="runtime"><div class="bar"><h2 id="runtime">4.3.2 원본·파생 시험</h2>
@@ -478,6 +521,7 @@ def main(argv=None):
     parser.add_argument('--transition', type=Path, help='공개판 전환 전후 기존 시험 재컴파일 실행 폴더')
     parser.add_argument('--starters', type=Path, help='Beta-2 스타터 네 모듈의 기준·무수정·이행 실행 폴더')
     parser.add_argument('--portal', type=Path, help='업무 포털의 기준·이행 후 WAR 시험 실행 폴더')
+    parser.add_argument('--persistence', type=Path, help='같은 --portal의 영속 DB 전환·복원 실행 폴더')
     for kind, (label, _) in TRIALS.items():
         parser.add_argument('--' + kind, type=Path, help=f'4.3.2 {label} 시험 폴더')
     parser.add_argument('--native-original', type=Path, help='OS별 원본 시험 실행 폴더 (대조군과 함께 지정)')
@@ -490,7 +534,7 @@ def main(argv=None):
     try:
         target = review_packet.local_file(catalog.ROOT, args.output, '.html')
         inputs = (args.input, args.repository, args.reviews, args.rebuild, args.original, args.derived, args.services,
-                  args.native_original, args.native_control, args.transition, args.starters, args.portal)
+                  args.native_original, args.native_control, args.transition, args.starters, args.portal, args.persistence)
         if args.transition is not None:
             inputs += (args.transition.parent / 'public/repository',)
         if args.portal is not None:
@@ -503,7 +547,7 @@ def main(argv=None):
         native = native_compare.compare(args.native_original, args.native_control) if args.native_original else None
         assessment = candidate.assess(args.input, repository=args.repository, reviews_file=args.reviews,
                                       rebuild=args.rebuild, transition=args.transition, starters=args.starters,
-                                      portal=args.portal)
+                                      portal=args.portal, persistence=args.persistence)
         page = dashboard(assessment, native=native,
                          original=phase9_report.replay(args.original, 'original') if args.original else None,
                          derived=phase9_report.replay(args.derived, 'derived') if args.derived else None,

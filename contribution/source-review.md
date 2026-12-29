@@ -6,6 +6,12 @@
 
 **중복 판단:** 새 이슈나 센터 문의 대신 [기존 #503](https://github.com/eGovFramework/egovframe-runtime/issues/503) 한 곳에서 조회 예시를 제안하는 안을 남깁니다. 저장소 주소 추가 요청은 이미 충족됐습니다. 변경 내역과 포크 공개를 다시 요청하기보다, 배포 JAR 한 건에 대응하는 공개 기록이 있는지만 묻습니다. [의견 초안](issue-503.md)은 게시하지 않았습니다.
 
+## Phase 14 · 57 · 2026-12-29 22:50 KST 공개 이슈 대조
+
+**#503에 공개 답변 없음 · 게시 보류(HOLD).** [이슈](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)는 열림·잠금 없음·`Backlog`이고, 최종 갱신은 `2026-12-20T14:37:37Z`입니다. [댓글 목록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/comments?per_page=100)은 비어 있습니다. 이슈 갱신 시각 이후의 [이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/timeline?per_page=100)도 따로 확인했습니다. 유일한 건은 `2026-12-22T01:32:39Z`에 [#505 본문](https://github.com/eGovFramework/egovframe-runtime/issues/505)이 #503을 참고문헌으로 인용한 `cross-referenced`입니다. 센터 회신이 아닙니다.
+
+**다음 판단:** 저장소 주소는 다시 묻지 않습니다. `spring-webmvc:6.2.19-egov.2`의 기준 커밋·수정 이력과 소스·기본 JAR을 연결하는 자료가 나오면 그 범위에서 출처 질문을 줄입니다. README 조회 예시 제안은 별도로 협의해야 합니다. [비공개 회신 여부는 미확인](supplier.md)이며 같은 질문을 센터 문의로 옮기지 않습니다.
+
 ## Phase 13 · 49 · 2026-12-29 19:45 KST 공식 답변 재확인
 
 **직접 답변 없음 · 게시 보류(HOLD).** [#503 본문과 상태](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)는 열림·잠금 없음, [댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/comments)은 0건입니다. [이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503/timeline) 한 건은 [#505의 참고문헌](https://github.com/eGovFramework/egovframe-runtime/issues/505)에서 이 이슈를 인용한 기록입니다. 센터의 답변이나 README 변경 동의가 아닙니다.

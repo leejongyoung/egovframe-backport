@@ -17,7 +17,7 @@ from . import repeat
 
 
 ROOT = phase2.ROOT
-OUTPUT = ROOT / 'build/phase13/13'
+OUTPUT = ROOT / 'build/phase14/15'
 UNITS = ('holder', 'mysql', 'mongodb', 'redis', 'cassandra')
 
 
@@ -27,7 +27,7 @@ def lifecycle(run, *, required=False):
     evidence = (before, after, cleaned, removed)
     if run.is_symlink() or any(path.is_symlink() for path in evidence):
         raise ValueError('다른 실행의 정리 기록 참조 불가')
-    ordered = required or run.is_relative_to(OUTPUT)
+    ordered = required or run.is_relative_to(OUTPUT) or run.is_relative_to(ROOT / 'build/phase13/13')
     if not ordered and not run.is_relative_to(ROOT / 'build/phase12/13') and not any(p.exists() for p in evidence):
         return None  # Phase 10 실행에는 컨테이너 점검 기록이 없다.
     prefix = cleaned.read_text(encoding='ascii').removesuffix('\n')
@@ -72,8 +72,8 @@ def class_hashes(source):
     return hashes
 
 
-def compare(first, second, *, fresh=False):
-    result = repeat.compare(first, second)
+def compare(first, second, *, fresh=False, case_ids=False):
+    result = repeat.compare(first, second, case_ids=case_ids)
     checks = [lifecycle(first / 'run'), lifecycle(second / 'run', required=fresh)]
     a, b = checks
     if a and b and (a['prefix'] == b['prefix'] or
@@ -82,6 +82,7 @@ def compare(first, second, *, fresh=False):
     left, right = (class_hashes(root / 'input/source43') for root in (first, second))
     for summary, check, hashes in zip(result['runs'], checks, (left, right), strict=True):
         summary.update(lifecycle=check, classes=len(hashes), class_tree_sha256=runtime.tree_sha256(hashes))
+    result['isolated_repeat'] = all(check and check['removal_order'] for check in checks)
     result['class_changes'] = repeat.changes(left, right)
     result['paired_match'] = result['reproducible'] and not result['class_changes']
     return result
@@ -125,6 +126,7 @@ def execute(assembly):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('first', type=Path, help='기준 실험 폴더')
+    parser.add_argument('--case-ids', action='store_true', help='결과 조합별로 보고된 모든 사례 ID 포함')
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument('--assembly', type=Path, help='새 실행에 쓸 조립 JAR·영수증 폴더')
     choice.add_argument('--against', type=Path, help='실행하지 않고 대조할 다른 실험 폴더')
@@ -132,7 +134,7 @@ def main(argv=None):
     try:
         first = args.first.resolve(strict=True)
         second = execute(args.assembly.resolve(strict=True)) if args.assembly else args.against.resolve(strict=True)
-        result = compare(first, second, fresh=bool(args.assembly))
+        result = compare(first, second, fresh=bool(args.assembly), case_ids=args.case_ids)
         if args.assembly:
             save(second / 'comparison.json', result)
     except (OSError, ValueError, KeyError, ET.ParseError, subprocess.CalledProcessError) as exc:

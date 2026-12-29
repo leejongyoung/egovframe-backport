@@ -1,14 +1,44 @@
 # Validation 0.9 · 보관 입력과 도구 버전 대조
 
-**2026-12-29 KST · 4.3.2 원본 판정 보류(HOLD).** 새 대조에서 소스 줄바꿈, Ant와 직접 `javac` 호출, 같은 업데이트의 JDK 배포판을 각각 바꿔도 클래스 바이트는 418개 모두 같았다. 디버그 옵션을 줄이면 센터 일치가 **209 → 84 → 0개**로 줄어든다. 이 범위에서는 `-g`를 유지한다. 센터 컴파일러나 원본 명령을 식별한 것은 아니다.
+**2026-12-29 KST · 4.3.2 원본 판정 보류(HOLD).** 보관한 `javac 1.8.0_514` 기록에서 디버그 설정을 `-g` → 생략 → `-g:none`으로 바꾸면 센터 일치가 **209 → 84 → 0개**로 줄어든다. 이 범위에서는 `-g`를 유지한다. 센터가 실제로 쓴 컴파일러·JDK·부트 클래스 경로·옵션은 입수하지 못했다(`original_compile_inputs.status=UNAVAILABLE`). 매니페스트의 포장 환경이나 대조용 컴파일러를 원본 입력으로 간주하지 않는다.
 
-## 한 조건씩 바꿔 다시 컴파일하기
+## 컴파일러·실행 JDK·디버그 항목을 분리해 두 번씩 측정하기
+
+[보관 입력](#오프라인-실행), 같은 `java.version`에 공급자가 다른 JDK 8 두 개와 [Tomcat 9.0.125 보관본](../../../web-sample/board43.md)의 `lib/ecj-4.20.jar`가 필요하다. 기본 위치는 `build/phase6/tomcat/apache-tomcat-9.0.125/lib/ecj-4.20.jar`다. 다른 위치라면 `--ecj 경로`를 붙인다. 이 파일은 Eclipse 컴파일러 `3.26.0.v20210609-0549`로, 로컬 보관본의 크기 3,133,846바이트와 SHA-256 `ac0ba5876eaf7ebb47749a0d1be179c51f194b9dd0b875d1c09e1b530f5a2db5`를 확인한 뒤 사용한다. Docker·네트워크는 필요 없다.
+
+```sh
+mkdir -p build/phase14/10 &&
+out=$(mktemp -d build/phase14/10/run-XXXXXX) &&
+base=$(mise exec python@3.12.16 -- python -B -m tools.jdks --home 8) &&
+mise exec python@3.12.16 -- python -B -m verification.runtime.validation.ant.inputs \
+  --controls "$base" "$PWD/build/phase7/corretto8/Contents/Home" >"$out/controls.json" &&
+jq '.controls | {jdks, runs: (.runs | map_values({identical_repeats, classes,
+    identical_classes, field_checks_identical, same_tree_as_retained})),
+    changed: (.comparisons | map_values(.changed))}' "$out/controls.json"
+```
+
+첫 JDK가 이미 Corretto면 `base`에 다른 공급자의 경로를 직접 지정한다. 아래 다섯 대조의 왼쪽은 모두 `baseline`이다. 센터 Java 314개, 의존성 12개와 순서, 3단계의 `source`·`target`, UTF-8, `-proc:none`, 빈 소스·확장·승인 디렉터리와 첫 JDK의 `jre/lib/rt.jar`를 고정한다. 센터 기본 JAR은 컴파일 경로에 없다.
+
+| `controls.runs` | 기준에서 바꾼 조건 |
+| --- | --- |
+| `baseline` | 첫 JDK의 `java`로 첫 JDK `lib/tools.jar`의 `com.sun.tools.javac.Main` 실행, `-g` |
+| `jdk_runtime` | 실행 JDK만 두 번째 것으로 교체. 컴파일러와 컴파일 대상 부트 클래스 경로는 첫 JDK 그대로 |
+| `compiler` | 실행 JDK는 그대로 두고 `javac` 대신 ECJ의 `org.eclipse.jdt.internal.compiler.batch.Main` 실행 |
+| `no_vars` | 지역변수 정보만 제외(`-g:lines,source`) |
+| `no_lines` | 줄 번호만 제외(`-g:vars,source`) |
+| `no_source` | 원본 파일명만 제외(`-g:lines,vars`) |
+
+각 조건에서 출력 디렉터리를 비우고 두 번 독립 컴파일한다. 경로와 바이트가 모두 같아야 `identical_repeats=2`다. `controls.jdks`에는 실행 JDK 속성과 `java` 파일 해시를, `tools_jar_sha256`과 `rt_jar_sha256`에는 고정한 컴파일러·부트 JAR 해시를 남긴다. `same_tree_as_retained`는 클래스 트리가 같은 **보관 실험** 이름이다. 과거 컴파일러 식별이나 원본 재현을 뜻하지 않는다.
+
+`runs`의 `missing_vs_center`·`extra_vs_center`·`different_major`는 센터와의 차이다. `comparisons`는 기준과 해당 조건의 클래스 경로 합집합에서 추가·누락도 변경으로 센다. 예를 들어 다른 컴파일러가 합성 클래스를 달리 만들면 해당 경로가 빠지지 않는다. 컴파일 실패·입력 오류·반복 불일치는 종료 1, 조건 간 차이는 측정값이다. 인수를 잘못 조합하면 종료 2다. 종료 0이어도 배포 판정은 바뀌지 않는다.
+
+## 이전 Ant·호출 방식·JDK 배포판 대조 다시 실행하기
 
 아래 [보관 입력](#오프라인-실행)과 [고정 Docker 이미지](../README.md), 같은 `java.version`에 공급자가 다른 JDK 8 두 개가 필요하다. 예시는 macOS의 [Zulu와 Corretto](../../../jdk-vendors.md)다. `tools.jdks`가 이미 Corretto를 골랐다면 첫 경로에 다른 공급자의 JDK를 직접 지정한다. 다운로드하지 않는다.
 
 ```sh
-mkdir -p build/phase13/08 &&
-out=$(mktemp -d build/phase13/08/run-XXXXXX) &&
+mkdir -p build/phase14/10 &&
+out=$(mktemp -d build/phase14/10/run-XXXXXX) &&
 base=$(mise exec python@3.12.16 -- python -B -m tools.jdks --home 8) &&
 mise exec python@3.12.16 -- python -B -m verification.runtime.validation.ant.inputs \
   --home "$base" "$PWD/build/phase7/corretto8/Contents/Home" >"$out/paired.json" &&

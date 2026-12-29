@@ -4,7 +4,7 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import subprocess
@@ -13,7 +13,8 @@ import tempfile
 import xml.etree.ElementTree as ET
 from zipfile import BadZipFile
 
-from tools import native_compare, receipt_archive
+from tools import native_compare, receipt_archive, repeat_build
+from verification.maven.setup import VERSION as MAVEN
 from verification.runtime.controls.factors import BUILD, COMMIT, CONTROLS, FILE_HASH, FILE_SOURCE, FILES
 from verification.runtime.native import run as native, windows
 
@@ -25,6 +26,7 @@ METHOD = 'testUserAuthentication'
 CASE = f'{FILES}#{METHOD}'
 ARMS = ('path', 'absolute', 'uri')
 STAGES = ('resolve', 'name', 'create', 'identity', 'authenticator')
+VFS_JAR = Path('org/apache/commons/commons-vfs2/2.10.0/commons-vfs2-2.10.0.jar')
 ORIGINAL = BUILD / 'phase9/05/original'
 ROOTS = [f'Foundation/org.egovframe.rte.fdl.{name}/src/main/java' for name in ('filehandling', 'string', 'logging')]
 
@@ -45,10 +47,7 @@ def diagnostic(path):
             'stage': 'resolve', **issues[0]}
 
 
-def sources(archive, source, line):
-    source.mkdir()
-    with tarfile.open(archive) as tar:
-        tar.extractall(source, filter='data')
+def prepare_test(source, line):
     test = source / FILE_SOURCE
     if hashlib.sha256(test.read_bytes()).hexdigest() != FILE_HASH['original']:
         raise ValueError('원본 파일 시험 해시 불일치')
@@ -76,12 +75,16 @@ def sources(archive, source, line):
     return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (test, helper)}
 
 
-def terminal(arm, log, code):
+def terminal(arm, log, code, *, native_windows=False):
     """실패한 동작까지의 연속된 표식만 받는다. 파일 생성과 동일 파일 확인은 다르다."""
-    markers = [line.split() for line in log.splitlines() if line.startswith('EGOV_VFS')]
-    if not markers or any(len(m) != 3 or m[:2] != ['EGOV_VFS', arm] for m in markers):
+    markers = [line.split() for line in log.splitlines() if 'EGOV_VFS' in line]
+    if arm not in ARMS or not markers or any(len(m) != 3 or m[:2] != ['EGOV_VFS', arm] for m in markers):
         raise ValueError(f'{arm}: VFS 시험 표식 누락·혼합')
     steps = tuple(m[2] for m in markers)
+    if native_windows:
+        if steps[0] != 'windows' or len(steps) == 1:
+            raise ValueError(f'{arm}: Windows 드라이브·URI 대조 누락')
+        steps = steps[1:]
     if steps == STAGES[:len(steps)]:
         stage, status = steps[-1], 'failed'
     elif steps[:-1] == STAGES and steps[-1] in ('passed', 'missing', 'different'):
@@ -95,14 +98,21 @@ def terminal(arm, log, code):
     return {'exit': code, 'stage': stage, 'status': status, 'same_file_verified': stage == 'authenticator'}
 
 
-def windows_case(report, arm, code):
+def windows_case(report, arm, code, module, repo):
     xml = ET.parse(report).getroot()
-    props = {p.get('name'): p.get('value') for p in xml.findall('properties/property')}
+    entries = xml.findall('properties/property')
+    props = {p.get('name'): p.get('value', '') for p in entries}
+    jars = [PureWindowsPath(p) for p in props.get('java.class.path', '').split(';')
+            if PureWindowsPath(p).name.lower().startswith('commons-vfs2-')]
     if (xml.tag != 'testsuite' or xml.get('name') != FILES or xml.get('tests') != '1'
             or xml.get('skipped') != '0' or len(xml.findall('testcase')) != 1
+            or len(xml.findall('properties')) != 1 or len(entries) != len(props)
             or not props.get('os.name', '').startswith('Windows ') or props.get('os.arch') != 'amd64'
-            or not props.get('java.version', '').startswith('1.8.') or props.get('test') != CASE
-            or props.get('vfs.arm') != arm):
+            or not re.fullmatch(r'1\.8\.0_[0-9]+', props.get('java.version', ''))
+            or props.get('java.vendor') not in ('Temurin', 'Eclipse Adoptium')
+            or props.get('test') != CASE or props.get('vfs.arm') != arm
+            or PureWindowsPath(props.get('user.dir', '')) != module
+            or PureWindowsPath(props.get('maven.repo.local', '')) != repo or jars != [repo / VFS_JAR]):
         raise ValueError(f'{arm}: Windows 선별 실행 조건 불일치')
     case = xml.find('testcase')
     failures = [node.tag for node in case if node.tag not in ('system-out', 'system-err')]
@@ -110,30 +120,94 @@ def windows_case(report, arm, code):
             or xml.get('failures') != str(failures.count('failure')) or xml.get('errors') != str(failures.count('error'))
             or code != len(failures) or len(case.findall('system-err')) != 1):
         raise ValueError(f'{arm}: Windows 시험 결과 불일치')
-    return terminal(arm, case.findtext('system-err'), code)
+    row = terminal(arm, case.findtext('system-err'), code, native_windows=True)
+    if failures:
+        issue = case.find(failures[0])
+        kind = issue.get('type', '')
+        if (not re.fullmatch(r'[\w.$]+', kind, re.ASCII)
+                or f'{FILES}.{METHOD}(FilehandlingServiceTest.java:' not in (issue.text or '')):
+            raise ValueError(f'{arm}: 대상 메서드 예외 근거 누락')
+        if row['status'] in ('created-without-authenticator', 'different-authenticator') and (
+                issue.tag != 'failure' or kind != 'java.lang.AssertionError'
+                or issue.get('message') != 'authenticator not retained'):
+            raise ValueError(f'{arm}: 인증 객체 단언과 실패 유형 불일치')
+        row.update(issue=issue.tag, type=kind)
+    return dict(row, java=props['java.version'], drive_uri_verified=True)
 
 
-def compare_windows(work, archive, line, maven, repo):
-    # 호스팅 전용 격리 실행기에 넘긴다. 로컬 Windows에서 직접 JVM을 실행하지 않는다.
+def windows_revision(base):
+    pin = native_compare.sources()['line43']
+    revision = json.loads((base / 'revision.json').read_bytes())
+    run, attempt, sha = (os.environ[key] for key in ('GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_SHA'))
+    expected = dict(pin, LINE='line43', RUNNER_OS='Windows', RUNNER_ARCH='X64',
+                    GITHUB_REPOSITORY=native_compare.REPOSITORY, GITHUB_RUN_ID=run,
+                    GITHUB_RUN_ATTEMPT=attempt, GITHUB_SHA=sha)
+    if (revision != expected or any(os.environ.get(k) != expected[k] for k in (
+            'LINE', 'RUNNER_OS', 'RUNNER_ARCH', 'GITHUB_REPOSITORY'))
+            or not re.fullmatch('[1-9][0-9]*', run) or not re.fullmatch('[1-9][0-9]*', attempt)
+            or not re.fullmatch('[0-9a-f]{40}', sha) or (run, attempt) == (RUN, '1')):
+        raise ValueError('현재 Windows line43 실행·시도와 리비전 불일치')
+    return revision
+
+
+def windows_log(text, code):
+    versions = re.findall(r'^Apache Maven (\S+)', text, re.M)
+    builds = re.findall(r'^\[INFO\] BUILD (SUCCESS|FAILURE)\s*$', text, re.M)
+    if versions != [MAVEN] or code not in (0, 1) or builds != ['SUCCESS' if code == 0 else 'FAILURE']:
+        raise ValueError('Windows Maven 버전·빌드 결과 불일치')
+
+
+def compare_windows(line, maven, cache):
+    if (os.name != 'nt' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'
+            or os.environ.get('GITHUB_ACTIONS') != 'true'):
+        raise ValueError('격리된 호스팅 Windows 전용')
+    base = Path(os.environ['BASE']).resolve(strict=True)
+    if (base.parent != Path(Path(os.environ['RUNNER_TEMP']).anchor) or not base.name.startswith('rt-')
+            or maven != base / 'maven/bin/mvn.cmd' or cache != base / 'work/repo'
+            or maven.resolve(strict=True) != maven or cache.resolve(strict=True) != cache):
+        raise ValueError('전용 BASE의 Maven과 오프라인 저장소 필요')
+    revision = windows_revision(base)
+    archive = base / 'runtime.tar'
+    if repeat_build.sha256(archive) != revision['archive_sha256']:
+        raise ValueError('Windows 원본 아카이브 불일치')
+    pin, files = repeat_build.git_source('line43', base / 'objects.git')
+    if any(revision[k] != v for k, v in pin.items()):
+        raise ValueError('Windows Git 원본 불일치')
+    native.check_providers('line43', cache)
+    jar_hash = repeat_build.sha256(cache / VFS_JAR)
     runs = {}
     for arm in ARMS:
-        folder = work / arm
-        folder.mkdir()
-        source = folder / 'work dir'
-        hashes = sources(archive, source, line)
+        folder = Path(tempfile.mkdtemp(prefix='vfs-', dir=base))
+        source, log = folder / 'work dir', folder / 'maven.log'
+        repeat_build.extract(archive, source, files)
+        hashes = prepare_test(source, line)
         if runs and hashes != inputs:
             raise ValueError('대조군 시험 입력 불일치')
         inputs = hashes
-        command = [str(maven), '-o', '-B', '-ntp', '-s', native.SETTINGS, '-gs', native.SETTINGS,
-                   f'-Dmaven.repo.local={repo}', '-pl', f'Foundation/{MODULE}', '-am',
-                   '-Dsurefire.failIfNoSpecifiedTests=false', f'-Dtest={CASE}', f'-Dvfs.arm={arm}', 'clean', 'test']
-        code = windows.run(command, source, native.environment(folder, source), folder / 'maven.log')
-        reports = list(source.glob('**/target/surefire-reports/TEST-*.xml'))
-        expected = source / 'Foundation' / MODULE / 'target/surefire-reports' / f'TEST-{FILES}.xml'
-        if reports != [expected]:
-            raise ValueError(f'{arm}: 선별 XML 누락 또는 초과')
-        runs[arm] = windows_case(expected, arm, code)
-    return {'platform': 'windows/amd64', 'case': CASE, 'inputs': inputs, 'runs': runs}
+        with tempfile.TemporaryDirectory(dir=folder) as directory:
+            repo = Path(directory) / 'repo'
+            shutil.copytree(cache, repo)
+            command = [str(maven), '-o', '-B', '-V', '-ntp', '-Dstyle.color=never',
+                       '-s', native.SETTINGS, '-gs', native.SETTINGS, f'-Dmaven.repo.local={repo}',
+                       '-pl', f'Foundation/{MODULE}', '-am', '-Dsurefire.failIfNoSpecifiedTests=false',
+                       f'-Dtest={CASE}', f'-Dvfs.arm={arm}', 'clean', 'test']
+            code = windows.run(command, source, native.environment(folder, source), log)
+            windows_log(native.read_log(log), code)
+            module = source / 'Foundation' / MODULE
+            expected = module / 'target/surefire-reports' / f'TEST-{FILES}.xml'
+            if list(source.glob('**/target/surefire-reports/TEST-*.xml')) != [expected]:
+                raise ValueError(f'{arm}: 선별 XML 누락 또는 초과')
+            row = windows_case(expected, arm, code, module, repo)
+            target = module / 'testfolder/file1.txt'
+            if row['same_file_verified'] and (target.is_symlink() or not target.is_file()):
+                raise ValueError(f'{arm}: 동일성 확인 후 생성 파일 누락')
+            if repeat_build.sha256(repo / VFS_JAR) != jar_hash:
+                raise ValueError(f'{arm}: VFS 의존성 변경')
+            runs[arm] = dict(row, xml_sha256=repeat_build.sha256(expected), log_sha256=repeat_build.sha256(log))
+    if len({row['java'] for row in runs.values()}) != 1:
+        raise ValueError('Windows JDK 버전 불일치')
+    return {'platform': 'windows/amd64', 'case': CASE, 'inputs': inputs, 'revision': revision,
+            'maven': MAVEN, 'commons_vfs2_sha256': jar_hash, 'runs': runs}
 
 
 def classpath():
@@ -162,7 +236,11 @@ java -Duser.home="$HOME" -Dvfs.arm="$5" -classpath "/tmp/classes:$1" "$6"
 
 
 def compare(work, archive, line):
-    inputs = sources(archive, work / 'source', line)
+    source = work / 'source'
+    source.mkdir()
+    with tarfile.open(archive) as tar:
+        tar.extractall(source, filter='data')
+    inputs = prepare_test(source, line)
     image = (BUILD / 'phase9/12/line43-arm64.iid').read_text().strip()
     if not os.getuid() or not os.getgid() or not re.fullmatch('sha256:[a-f0-9]{64}', image):
         raise ValueError('비 root 사용자·그룹 및 로컬 line43 이미지 ID 필요')
@@ -194,7 +272,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         observed = diagnostic(args.diagnostic)
-        result = {'decision': 'HOLD', 'commit': COMMIT, 'windows_diagnostic': observed}
+        result = {'decision': 'HOLD', 'commit': COMMIT, 'windows_diagnostic': observed, 'new_windows_runs': 0}
         if args.receipt_only:
             print(json.dumps(result, indent=2))
             return 0
@@ -202,25 +280,26 @@ def main(argv=None):
             raise ValueError('격리 Windows의 절대 경로 두 개 필요')
         if not args.windows and os.name == 'nt':
             raise ValueError('Windows에서는 --windows로 격리 실행기 사용')
-        parent = BUILD / 'phase13/12'
+        parent = BUILD / 'phase14/17'
         parent.mkdir(parents=True, exist_ok=True)
         work = Path(tempfile.mkdtemp(prefix='vfs-', dir=parent))
         print('실험 폴더:', work.relative_to(BUILD.parent), flush=True)
-        archive = work / 'inputs.tar'
-        paths = [] if args.windows else ['--', FILE_SOURCE, *ROOTS]
-        subprocess.run(['git', '-C', BUILD / 'phase5/runtime/objects.git', 'archive', f'--output={archive}',
-                        COMMIT, *paths], check=True)
         if args.windows:
-            replay = compare_windows(work, archive, observed['line'], *args.windows)
+            replay = compare_windows(observed['line'], *args.windows)
             result['windows_replay'] = replay
+            result['new_windows_runs'] = len(replay['runs'])
         else:
+            archive = work / 'inputs.tar'
+            subprocess.run(['git', '-C', BUILD / 'phase5/runtime/objects.git', 'archive', f'--output={archive}',
+                            COMMIT, '--', FILE_SOURCE, *ROOTS], check=True)
             replay = compare(work, archive, observed['line'])
             result['local'] = replay
         (work / 'results.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
         for arm, row in replay['runs'].items():
             print(f'{replay["platform"]} {arm}: {row["stage"]} / {row["status"]} (종료 {row["exit"]})')
         return int(any(row['exit'] for row in replay['runs'].values()))
-    except (OSError, ValueError, KeyError, BadZipFile, ET.ParseError, tarfile.TarError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, BadZipFile, ET.ParseError, tarfile.TarError,
+            native.RunnerError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
 
 

@@ -15,6 +15,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,18 +27,25 @@ public class SessionController {
     private static final Map<String, String> ACCOUNTS = Map.of(
             "editor", "ROLE_EDITOR", "approver", "ROLE_APPROVER");
 
-    // 격리된 데모 DB에만 등록한다. 비밀번호를 지정하지 않으면 기동마다 새로 생성한다.
+    // 복귀·재기동 때 철회된 권한이나 기존 비밀번호를 초기화하지 않는다.
     @Bean
-    ApplicationRunner demoAccounts(JdbcTemplate jdbc, PasswordEncoder encoder, Environment environment) {
-        return args -> {
+    ApplicationRunner demoAccounts(JdbcTemplate jdbc, PasswordEncoder encoder, Environment environment,
+                                   PlatformTransactionManager transactions) {
+        return args -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            if (!jdbc.queryForList("select user_id from users limit 1", String.class).isEmpty()) {
+                return;
+            }
             String configured = environment.getProperty("portal.demoPassword");
+            if (!StringUtils.hasText(configured) && environment.containsProperty("portal.jdbcUrl")) {
+                throw new IllegalStateException("영속 시험 DB를 만들 때 시험 비밀번호가 필요합니다.");
+            }
             String password = StringUtils.hasText(configured) ? configured : UUID.randomUUID().toString();
             ACCOUNTS.forEach((username, authority) -> {
                 jdbc.update("insert into users (user_id, password, enabled) values (?, ?, true)",
                         username, encoder.encode(password));
                 jdbc.update("insert into authorities (user_id, authority) values (?, ?)", username, authority);
             });
-        };
+        });
     }
 
     @GetMapping("/public/csrf")

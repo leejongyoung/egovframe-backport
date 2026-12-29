@@ -34,8 +34,8 @@ class Reader:
             raise ValueError('클래스 파일 또는 속성 길이 불일치')
 
 
-def constant_pool(reader):
-    # JVMS §4.4, major 47·49 전용. 숫자·수정 UTF-8은 변환 없이 태그와 바이트를 보존한다.
+def constant_pool(reader, *, java8=False):
+    # JVMS §4.4. 숫자·수정 UTF-8은 변환 없이 태그와 바이트를 보존한다.
     count = reader.number()
     pool = [None] * count
     index = 1
@@ -45,10 +45,12 @@ def constant_pool(reader):
             value = reader.take(reader.number())
         elif tag in (3, 4, 5, 6):
             value = reader.take(4 if tag < 5 else 8)
-        elif tag in (7, 8):
+        elif tag in (7, 8) or (java8 and tag == 16):
             value = (reader.number(),)
-        elif tag in (9, 10, 11, 12):
+        elif tag in (9, 10, 11, 12) or (java8 and tag == 18):
             value = (reader.number(), reader.number())
+        elif java8 and tag == 15:
+            value = (reader.number(1), reader.number())
         else:
             raise ValueError(f'지원하지 않는 상수 풀 태그: {tag}')
         pool[index] = (tag, value)
@@ -56,10 +58,16 @@ def constant_pool(reader):
     if index != count:
         raise ValueError('상수 풀 슬롯 수 불일치')
     # Class/String/NameAndType → Utf8, 이후 멤버 참조 → Class + NameAndType.
-    for tags in ((7, 8, 12), (9, 10, 11)):
+    for tags in ((7, 8, 12, 16), (9, 10, 11)):
         for index, entry in enumerate(pool):
             if entry and entry[0] in tags:
                 pool[index] = (entry[0], *(pool[ref] for ref in entry[1]))
+    if java8:
+        # MethodHandle의 참조 종류와 InvokeDynamic의 BootstrapMethods 번호는 풀 인덱스가 아니다.
+        for index, entry in enumerate(pool):
+            if entry and entry[0] in (15, 18):
+                kind, ref = entry[1]
+                pool[index] = (entry[0], kind, pool[ref])
     return pool
 
 
@@ -70,15 +78,15 @@ BRANCH = {*range(0x99, 0xa9), 0xc6, 0xc7, 0xc8, 0xc9}
 LDC = {0x12, 0x13}
 
 
-def instructions(code, pool):
+def instructions(code, pool, *, java8=False):
     reader = Reader(code)
     while reader.pos < len(code):
         start = reader.pos
         op = reader.number(1)
-        if op in POOL_OPS:
+        if op in POOL_OPS or (java8 and op == 0xba):
             entry = pool[reader.number(1 if op == 0x12 else 2)]
-            # invokeinterface의 count·0, multianewarray의 차원은 인덱스가 아니다.
-            tail = reader.take(2 if op == 0xb9 else 1) if op in (0xb9, 0xc5) else b''
+            # invokeinterface·invokedynamic의 후행 2바이트와 multianewarray의 차원은 그대로 둔다.
+            tail = reader.take(2) if op in (0xb9, 0xba) else reader.take(1) if op == 0xc5 else b''
             yield start, op, (entry, tail)
             continue
         if op in ONE:
@@ -104,11 +112,12 @@ def instructions(code, pool):
         yield start, op, code[start + 1:reader.pos]
 
 
-def sections(data):
+def sections(data, *, java8=False, extra_attribute=None):
     reader = Reader(data)
-    if reader.take(4) != b'\xca\xfe\xba\xbe' or reader.number(4) not in (47, 49):
-        raise ValueError('validation 클래스 헤더 불일치')
-    pool = constant_pool(reader)
+    versions = (52,) if java8 else (47, 49)
+    if reader.take(4) != b'\xca\xfe\xba\xbe' or reader.number(4) not in versions:
+        raise ValueError('Java 8 클래스 헤더 불일치' if java8 else 'validation 클래스 헤더 불일치')
+    pool = constant_pool(reader, java8=java8)
     result = defaultdict(dict)
     result['pool'] = data[8:reader.pos]
     result['pool_entries'] = Counter(entry for entry in pool if entry)
@@ -123,7 +132,7 @@ def sections(data):
                 result['limits'][owner] = body.take(4)
                 code = body.take(body.number(4))
                 result['code_bytes'][owner] = code
-                result['instructions'][owner] = tuple(instructions(code, pool))
+                result['instructions'][owner] = tuple(instructions(code, pool, java8=java8))
                 result['handlers'][owner] = tuple((body.number(), body.number(), body.number(), pool[body.number()])
                                                   for _ in range(body.number()))
                 attributes(body, (*owner, 'Code'))
@@ -142,6 +151,8 @@ def sections(data):
                                   for _ in range(body.number()))
                 elif name == 'LineNumberTable':
                     value = tuple(iter_unpack('>HH', body.take(body.number() * 4)))
+                elif extra_attribute is not None:
+                    value = extra_attribute(name, body, pool)
                 else:
                     value = body.take(len(body.data))
                 result['attribute:' + name].setdefault(owner, []).append(value)

@@ -11,7 +11,10 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.ExitStatus;
 import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobParameters;
 import org.springframework.batch.core.StepExecution;
+import org.springframework.batch.core.repository.support.ResourcelessJobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
 import org.springframework.batch.item.Chunk;
 import org.springframework.batch.item.ExecutionContext;
 import org.springframework.batch.item.ItemStreamException;
@@ -23,7 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-// 재시도 시험·패치와 독립적으로 실제 트랜잭션과 제품 afterStep을 호출한다.
+// 재시도 시험·패치와 독립적으로 직접 호출과 Spring Batch의 Step 실행을 구분한다.
 class StepLifecycleTest {
     private static final String OLD = "OLD\n";
     private static final String LINE = "LINE-1\n";
@@ -35,7 +38,7 @@ class StepLifecycleTest {
     private Path temporary;
     private Object key;
 
-    private void open(long limit) throws Exception {
+    private void configure(long limit) throws Exception {
         destination = Files.writeString(directory.resolve("out.dat"), OLD);
         temporary = directory.resolve("out.dat.egovtmp");
         writer.setResource(new FileSystemResource(destination));
@@ -43,6 +46,10 @@ class StepLifecycleTest {
         writer.setLineSeparator("\n");
         writer.setMaxFileSizeBytes(limit);
         writer.afterPropertiesSet();
+    }
+
+    private void open(long limit) throws Exception {
+        configure(limit);
         writer.open(new ExecutionContext());
         key = Lifecycle.fileKey(temporary);
         checkOpen("");
@@ -147,6 +154,60 @@ class StepLifecycleTest {
         assertEquals(LINE, Files.readString(temporary));
         assertEquals(OLD, Files.readString(child));
         System.out.printf("step ItemStreamException handle=closed tmp=%dB final=directory%n", Files.size(temporary));
+    }
+
+    // writer만 등록한다. 직접 open·afterStep·close하지 않고 첫 두 청크의 읽기 시점에 관측한다.
+    private StepExecution executeStep(String second) throws Exception {
+        configure(14);
+        var repository = new ResourcelessJobRepository();
+        var input = List.of("LINE-1", second).iterator();
+        var step = new StepBuilder("chunkStep", repository)
+                .<String, String>chunk(1, new ResourcelessTransactionManager())
+                .reader(() -> {
+                    if (!input.hasNext()) return null;
+                    if (key == null) {
+                        key = Lifecycle.fileKey(temporary);
+                        checkOpen("");
+                    } else {
+                        checkOpen(LINE);
+                    }
+                    return input.next();
+                })
+                .writer(writer)
+                .build();
+        var job = repository.createJobExecution("batchClose", new JobParameters());
+        var execution = job.createStepExecution(step.getName());
+        repository.add(execution);
+        step.execute(execution);
+        assertNotNull(key);
+        assertFalse(Lifecycle.hasHandle(key));
+        assertTrue(Files.notExists(temporary));
+        System.out.printf("chunkStep %s written=%d rollback=%d handle=closed tmp=absent final=%dB%n",
+                execution.getStatus(), execution.getWriteCount(), execution.getRollbackCount(), Files.size(destination));
+        return execution;
+    }
+
+    @Test
+    void managedStepPublishesBothChunksAtUtf8ByteLimit() throws Exception {
+        var execution = executeStep("가나");
+        assertEquals(BatchStatus.COMPLETED, execution.getStatus());
+        assertTrue(execution.getFailureExceptions().isEmpty());
+        assertEquals(2, execution.getWriteCount());
+        assertEquals(0, execution.getRollbackCount());
+        assertEquals(key, Lifecycle.fileKey(destination));
+        assertEquals(LINE + "가나\n", Files.readString(destination));
+        assertEquals(14, Files.size(destination));
+    }
+
+    @Test
+    void managedStepRollsBackOversizedChunkAndDiscardsPriorCommit() throws Exception {
+        var execution = executeStep("가나!");
+        assertEquals(BatchStatus.FAILED, execution.getStatus());
+        assertEquals(1, execution.getFailureExceptions().size());
+        assertInstanceOf(WriteFailedException.class, execution.getFailureExceptions().get(0));
+        assertEquals(1, execution.getWriteCount());
+        assertEquals(1, execution.getRollbackCount());
+        assertEquals(OLD, Files.readString(destination));
     }
 
     @Test

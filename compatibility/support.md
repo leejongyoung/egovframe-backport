@@ -1,6 +1,6 @@
 # 실행환경별 Spring 지원 일정과 유지보수 선택지
 
-2026-12-29 확인. **두 실행환경이 관리하는 Boot·Framework·Security·Integration의 원본 8개 계열은 모두 Spring OSS 지원 종료 시점을 지났다.** 센터가 배포한 `-egov.2`의 유지보수, 원본 Spring의 Enterprise 구독, OSS 지원 계열로의 전환은 서로 다른 경로다. 이 자료는 관리 버전의 일정 대조이며 설치 여부·수정 적용·권고 판정이나 배포 승인을 바꾸지 않는다.
+2026-12-29 확인. **두 실행환경이 관리하는 Boot·Framework·Security·Integration의 원본 8개 계열은 모두 Spring OSS 지원 종료 시점을 지났다.** 센터가 배포한 `-egov.2`의 유지보수, 원본 Spring의 Enterprise 구독, OSS 지원 계열로의 전환은 서로 다른 경로다. 일정 대조로 설치 여부·수정 적용·권고를 판정하지 않는다. **4.3.2·5.1.0-Beta-2와 `egov.3` 모두 HOLD**다.
 
 ## 현재 기준과 일정
 
@@ -25,13 +25,19 @@
 
 ## 유지보수 경로를 정할 때
 
-**2032-06은 표준프레임워크 5.x의 센터 서비스 종료 월이자 Boot 3.5.x의 Enterprise 종료 월이다.** 두 일정은 지원 주체와 대상이 다르다. Boot 3.5.x의 OSS 지원은 이미 끝났고, 센터 서비스를 이용한다고 Enterprise 구독 자격이 생기는 것은 아니다.
+**4.x와 Boot 2.7.x는 2029-06, 5.x와 Boot 3.5.x는 2032-06**으로 센터 서비스와 원본 Enterprise 지원의 종료 월이 각각 같다. 두 일정은 지원 주체와 대상이 다르다. 센터 서비스를 이용한다고 [구독판 사용·이전 권리](enterprise.md)가 생기는 것은 아니다.
 
 1. **센터 지원** — [2026-11-09 EOS 공지 1·2절](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1971)에 따르면 표준프레임워크 4.x는 2029-06, 5.x는 2032-06에 서비스 지원이 끝난다. 이후 오류 개선·보안패치·백포팅·적용 점검·호환성 확인은 종료되지만 **기술 문의 대응과 상위 버전 전환 안내는 계속된다**. 문의 창구는 [기술지원 → 묻고 답하기](https://www.egovframe.go.kr/home/sub.do?menuNo=69)다. 개별 베타판의 유지 기간이나 다음 패치 일정은 이 표로 알 수 없다.
 2. **같은 원본 계열의 Enterprise 지원** — [Spring 지원 정책](https://spring.io/support-policy/)은 Boot 마이너 계열에 OSS 최소 13개월, 구독 제품으로 제공된 시점부터 최소 25개월을 두고 메이저의 마지막 마이너에만 Enterprise 5년을 추가한다. [Enterprise 지원 대상](https://enterprise.spring.io/lts-releases/)에 네 제품이 있어도 개별 계약 자격과 `-egov.N` 혼용 시 지원 범위는 미확인이다. 공급자에게 실제 배포 좌표와 지원 조건을 확인한다. 상용 소스·바이너리는 이 검토에 사용하지 않는다.
 3. **OSS 지원 계열로 전환** — [Boot 4.0.11 발표](https://spring.io/blog/2026/12/17/spring-boot-4-0-11-available-now)는 2026-12-17에 4.0.x의 OSS 종료와 4.1.x·4.2.x 전환을 안내했다. [4.1](https://docs.spring.io/spring-boot/4.1/system-requirements.html)과 [4.2](https://docs.spring.io/spring-boot/4.2/system-requirements.html)는 Java 17 이상과 Framework 7이 필요하며, 외부 WAS에 WAR로 배포하려면 Servlet 6.1 이상을 지원해야 한다. 센터의 Boot 4 지원 조합·일정은 [실행환경 #505](https://github.com/eGovFramework/egovframe-runtime/issues/505)의 질문만으로 확인되지 않는다. [전환 검토 기준](../reviews/boot.md)에 따라 부모 POM·스타터 변경, 실제 WAS 기동·업무 회귀·복구를 따로 검증한다.
 
 센터의 [4.3.1·4.3.2 → 5.1.0 가이드](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=75&bbsId=3&nttId=1824)는 **Boot 4로 전환하는 절차가 아니다.** [배포 공지](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)의 4.3.2는 Boot 2.7.18, 5.1.0 Beta 2는 3.5.16을 지원한다. 센터는 5.1.0이 베타이므로 적용 시점의 배포 상태와 시스템별 영향·호환성을 확인하도록 안내한다. [센터 BOM](bom.csv)과 실제 배포 좌표, 권고별 반영 내역을 대조한다.
+
+### 공개판으로 옮길 때의 기준
+
+- **4.3.2 출발:** [Boot 3 전환 지침](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-3.0-Migration-Guide)에 따라 먼저 2.7.x에서 Java 17·Framework 6·Security 6 전환 영향을 확인한다. 센터가 이미 Security 5.8 계열을 관리해도 6.x 호환을 보장하지 않는다.
+- **5.1.0-Beta-2 출발 또는 3.5.x 도달 후:** [Boot 4 전환 지침](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide)은 이용 가능한 최신 3.5.x에서 폐기 예정 API와 직접 지정한 의존성을 점검하도록 한다. 이는 상용판 사용 허가나 OSS 지원이 끝난 4.0.x를 운영 목표로 삼으라는 뜻이 아니다.
+- **목표 선택:** [지원 원장](support.csv)과 아래 BOM을 대조하면 Boot와 세 Spring 계열의 OSS 종료 월은 4.1.x 조합이 **2027-07**, 4.2.x 조합이 **2027-12**다. 세 BOM이 모두 바뀌므로 [4.1](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.1-Release-Notes)과 [4.2](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.2-Release-Notes)의 변경 사항을 따로 검토한다. [포털의 공개 Boot 3.5.16 → 4.1.4 비교](../verification/transition/portal/README.md)는 4.2 검증이나 센터 조합의 지원 근거가 아니다.
 
 ### Boot와 연결된 공개 릴리스
 
@@ -48,7 +54,7 @@
 ## 기준일별 표 생성과 갱신
 
 ```sh
-python3 -m tools.support_calendar --as-of 2026-12-29 --output build/phase8/16/support.md
+python3 -m tools.support_calendar --as-of 2026-12-29 --output build/phase14/54/support.md
 ```
 
 - 오프라인으로 [지원 일정 원장](support.csv)과 실행환경·BOM을 대조한다. `--as-of`는 일정 비교용이지 과거 시점의 핀·배포판·계약을 복원하는 옵션이 아니다. 명시한 종료일 또는 OSS 종료 발표일(`oss_date`)이 있으면 이를 우선하고, 없으면 `oss_end`로 비교한다. 월만 있으면 해당 월 내내 ‘종료 월’로 표시한다. `-`는 해당 일자·공지나 예시를 기록하지 않았다는 뜻이다.
@@ -57,5 +63,6 @@ python3 -m tools.support_calendar --as-of 2026-12-29 --output build/phase8/16/su
 ### 2026-12-29 KST 재확인 범위
 
 - **Spring:** [네 제품의 공개 지원표](calendar-update.md)에서 실행환경과 비교용 Boot BOM이 참조하는 20개 계열의 최초 공개·OSS 종료·Enterprise 종료 월(60개 값)이 모두 원장과 일치했다. 원장의 종료 공지 5건과 위 표의 Enterprise 문서 예시 8개도 확인해 원장은 변경하지 않았다. 비교 후보 중 Boot 4.0.x는 12월 17일 종료가 명시됐지만 Security·Integration 7.0.x는 **종료 월**까지만 확인된다. 같은 BOM의 Framework 7.0.x는 OSS 종료 월이 2027-07이다.
-- **센터:** 위 EOS 공지 1·2절과 배포 공지 원문에서 4.x·5.x 종료 월, 종료 후에도 계속되는 기술 문의·전환 안내와 두 계열의 지원 버전을 확인했다. [4.3.2-Final](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v4.3.2-Final)과 [5.1.0-Beta-2](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)의 Boot 지원 버전은 각각 2.7.18과 3.5.16이다. [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)는 열린 상태로 답글이 없었다.
+- **센터 EOS:** [오픈커뮤니티 사무국이 공유한 11월 13일 공지](https://open.egovframe.org/oc/support/noticeItem.do?nttId=21217)에서 4.x·5.x 종료 월과 종료되는 서비스 범위를 다시 확인했다. 이번에 센터 원문 직접 조회는 HTTP 400이었다. 사무국 요약에 없는 기술 문의·전환 안내 지속은 위 EOS 공지 1·2절의 [이전 확인 기록](../contribution/phase13.md)을 따랐다.
+- **실행환경:** [4.3.2-Final](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v4.3.2-Final)과 [5.1.0-Beta-2](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)의 위 네 제품 버전이 원장과 일치했다. [공식 릴리스 목록](https://github.com/eGovFramework/egovframe-runtime/releases)에서 `Latest`로 표시된 것도 Beta 2다. [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)는 열린 상태로 답글이 없었다.
 - **후속 안내:** [공지 목록](https://www.egovframe.go.kr/home/ntt/nttList.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6)의 [11월 26일 5.1 베타 안내](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1975) 1절은 11월 17일 공개된 실행환경과 Boot 3.5.16을 명시한다. 이를 별도의 정식판 배포나 Boot 4 지원 공지로 계산하지 않는다.

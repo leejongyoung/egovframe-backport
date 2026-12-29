@@ -26,8 +26,8 @@ shift 3
 [[ ! -e $output && ! -L $output ]] || fail '결과 폴더는 아직 존재하지 않는 경로를 지정하세요.'
 for path in "$source43" "$repo" "$output"; do
     case "$path" in
-        "$PWD"/build/phase10/*|"$PWD"/build/phase12/13/*|"$PWD"/build/phase13/13/*) ;;
-        "$PWD"|"$PWD"/*|"$HOME"/.m2|"$HOME"/.m2/*) fail '저장소 안에서는 build/phase10, build/phase12/13 또는 build/phase13/13 아래의 일회용 작업 폴더만 사용하세요. 사용자 캐시도 사용할 수 없습니다.' ;;
+        "$PWD"/build/phase10/*|"$PWD"/build/phase12/13/*|"$PWD"/build/phase13/13/*|"$PWD"/build/phase14/15/*) ;;
+        "$PWD"|"$PWD"/*|"$HOME"/.m2|"$HOME"/.m2/*) fail '저장소 안에서는 build/phase10, build/phase12/13, build/phase13/13 또는 build/phase14/15 아래의 일회용 작업 폴더만 사용하세요. 사용자 캐시도 사용할 수 없습니다.' ;;
     esac
     [[ ! -e $path/.git && ! -e $path/.m2 && ! -e $path/settings.xml && ! -e $path/settings-security.xml ]] ||
         fail 'Git 작업 트리나 사용자 설정을 공유할 수 없습니다.'

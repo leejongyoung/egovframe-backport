@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime, timezone
+from hashlib import file_digest, sha256
 import io
 import json
 import math
@@ -17,14 +18,32 @@ import time
 import xml.etree.ElementTree as ET
 from zipfile import BadZipFile
 
-from tools import jdks, native_compare, receipt_archive
+from tools import jdks, native_compare
+from tools.validation_inputs import update_tree
 from verification.runtime.controls.macos_ai import CORE, MODULE, REVISION, TIMEOUT, inventory
+from verification.runtime.controls.premain import intel as machine, run as premain
 from verification.runtime.native import cases, macos
 
 
 HOST = ('revision', 'macos', 'machine', 'cpu', 'logical_cpu', 'java', 'javac')
 ARCH = {'arm64': 'aarch64', 'x86_64': 'x86_64'}
 RUNS = range(2, 6)
+CACHE = Path('build/phase7/maven51')
+INTEGRATIONS = ('org.egovframe.rte.ai.langchain4j', 'org.egovframe.rte.ai.springai')
+# Beta-2: 루트·AI core POM과 src 전체. 제한 시험뿐 아니라 측정 대상 구현도 고정한다.
+INPUTS = '6835dc527ba07031bc74bcdeb3b6070695cf9e39593ab744075521816db45c46'
+
+
+def inputs(root):
+    paths = [root / 'pom.xml', root / MODULE / 'pom.xml']
+    paths.extend(path for path in (root / MODULE / 'src').rglob('*') if path.is_file())
+    digest = sha256()
+    for path in sorted(paths, key=Path.as_posix):
+        with path.open('rb') as stream:
+            update_tree(digest, path.relative_to(root).as_posix(), file_digest(stream, 'sha256').hexdigest())
+    if digest.hexdigest() != INPUTS:
+        raise ValueError('AI core POM·구현·시험 원본 불일치')
+    return inventory(root)
 
 
 def attribute(rows, methods, limits):
@@ -49,42 +68,43 @@ def intel(roots, methods, limits):
     if pins['line51']['commit'] != REVISION:
         raise ValueError('AI core 원본 커밋 불일치')
     results = {}
-    variants = {**native_compare.RUNS, 'diagnostic': native_compare.DIAGNOSTIC}
     for root, variant in zip(roots, ('original', 'control', 'diagnostic'), strict=True):
-        pin = variants[variant]
-        record = receipt_archive.approved(pin['id'], pin['attempt'], pins)
-        if record['variant'] != variant or record['commit'] != pin['sha']:
-            raise ValueError('Intel 실행 구분·커밋 불일치')
-        name = f"{variant}-macos-line51-{pin['attempt']}"
-        job = record['jobs'][name]
-        result, evidence = receipt_archive.read_job(root / f'{name}.zip', record, job, pins['line51'])
-        project = result['projects'][CORE]
+        projects, evidence, record = premain.hosted(root, variant, pins)
+        project = projects[CORE]
         if project['xml'] != 22 or project['tests'] != len(methods):
             raise ValueError('Intel AI core 실행 범위 불일치')
-        issues = None
-        if evidence is not None:
-            if variant == 'diagnostic':
-                evidence.pop('diagnostic')
-            patches = native_compare.patches('line51', diagnostic='macos' if variant == 'diagnostic' else None)
-            native_compare.check_cases(evidence, result['projects'], 'macos', 'line51', patches)
-            issues = attribute(evidence['issues'], methods, limits)
-        results[variant] = dict(run=pin['id'], attempt=pin['attempt'], zip_sha256=job['zip_sha256'],
-                                maven_exit=result['exit_code'], project=project, issues=issues)
+        issues = attribute(evidence['issues'], methods, limits) if evidence is not None else None
+        results[variant] = dict(run=record['id'], attempt=str(record['attempt']), commit=record['commit'],
+                                zip_sha256=record['zip_sha256'], patches=record['patches'],
+                                maven_exit=record['maven_exit'], project=project, issues=issues,
+                                integrations={key: projects[key] for key in INTEGRATIONS})
     return results
 
 
-def jvm_properties(suite, host):
-    expected = {'os.name': 'Mac OS X', 'os.arch': ARCH[host['machine']], 'os.version': host['macos'],
-                'java.version': host['java']}
-    jvm = {}
-    for prop in (*expected, 'java.vendor', 'java.runtime.version', 'file.encoding', 'user.language'):
-        nodes = suite.findall(f"properties/property[@name='{prop}']")
+def jvm_properties(suite, host, root):
+    def prop(name):
+        nodes = suite.findall(f"properties/property[@name='{name}']")
         if len(nodes) != 1 or not (value := nodes[0].get('value')):
             raise ValueError('시험 JVM 속성 누락·중복')
-        if prop in expected and value != expected[prop]:
-            raise ValueError('시험 JVM과 호스트 불일치')
-        jvm[prop] = value
-    return jvm
+        return value
+
+    # 보관 폴더의 상위 경로는 옮길 수 있지만 묶음·회차가 다른 XML은 섞지 않는다.
+    home = Path(prop('user.home'))
+    if (not home.is_absolute() or home.parts[-2:] != root.parts[-2:]
+            or prop('basedir') != str(home / MODULE) or prop('user.dir') != str(home / MODULE)
+            or prop('java.io.tmpdir') != str(home / 'tmp')):
+        raise ValueError('회차별 시험 경로 불일치')
+    expected = {'os.name': 'Mac OS X', 'os.arch': ARCH[host['machine']], 'os.version': host['macos'],
+                'java.version': host['java']}
+    if 'intel_environment' in host:
+        java = prop('java.home')
+        if sha256(java.encode()).hexdigest() != host['java_home_sha256']:
+            raise ValueError('사전 확인과 시험 JDK 경로 불일치')
+        expected.update(machine.jvm(java, host['macos']))
+    if any(prop(key) != value for key, value in expected.items()):
+        raise ValueError('시험 JVM과 호스트 불일치')
+    return {key: prop(key) for key in ('os.name', 'os.arch', 'os.version', 'java.version', 'java.vendor',
+                                      'java.runtime.version', 'file.encoding', 'user.language')}
 
 
 def measure(root, methods, limits, host, previous=None):
@@ -97,7 +117,7 @@ def measure(root, methods, limits, host, previous=None):
     for xml in (root / MODULE / 'target/surefire-reports').glob('TEST-*.xml'):
         suite = ET.parse(xml).getroot()
         suites.remove(suite.attrib['name'])
-        current = jvm_properties(suite, host)
+        current = jvm_properties(suite, host, root)
         if jvm is not None and jvm != current:
             raise ValueError('반복 시험 JVM 불일치')
         jvm = current
@@ -141,10 +161,18 @@ def replay(base):
             or any(jdks.major(host[key]) != 17 for key in ('java', 'javac'))
             or type(planned) is not int or planned not in RUNS or len(saved['runs']) != planned):
         raise ValueError('반복 시험 환경·회차 불일치')
+    if 'intel_environment' in saved:
+        environment = saved['intel_environment']
+        machine.require_intel(host['macos'], host['machine'], host['cpu'], environment['translated'])
+        expected = dict(machine.REQUIRED, macos=host['macos'], cpu=host['cpu'], translated=environment['translated'],
+                        agents_sha256={machine.JACOCO: machine.AGENTS[machine.JACOCO]})
+        if environment != expected or host['java'] != machine.JAVA or host['javac'] != machine.JAVA:
+            raise ValueError('Intel 사전 확인과 회차 환경 불일치')
+        host.update(intel_environment=environment, java_home_sha256=saved['java_home_sha256'])
     rows = []
     for number, original in enumerate(saved['runs'], 1):
         root = base / str(number)
-        methods, limits = inventory(root)
+        methods, limits = inputs(root)
         row = measure(root, methods, limits, host, rows[0]['jvm'] if rows else None)
         # 12단계에는 jvm·evidence가 없으므로 XML에서 복원한다.
         for key, value in row.items():
@@ -154,10 +182,17 @@ def replay(base):
                 raise ValueError('보존 집계와 XML 불일치')
         code = original['maven_exit']
         status = 'failed' if code or row['issues'] else 'passed'
-        if type(code) is not int or original['status'] != status:
+        wall = original['wall_seconds']
+        if (type(code) is not int or original['status'] != status or type(wall) not in (int, float)
+                or not math.isfinite(wall) or wall < 0):
             raise ValueError('보존 회차 상태 불일치')
         rows.append(dict(row, status=status, maven_exit=code, wall_seconds=original['wall_seconds']))
     report = dict(host, started=saved['started'], planned=planned, runs=rows, case_seconds=summarize(rows, limits))
+    if saved['case_seconds'] != report['case_seconds']:
+        legacy = {key: {k: value[k] for k in ('minimum', 'median', 'maximum', 'n')}
+                  for key, value in report['case_seconds'].items()}
+        if 'jvm' in saved['runs'][0] or saved['case_seconds'] != legacy:
+            raise ValueError('보존 시간 통계와 XML 불일치')
     return report, methods, limits
 
 
@@ -165,6 +200,8 @@ def compare(baseline, current):
     if baseline['started'] == current['started']:
         raise ValueError('별도 반복 시험이 필요합니다.')
     if (any(baseline[key] != current[key] for key in HOST)
+            or baseline.get('intel_environment') != current.get('intel_environment')
+            or baseline.get('java_home_sha256') != current.get('java_home_sha256')
             or baseline['runs'][0]['jvm'] != current['runs'][0]['jvm']):
         raise ValueError('기준과 현재 반복 시험 환경 불일치')
     delta = {}
@@ -177,7 +214,7 @@ def compare(baseline, current):
                 median_delta_seconds=delta)
 
 
-def trial(root, mvn, home, host, methods, limits):
+def trial(root, mvn, home, host, methods, limits, repo):
     tmp = root / 'tmp'
     tmp.mkdir()
     env = dict(JAVA_HOME=str(home), HOME=str(root), TMPDIR=str(tmp), PATH='/usr/bin:/bin',
@@ -188,7 +225,6 @@ def trial(root, mvn, home, host, methods, limits):
     for key in ('SOURCE', 'HOME', 'TMPDIR', 'REPO'):
         command.extend(['-D', f'{key}={root}'])
     settings = str(Path('verification/web-sample/settings.xml').resolve(strict=True))
-    repo = Path('build/phase7/maven51').resolve(strict=True)
     command.extend(['-p', macos._PROFILE, str(mvn), '-B', '-o', '-ntp', '-s', settings, '-gs', settings,
                     f'-Dmaven.repo.local={repo}', 'test'])
     start = time.monotonic()
@@ -217,23 +253,28 @@ def fresh(count, parser):
     mvn = Path(os.environ.get('MVN', '')).resolve()
     if not mvn.is_file() or not (mvn.parent.parent / 'lib/maven-core-3.9.16.jar').is_file():
         parser.error('Maven 3.9.16의 bin/mvn을 MVN으로 지정하세요.')
-    archive = subprocess.check_output(['git', '--git-dir=build/phase5/runtime/objects.git', 'archive',
-                                       REVISION, 'pom.xml', MODULE / 'pom.xml', MODULE / 'src'])
-    dest = Path('build/phase13/17')
+    host = dict(macos=platform.mac_ver()[0], machine=platform.machine(), java=java,
+                cpu=subprocess.check_output(['sysctl', '-n', 'machdep.cpu.brand_string'], text=True).strip(),
+                javac=jdks.version(home / 'bin/javac', jdks.JAVAC))
+    return repeat(count, Path('build/phase13/17'), home, mvn, host, CACHE)
+
+
+def repeat(count, dest, home, mvn, host, repo):
+    archive = subprocess.check_output(['git', '--no-replace-objects', '--git-dir=build/phase5/runtime/objects.git',
+                                       'archive', REVISION, 'pom.xml', MODULE / 'pom.xml', MODULE / 'src'])
+    repo = repo.resolve(strict=True)
     dest.mkdir(parents=True, exist_ok=True)
     base = Path(tempfile.mkdtemp(dir=dest)).resolve()
     rows = []
-    report = dict(revision=REVISION, started=datetime.now(timezone.utc).isoformat(), planned=count,
-                  macos=platform.mac_ver()[0], machine=platform.machine(), logical_cpu=os.cpu_count(),
-                  cpu=subprocess.check_output(['sysctl', '-n', 'machdep.cpu.brand_string'], text=True).strip(),
-                  java=java, javac=jdks.version(home / 'bin/javac', jdks.JAVAC), runs=rows)
+    report = dict(host, revision=REVISION, started=datetime.now(timezone.utc).isoformat(), planned=count,
+                  logical_cpu=os.cpu_count(), runs=rows)
     for number in range(1, count + 1):
         root = base / str(number)
         root.mkdir()
         with tarfile.open(fileobj=io.BytesIO(archive)) as source:
             source.extractall(root, filter='data')
-        methods, limits = inventory(root)
-        rows.append(trial(root, mvn, home, report, methods, limits))
+        methods, limits = inputs(root)
+        rows.append(trial(root, mvn, home, report, methods, limits, repo))
         if rows[-1]['status'] in ('process_timeout', 'incomplete'):
             break
     if len(rows) == count and rows[-1]['status'] in ('failed', 'passed'):
@@ -268,7 +309,8 @@ def main():
             path = base / 'summary.json'
             path.write_text(data + '\n')
             print(path.relative_to(Path.cwd()))
-    except (OSError, ValueError, KeyError, TypeError, ET.ParseError, BadZipFile, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, ET.ParseError, BadZipFile, machine.ReplayError,
+            tarfile.TarError, subprocess.SubprocessError) as exc:
         parser.exit(2, f'AI core 시간 대조 불가: {exc}\n')
     if 'case_seconds' not in report:
         return 2

@@ -37,6 +37,20 @@ python3 -m tools.run_matrix --cache-dir build/matrix-cache --integrations --offl
 
 오프라인에서는 JVM을 찾기 전에 두 도구의 계열별 Servlet API JAR과 Gradle 메타데이터 유무부터 확인한다. 지정한 폴더에서 빠진 입력을 기본 캐시로 보충하지 않는다. 전체 의존성과 플러그인은 각 도구가 실행 중에 확인하므로 사전 확인만으로 통과를 판정하지 않는다.
 
+### 오프라인 캐시 무결성 대조
+
+신뢰하는 준비 실행을 마치고 캐시를 쓰는 다른 작업을 중지한 뒤, 캐시 **밖**에 새 목록을 만든다. 첫 두 명령은 JDK·빌드 도구나 네트워크를 사용하지 않고 캐시를 읽기만 한다. 세 번째 명령은 대조가 통과한 경우에만 오프라인 시험까지 실행한다.
+
+```sh
+python3 -m tools.run_matrix --cache-dir build/matrix-cache --record-cache build/matrix-cache.csv
+python3 -m tools.run_matrix --cache-dir build/matrix-cache --verify-cache build/matrix-cache.csv
+python3 -m tools.run_matrix --cache-dir build/matrix-cache --verify-cache build/matrix-cache.csv --offline --integrations
+```
+
+- 목록은 Maven `repository/` 전체(플러그인·POM·해석 기록 포함)와 Gradle `gradle/caches/modules-2/` 전체(관리용 `modules-2.lock`, `gc.properties` 제외)를 도구별 상대 경로·바이트 수·SHA-256으로 기록한다. 예제 원본은 목록이 아니라 통합 시험 시 POM의 해시로 검사한다.
+- `--cache-dir`을 빼면 기본 캐시를 사용한다. 개인 Maven 저장소의 다른 프로젝트 변경도 검출하므로 전용 캐시를 권장한다. 같은 구조로 옮긴 캐시도 대조할 수 있다. 파일 누락·추가·변경, 링크·특수 파일 또는 목록 순서 변경은 실패다. 목록은 덮어쓰지 않으며 불일치 시 내려받거나 복구하지 않는다.
+- 목록은 준비 시점과의 일치만 확인한다. 원본의 진위나 의존성 완전성을 보증하지 않는다. 경로에 비공개 좌표가 포함될 수 있으므로 목록을 게시하지 말고 캐시와 분리해 보호한다. 갱신이 필요하면 변경 원인을 확인하고 새 파일에 기록한다.
+
 ## 실행
 
 `verification/`에서 **한 번에 한 계열만** 선택한다. Maven 3.9.16과 Gradle 9.9.4를 기준으로 하며 래퍼는 포함하지 않는다. 두 도구를 같은 JDK에서 먼저 비교하려면 JDK 17을 사용한다.

@@ -1,4 +1,4 @@
-# 15 · Beta-2 Batch 파일 자원 해제와 롤백
+# 19 · Beta-2 Batch 파일 자원 해제와 롤백
 
 2026-12-29 KST · 비공개 · HOLD. [원래 시험](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/core/item/file/EgovSafeFlatFileItemWriterChunkRetryTest.java#L40-L74)과 기존 [finally 대조군](../windows-retry.patch)을 비교했다. [제품 writer](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Batch/org.egovframe.rte.bat.core/src/main/java/org/egovframe/rte/bat/core/item/file/EgovSafeFlatFileItemWriter.java)는 두 쪽 모두 변경하지 않았다.
 
@@ -26,9 +26,20 @@
 | 7 B 커밋 후 다음 트랜잭션에서 7 B 버퍼링·8 B 초과 → `WriteFailedException` → `FAILED` | 14 B 한도에서 두 번째 트랜잭션만 롤백, 7 B | 기존 파일 유지, 임시 파일 없음 |
 | 커밋 후 목적지를 비어 있지 않은 디렉터리로 교체 → `COMPLETED` | 7 B | `ItemStreamException` 전파, 디렉터리 내용과 **임시 파일 7 B 잔류** |
 
-파일명 변경·삭제를 해제로 오인하지 않도록 열 때의 파일 식별자(장치·inode)를 `/proc/self/fd` 각 항목과 대조한다. 별도 양성 대조에서 열린 파일을 이름 변경 후 삭제해도 닫기 전까지 검출돼야 한다. 시험 후 정리보다 먼저 판정한다. 원본 `EgovSafeFlatFileItemWriterTest` 5건과 위 6건을 한 번씩, 원본·`finally` 재시도 JUnit 각 1건 및 관측 사본 두 경로씩을 별도로 실행한다.
+파일명 변경·삭제를 해제로 오인하지 않도록 열 때의 파일 식별자(장치·inode)를 `/proc/self/fd` 각 항목과 대조한다. 별도 양성 대조에서 열린 파일을 이름 변경 후 삭제해도 닫기 전까지 검출돼야 한다. 시험 후 정리보다 먼저 판정한다.
 
 Windows x64는 두 ZIP을 [원장](../../native/runs.csv)·패치 지문·미통과 목록과 재대조했다. 양쪽 모두 48 XML, 171건, 건너뜀 0이며 **Batch 전체는 실패**다. 추가 진단의 `retry_issue: null`은 재시도 시험이 미통과 목록에 없다는 뜻이다. 안내문 패치도 함께 달라져 Windows에서 단일 변경의 효과나 핸들 상태를 확정하지 않는다.
+
+## Spring Batch가 관리하는 Step (Phase 14 · 19)
+
+`StepBuilder`로 한 건씩 처리하는 Step을 실행한다. `ResourcelessJobRepository`를 사용하며 제품 writer를 별도 리스너로 등록하거나 시험이 직접 열고 닫지 않는다. 첫 항목을 읽을 때 임시 파일은 0 B, 두 번째 항목을 읽을 때 첫 커밋 `LINE-1` + LF는 7 B다. 두 시점 모두 같은 파일 핸들이 열려 있고 기존 산출물은 그대로여야 한다.
+
+| 두 번째 항목 (UTF-8, LF 포함) | 기대 상태 · 쓰기 건수 · 롤백 횟수 | Step 반환 직후 기대값 |
+| --- | --- | --- |
+| `가나` (7 B) | `COMPLETED` · 2 · 0 | 같은 파일 식별자로 두 줄 14 B가 최종 경로에 남음 |
+| `가나!` (8 B) | `FAILED` · 1 · 1, `WriteFailedException` | 첫 커밋도 게시하지 않음. 기존 `OLD` + LF 4 B 유지 |
+
+두 경로 모두 JUnit 후처리 **전에** 임시 경로가 사라지고 해당 파일의 열린 핸들이 없어야 한다. Linux 실행은 독립 시험 8건(기존 6건과 Step 실행 2건), 원본 `EgovSafeFlatFileItemWriterTest` 5건, 원본·`finally` 재시도 시험 각 1건과 관측 사본 두 경로씩을 대조한다. 예상한 `FAILED`는 독립 시험 실패가 아니며 Windows 재검증이나 승인 근거도 아니다.
 
 ## 재실행
 
@@ -40,4 +51,4 @@ mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-clo
 mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-close.run
 ```
 
-[실행기](run.py)는 `build/phase8/05/source51`의 Batch 입력 지문을 [기존 검사](../windows_batch.py)로 대조하고 해당 시험 XML의 `repo` 의존성과 JUnit Platform Launcher 1.12.2를 쓴다. `build/phase9/12/line51-arm64.iid`의 로컬 이미지에서 네트워크 없이 필요한 소스만 컴파일한다. `build/phase13/15` 아래 임시 사본과 컨테이너 임시 공간만 쓴다. 종료 0은 선택한 대조 결과 일치, 1은 JVM 실행·단언 실패, 2는 입력·준비·컴파일 오류다.
+[실행기](run.py)는 `build/phase8/05/source51`의 Batch 입력 지문을 [기존 검사](../windows_batch.py)로 대조하고 해당 시험 XML의 `repo` 의존성과 JUnit Platform Launcher 1.12.2를 쓴다. `build/phase9/12/line51-arm64.iid`의 로컬 이미지에서 네트워크 없이 필요한 소스만 컴파일한다. `build/phase14/19` 아래 임시 사본과 컨테이너 임시 공간만 쓴다. 종료 0은 선택한 대조 결과 일치, 1은 JVM 실행·단언 실패, 2는 입력·준비·컴파일 오류다.

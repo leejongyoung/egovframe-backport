@@ -63,7 +63,7 @@ def case_digest(projects):
     return digest.hexdigest()
 
 
-def case_ids(module, group):
+def case_ids(module, group, *, binding=None):
     base = module.resolve() if group == 'original' else Path('/source') / module.parent.name / module.name
     system = 'Mac OS X' if group == 'original' else 'Linux'
     cases = Counter()
@@ -71,6 +71,8 @@ def case_ids(module, group):
         suite = ET.parse(path).getroot()
         properties = suite.findall('properties/property')
         props = {node.get('name'): node.get('value') for node in properties}
+        if binding is not None and props.get('egovframe.backport.execution') != (binding or None):
+            raise ValueError(f'{path.name}: XML 실행 ID·사본 범위 불일치')
         if (len(props) != len(properties) or props.get('basedir') != str(base) or 'test' in props
                 or props.get('os.name') != system or props.get('os.arch') != 'aarch64'
                 or suite.get('flakes', '0') != '0'):
@@ -84,6 +86,29 @@ def case_ids(module, group):
                 raise ValueError(f'{case}: 시험 소속·중복·결과 오류')
             cases[case] += 1
     return cases
+
+
+def outcomes(cases, row):
+    result = dict.fromkeys(cases, 'passed')
+    for item in row['exceptions']:
+        result[item['case']] = item['outcome']
+    return result
+
+
+def differences(reference, observed, projects):
+    """같은 사례 수·통과 수라도 다른 시험을 건너뛰거나 다른 ID가 대신하면 차이를 남긴다."""
+    changed = {}
+    for name in sorted(observed):
+        expected = reference[name]
+        actual = outcomes(observed[name], projects[name])
+        if expected != actual:
+            changed[name] = dict(
+                missing=sorted(expected.keys() - actual.keys()),
+                unexpected=sorted(actual.keys() - expected.keys()),
+                outcomes={key: dict(expected=expected[key], actual=actual[key])
+                          for key in sorted(expected.keys() & actual.keys()) if expected[key] != actual[key]},
+            )
+    return changed
 
 
 def default_identity(observed, data, group):
@@ -197,11 +222,10 @@ def service_coverage(data, inventory, observed):
     return result
 
 
-def service_report(modules, data, inventory, issues):
+def service_report(observed, data, inventory, issues):
     if (not isinstance(inventory, dict) or inventory.keys() != SERVICES
             or not all(isinstance(ids, list) for ids in inventory.values()) or case_digest(inventory) != SERVICE_IDS):
         raise ValueError('서비스 원본 시험 ID 37건 불일치')
-    observed = {name: case_ids(modules[name], 'services') for name in SERVICES}
     result = service_coverage(data, inventory, observed)
     result['case_ids_sha256'] = case_digest(observed)
     data['service_totals'] = result['totals']
@@ -218,7 +242,7 @@ def service_report(modules, data, inventory, issues):
     return result
 
 
-def linux_report(root, group, expected, *, scoped=False):
+def linux_report(root, group, expected, *, scoped=False, reference=None, legacy=False):
     directory = root / group
     commit, image, run = (root / 'inputs').read_text(encoding='ascii').splitlines()
     if commit != native.sources()['line51']['commit']:
@@ -247,16 +271,30 @@ def linux_report(root, group, expected, *, scoped=False):
             issues.append(f"{name}: {row['classification']}")
     if scoped or 'scope' in saved:
         data['scope'] = group
+    binding = None
+    if legacy:
+        binding = ''
+    elif reference is not None or 'execution' in saved:
+        binding = data['execution'] = f'{run}:{group}'
+        if saved.get('execution') != binding:
+            raise ValueError(f'{group}: 집계 실행 ID·사본 범위 불일치')
+    names = DEFAULT_TESTS if group == 'default' else SERVICES
+    observed = {name: case_ids(modules[name], group, binding=binding) for name in names}
     if group == 'default':
         result = coverage(data, expected)
-        observed = {name: case_ids(modules[name], group) for name in DEFAULT_TESTS}
         result.update(default_identity(observed, data, group))
         if (not observed[service.FILES][service.IO_CASE] or
                 any(item['case'] == service.IO_CASE for item in rows[service.FILES]['exceptions'])):
             issues.append(f'{service.IO_CASE}: 1건 통과 필요')
         data['pom_skips'] = result['tests_skipped_projects']
     else:
-        result = service_report(modules, data, plan['services'], issues)
+        result = service_report(observed, data, plan['services'], issues)
+    if reference is not None:
+        result['differences'] = differences(reference, observed, rows)
+        if group == 'services':
+            prerequisites = {name: case_ids(modules[name], group, binding=binding)
+                             for name in service.PREREQUISITES if name != reactor51.ROOT}
+            result['prerequisite_differences'] = differences(reference, prerequisites, rows)
     data.update(exit_code=status, issues=issues)
     if saved != data:
         raise ValueError(f'{group}: 보관된 집계와 로그·XML 재판독 결과 불일치')
@@ -291,7 +329,7 @@ def hosted_reports(directories, expected):
     return reports
 
 
-def inventory(baseline, linux, hosted, services=None):
+def baseline_report(baseline):
     modules, data = local_report(baseline)
     expected = {name: data['projects'][name]['tests'] for name in DEFAULT_TESTS}
     original = coverage(data, expected)
@@ -299,6 +337,34 @@ def inventory(baseline, linux, hosted, services=None):
         raise ValueError('기본 시험 프로젝트가 모두 도달한 원본 기준 필요')
     observed = {name: case_ids(modules[name], 'original') for name in DEFAULT_TESTS}
     original.update(default_identity(observed, data, 'original'), inputs_sha256=INPUTS['original'])
+    return original, expected, observed, modules
+
+
+def verify(baseline, linux, *, legacy=False):
+    # 기존 서비스 격리 판독기는 excel_coverage를 통해 이 모듈을 참조한다.
+    regression = import_module('verification.runtime.ai-integrations.regression')
+    commit = native.sources()['line51']['commit']
+    network = regression.network(linux, commit)
+    original, expected, observed, modules = baseline_report(baseline)
+    declared = {name: service.declared_cases(modules[name]) for name in SERVICES}
+    if case_digest(declared) != SERVICE_IDS:
+        raise ValueError('원본 Java 서비스 시험 ID 불일치')
+    reference = {name: dict.fromkeys(ids, 'passed') for name, ids in (observed | declared).items()}
+    for name, cases in original['skipped_ids'].items():
+        reference[name].update(dict.fromkeys(cases, 'skipped'))
+    default = linux_report(linux, 'default', expected, scoped=True, reference=reference, legacy=legacy)
+    services = linux_report(linux, 'services', None, scoped=True, reference=reference, legacy=legacy)
+    deltas = (default['differences'], services['differences'], services['prerequisite_differences'])
+    complete = not any(row['missing'] or row['unexpected'] for delta in deltas for row in delta.values())
+    reconciled = (default['build'] == 'SUCCESS' and default['totals'] == original['totals']
+                  and services['all_passed'] and not any(deltas))
+    return dict(decision='HOLD', commit=commit, network=network, xml_run_bound=not legacy, ids_complete=complete,
+                baseline=original, default_linux=default, service_only=services, reconciled=reconciled,
+                strict_passed=reconciled and not default['totals']['skipped'] and not default['tests_skipped_projects'])
+
+
+def inventory(baseline, linux, hosted, services=None):
+    original, expected, _, _ = baseline_report(baseline)
     return dict(decision='HOLD', commit=native.sources()['line51']['commit'], baseline=original,
                 default_linux=linux_report(linux, 'default', expected),
                 service_only=linux_report(services or linux, 'services', None, scoped=services is not None),
@@ -311,15 +377,22 @@ def main(argv=None):
     source.add_argument('--local', type=Path, help='source51·verify.log·results.json 보관 경로')
     source.add_argument('--result', type=Path, help='native work/result.json 한 개')
     source.add_argument('--inventory', type=Path, help='전체 회귀 재집계: 로컬 원본 보관 경로')
+    source.add_argument('--verify', type=Path, help='기본·서비스 사본을 함께 실행한 Linux 디렉터리')
+    parser.add_argument('--baseline', type=Path, help='--verify의 원본 보관 경로 (기본 build/phase8/05)')
+    parser.add_argument('--legacy', action='store_true', help='--verify에서 실행 ID가 없는 이전 XML만 허용')
     parser.add_argument('--linux', type=Path, help='Linux 기본 대조군 보관 경로')
     parser.add_argument('--services', type=Path, help='별도 서비스 실행 경로 (생략 시 --linux의 서비스 사본)')
     parser.add_argument('--hosted', type=Path, nargs=3, help='호스팅 원본·대조군·추가 진단 ZIP의 실행 ID 폴더')
     args = parser.parse_args(argv)
+    if (args.baseline or args.legacy) and not args.verify:
+        parser.error('--baseline·--legacy는 --verify와 함께 지정하세요.')
     if (bool(args.inventory) != bool(args.linux) or bool(args.inventory) != bool(args.hosted)
             or args.services and not args.inventory):
         parser.error('--inventory·--linux·--hosted는 함께 지정하세요.')
     try:
-        if args.inventory:
+        if args.verify:
+            result = verify(args.baseline or Path('build/phase8/05'), args.verify, legacy=args.legacy)
+        elif args.inventory:
             result = inventory(args.inventory, args.linux, args.hosted, args.services)
         elif args.local:
             _, data = local_report(args.local)
@@ -329,6 +402,10 @@ def main(argv=None):
     except (OSError, ValueError, KeyError, TypeError, ET.ParseError, BadZipFile) as exc:
         parser.exit(2, f'Beta-2 시험 근거 오류: {exc}\n')
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    if args.verify:
+        if not result['ids_complete']:
+            return 2
+        return int(not result['strict_passed'])
     if args.inventory:
         return 0
     return int(not result['all_passed'] or result['build'] != 'SUCCESS')

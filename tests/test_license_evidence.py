@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from tools import attribution, cache, license_evidence, notice_audit, notices, rights
+from tools import attribution, cache, integration_origins, license_evidence, notice_audit, notices, rights
 
 
 class LicenseEvidenceTest(unittest.TestCase):
@@ -114,6 +114,50 @@ class LicenseEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '--central'):
             license_evidence.export(repository, root / 'modules.csv', [repository], release_poms=repository,
                                     priority_report=root / 'current.csv')
+
+    def test_public_sources_keep_missing_copies_and_changed_files_despite_identical_headers(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        public = root / integration_origins.relative('demo', '1.0.0', '-sources.jar')
+        public.parent.mkdir(parents=True)
+        center = root / 'demo-1.0.0-egov.2-sources.jar'
+        header = b'// SPDX-License-Identifier: Apache-2.0'
+        for path, body, extra in ((public, b'class A {}', 'Old.java'), (center, b'class A { int x; }', 'New.java')):
+            with ZipFile(path, 'w') as jar:
+                jar.writestr('A.java', header + b'\n' + body)
+                jar.writestr('B.java', b'class B {}')
+                jar.writestr(extra, b'package example;')
+        pin = hashlib.sha256(public.read_bytes()).hexdigest()
+        sha = hashlib.sha256(center.read_bytes()).hexdigest()
+        row = {'artifact': 'demo', 'version': '1.0.0-egov.2', 'public_gav': 'org.springframework.integration:demo:1.0.0',
+               'sources_sha256': sha}
+        archive = notice_audit.public_archive(center, sha, row['version'])
+        reference = {'sources_sha256': pin, 'jar_sha256': 'b' * 64}
+        report = license_evidence.public_form(root, row, 'sources', center, archive, reference)
+        self.assertEqual(report['public_jar_sha256'], pin)
+        self.assertEqual((report['public_license'], report['public_notice']), ('absent', 'absent'))
+        self.assertEqual((report['equal_code'], report['changed_code']), (1, 'A.java'))
+        self.assertEqual((report['public_only'], report['center_only']), ('Old.java', 'New.java'))
+        clue = 'spdx-apache:' + hashlib.sha256(header).hexdigest()
+        self.assertEqual(report['changed_source_headers'], f'A.java:{clue}:{clue}')
+        with self.assertRaises(ValueError):
+            license_evidence.public_form(root, row, 'sources', center, archive, dict(reference, sources_sha256=sha))
+
+    def test_unlocated_classes_and_unreferenced_sources_have_separate_requests(self):
+        row = self.assess(('a' * 64, 'direct', 'Apache 2.0', rights.APACHE, '', ''), self.missing, self.notice)
+        links = {'linked_classes': 3, 'referenced_sources': 2, 'unlocated': {'X.class': 'X.java'},
+                 'no_source_file': ['Y.class'], 'versioned_root_only': {}, 'unreferenced': ['package-info.java']}
+        archive = {'notice': [{'path': 'NOTICE', 'title_version': '1.2', 'version_check': 'base', 'raw_sha256': 'd' * 64}]}
+        binary = license_evidence.form_review(row, 'binary', archive, links, {'changed_code': 'A.class'}, '고지 확인')
+        sources = license_evidence.form_review(row, 'sources', archive, links, {}, '고지 확인')
+        self.assertEqual((binary['linked_entries'], binary['trace_entries']), (3, 'X.class;Y.class'))
+        self.assertEqual((sources['linked_entries'], sources['trace_entries']), (2, 'package-info.java'))
+        self.assertIn('센터 수정판', binary['form_requests'])
+        self.assertIn('빌드 도구', binary['form_requests'])
+        self.assertNotIn('빌드 도구', sources['form_requests'])
+        self.assertIn('빌드 포함 범위', sources['form_requests'])
+        self.assertNotIn('빌드 포함 범위', binary['form_requests'])
+        self.assertIn('동봉 문서', binary['delivery_requests'])
+        self.assertIn('소스 파일별', sources['delivery_requests'])
 
     def test_same_identifier_different_bytes_require_comparison_without_a_missing_file(self):
         pom = ('a' * 64, 'direct', 'Apache 2.0', rights.APACHE, '', '')

@@ -12,7 +12,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
-from tools import native_compare, receipt_archive
+from tools import native_compare, provenance, receipt_archive
 from verification.runtime.controls.windows_batch import BATCH, MODULE, inventory
 
 HERE = Path(__file__).resolve().parent
@@ -21,7 +21,8 @@ BASE = BUILD / 'phase8/05'
 SOURCE = BASE / 'source51' / BATCH
 CLASS = 'org.egovframe.rte.bat.item.DefaultItemGuidanceKeyTest'
 METHOD = 'writerDelimitedFileGuidance'
-OUT = BUILD / 'phase13/14'
+OUT = BUILD / 'phase14/18'
+IMAGE = BUILD / 'phase9/12/line51-arm64.iid'
 URI = 'file:./inputs/csvData.csv'
 PLAIN = URI.removeprefix('file:')
 
@@ -90,7 +91,7 @@ java -Duser.home="$HOME" -Djava.io.tmpdir=/tmp -Dfile.encoding=UTF-8 -cp "/tmp/c
 
 
 def docker(work, jars):
-    image = (BUILD / 'phase9/12/line51-arm64.iid').read_text().strip()
+    image = IMAGE.read_text().strip()
     endpoint = os.getenv('DOCKER_HOST') or subprocess.check_output(
         ['docker', 'context', 'inspect', '-f', '{{.Endpoints.docker.Host}}'], text=True).strip()
     if (not endpoint.startswith('unix://') or not os.getuid() or not os.getgid()
@@ -115,7 +116,7 @@ def require_windows():
         raise ValueError('로컬 Windows x64·JAVA_HOME(JDK 17) 필요')
 
 
-def windows(work, jars):
+def windows(work, jars, loopback):
     jdk = Path(os.environ['JAVA_HOME']) / 'bin'
     env = {k: os.environ[k] for k in ('SystemRoot', 'PATH')}
     env.update(TEMP=str(work), TMP=str(work), USERPROFILE=str(work), TZ='Asia/Seoul')
@@ -128,35 +129,75 @@ def windows(work, jars):
         subprocess.run([jdk / 'javac.exe', '-encoding', 'UTF-8', '-proc:none', '-d', 'classes', '-cp', cp,
                         '-sourcepath', SOURCE / 'src/main/java', work / 'DefaultItemWriter.java', test,
                         HERE / 'Guidance.java'], env=env, cwd=directory, check=True)
-        files = directory / 'files'
-        files.mkdir()
-        return subprocess.run([jdk / 'java.exe', f'-Duser.home={work}', f'-Djava.io.tmpdir={directory}',
-                               '-Dfile.encoding=UTF-8', '-cp', '../classes;' + cp, 'Guidance', 'windows', example],
-                              env=env, cwd=files, stdout=subprocess.PIPE, text=True, encoding='utf-8')
+        shared = loopback and example == PLAIN
+        base = OUT / 'readback' if shared else directory
+        if base.resolve() != base or not base.is_dir():
+            raise ValueError('로컬 읽기 대조 폴더 필요')
+        with tempfile.TemporaryDirectory(dir=base) as scratch:
+            files = Path(scratch) / 'files'
+            files.mkdir()
+            return subprocess.run([jdk / 'java.exe', f'-Duser.home={work}', f'-Djava.io.tmpdir={scratch}',
+                                   '-Dfile.encoding=UTF-8', '-cp', str(directory / 'classes') + ';' + cp,
+                                   'Guidance', 'windows', example, *(['loopback'] if shared else [])],
+                                  env=env, cwd=files, stdout=subprocess.PIPE, text=True, encoding='utf-8')
     return None, trial
 
 
-def outcomes(output, methods, example, native):
+def check_run(run, methods, example, native, loopback):
     negative = native and example == URI
-    passed = sorted(re.findall(r'^PASS (\w+)$', output, re.M))
-    failed = re.findall(r'^FAIL (.*)$', output, re.M)
-    writes = re.findall(r'^WRITE (.*)$', output, re.M)
-    matrix = output.splitlines().count('MATRIX OK')
-    if (passed != [m for m in methods if not negative or m != METHOD]
-            or failed != ([METHOD + ':105'] if negative else [])
-            or writes != ([] if negative else ['uri'] if example == URI else ['plain', 'backslash', 'space'])
-            or matrix != int(example == PLAIN)):
-        raise AssertionError('동일 시험·파일 대상 대조 실패')
-    return dict(example=example, passed=passed, failed=failed, readback=writes, path_matrix=bool(matrix))
+    if (run['example'] != example or run['passed'] != [m for m in methods if not negative or m != METHOD]
+            or run['failed'] != ([METHOD + ':105'] if negative else [])):
+        raise AssertionError('안내문 시험·행 불일치')
+    if example == URI:
+        paths = ['guidance-uri invalid-colon:4' if native else 'guidance-uri relative']
+        targets = {} if native else {'uri': URI}
+    else:
+        paths = [
+            'absolute-uri invalid-colon:4' if native else 'absolute-uri relative',
+            'drive absolute' if native else 'drive relative',
+            'drive-relative relative',
+            'unc unc' if native else 'unc relative',
+            'parent relative',
+            'drive-uri invalid-colon:4' if native else 'drive-uri relative',
+            'extra-colon invalid-colon:11' if native else 'extra-colon relative',
+        ]
+        targets = {'plain': 'inputs/csvData.csv',
+                   'backslash': 'inputs/other.csv' if native else r'.\inputs\other.csv',
+                   'korean': '입력/자료.csv', 'space': 'input files/data file.csv',
+                   'mixed': '한 글/data file.csv', 'decoded-uri': 'URI 경로/a+b %20.csv'}
+        if loopback:
+            targets['unc-loopback'] = targets['mixed']
+    if run['path_matrix'] != paths:
+        raise AssertionError('경로 종류·예외 위치 불일치')
+    data = b'sample,17\r\n' if native else b'sample,17\n'
+    if run['readback'] != [dict(case=k, target=v, hex=data.hex()) for k, v in targets.items()]:
+        raise AssertionError('닫은 뒤 파일 대상·내용 불일치')
 
 
-def compare(work, native):
-    methods = sorted(name for owner, name in inventory(SOURCE) if owner == CLASS)
+def outcomes(output, methods, example, native, loopback=False):
+    readback = []
+    for line in re.findall(r'^READ (.*)$', output, re.M):
+        case, target, data = line.split(' ', 2)
+        readback.append(dict(case=case, target=bytes.fromhex(target).decode(), hex=data))
+    run = dict(example=example, passed=sorted(re.findall(r'^PASS (\w+)$', output, re.M)),
+               failed=re.findall(r'^FAIL (.*)$', output, re.M), readback=readback,
+               path_matrix=re.findall(r'^PATH (.*)$', output, re.M))
+    check_run(run, methods, example, native, loopback)
+    return run
+
+
+def guidance_methods():
+    return sorted(name for owner, name in inventory(SOURCE) if owner == CLASS)
+
+
+def compare(work, native, loopback):
+    methods = guidance_methods()
     writer = SOURCE / 'src/main/java/org/egovframe/rte/bat/item/DefaultItemWriter.java'
     original = writer.read_bytes()
     if original.count(URI.encode()) != 1 or METHOD not in methods:
         raise ValueError('안내 예시 또는 시험 불일치')
-    image, execute = (windows if native else docker)(work, classpath())
+    jars = classpath()
+    image, execute = windows(work, jars, loopback) if native else docker(work, jars)
     results = []
     for example in (URI, PLAIN):
         (work / writer.name).write_bytes(original.replace(URI.encode(), example.encode()))
@@ -164,8 +205,29 @@ def compare(work, native):
         if trial.returncode == 1:
             raise AssertionError(f'{example}: 안내문 시험 실패')
         trial.check_returncode()
-        results.append(outcomes(trial.stdout, methods, example, native))
-    return {'platform': 'windows/x64' if native else 'linux/arm64', 'image': image, 'runs': results}
+        results.append(outcomes(trial.stdout, methods, example, native, loopback))
+    return dict(platform='windows/x64' if native else 'linux/arm64', image=image, runs=results,
+                unc_readback='loopback' if loopback else 'not-run')
+
+
+def check_report(report, previous, methods, require_unc):
+    if report['decision'] != 'HOLD' or provenance.encode(report['previous_windows']) != provenance.encode(previous):
+        raise ValueError('과거 Windows 근거·판정 불일치')
+    local = report['local']
+    if not isinstance(local, dict) or local['platform'] not in ('windows/x64', 'linux/arm64'):
+        raise ValueError('실행한 대조 결과 필요')
+    native = local['platform'] == 'windows/x64'
+    if local['image'] != (None if native else IMAGE.read_text().strip()):
+        raise ValueError('실행 이미지 불일치')
+    if local['unc_readback'] not in (('loopback', 'not-run') if native else ('not-run',)):
+        raise ValueError('UNC 실행 환경 불일치')
+    loopback = local['unc_readback'] == 'loopback'
+    for run, example in zip(local['runs'], (URI, PLAIN), strict=True):
+        check_run(run, methods, example, native, loopback)
+    if require_unc and not loopback:
+        raise AssertionError('Windows 로컬 공유 읽기 미실행')
+    return dict(decision='HOLD', checked_report=local['platform'], unc_readback=local['unc_readback'],
+                readbacks=sum(len(run['readback']) for run in local['runs']))
 
 
 def main(argv=None):
@@ -173,19 +235,29 @@ def main(argv=None):
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--history-only', action='store_true')
     modes.add_argument('--native-windows', action='store_true')
+    modes.add_argument('--compare', type=Path, metavar='JSON', help='저장한 결과를 실행 없이 다시 대조')
+    parser.add_argument('--loopback-unc', action='store_true', help='Windows의 기존 로컬 전용 공유에서 같은 파일 읽기')
+    parser.add_argument('--require-unc', action='store_true', help='저장한 결과에 Windows UNC 읽기 요구')
     args = parser.parse_args(argv)
+    if args.loopback_unc and not args.native_windows:
+        parser.error('--loopback-unc에는 --native-windows 필요')
+    if args.require_unc and not args.compare:
+        parser.error('--require-unc에는 --compare 필요')
     try:
         if args.native_windows:
             require_windows()
-        elif not args.history_only and os.name != 'posix':
+        elif not args.history_only and not args.compare and os.name != 'posix':
             raise ValueError('Windows에서는 --native-windows 필요')
         result = dict(decision='HOLD', previous_windows=history(), local=None)
-        if not args.history_only:
+        if args.compare:
+            result = check_report(native_compare.read_object(args.compare), result['previous_windows'],
+                                  guidance_methods(), args.require_unc)
+        elif not args.history_only:
             if OUT.resolve() != OUT:
                 raise ValueError('격리 폴더 경로 불일치')
             OUT.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=OUT) as tmp:
-                result['local'] = compare(Path(tmp), args.native_windows)
+                result['local'] = compare(Path(tmp), args.native_windows, args.loopback_unc)
         print(json.dumps(result, indent=2))
     except subprocess.CalledProcessError as error:
         print(f'Docker 또는 컴파일 오류: {error.returncode}', file=sys.stderr)

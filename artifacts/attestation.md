@@ -1,6 +1,6 @@
 # 재빌드·스타터 JAR과 포털 WAR의 출처 기록과 서명 검증
 
-**2026-12-29 KST · Phase 13 / 40 · 두 계열과 시험 산출물 미서명(UNSIGNED) · 배포 보류(HOLD)**
+**2026-12-29 KST · Phase 14 / 50 · 두 계열과 시험 산출물 미서명(UNSIGNED) · 배포 보류(HOLD)**
 
 지금 확인할 수 있는 것은 **지정한 모듈의 로컬 파일이 관측 당시와 같은가**이다. `check`가 성공해도 누가 어떤 소스로 빌드했는지는 인증하지 않는다. 현재 [검증 작업](../.github/workflows/verification.yml)에는 서명 단계를 넣지 않았다. 이 절차는 서명·업로드·게시를 실행하지 않는다.
 
@@ -11,39 +11,59 @@
 | 승인한 자동화가 이 관측서를 만들었나? | 별도의 GitHub/Sigstore 서명 번들로 `verify` | 번들이 없으면 **실패**. 서명 대상은 관측서 파일이며 JAR 자체나 센터의 서명이 아니다. |
 | 공식 배포물과 같거나 배포해도 되는가? | [JAR 대조](rebuild-report.md)와 [배포 경계](boundary.md)를 별도 검토 | 어느 명령도 배포 승인, 라이선스 승인, 시험 통과나 SLSA 등급을 부여하지 않는다. |
 
-## Phase 13 · 포털 관측서의 미서명 차단
+## Phase 14 · 포털 WAR의 출처와 영속 DB 전환 근거
 
-[포털 관측서 대조](portal-observation.md)와 **서명 검증은 별개**다. `RUN`, `STARTERS`, `SBOM`, `OBS`는 각각 같은 포털 실행, 스타터 실행, 포털 SBOM 및 두 단계의 관측서가 든 디렉터리다. 먼저 39번에서 파일을 다시 대조한다. 이어지는 40번은 WAR를 빌드하거나 읽지 않고 단계별 관측서 한 건의 **바깥 서명**만 검사한다.
+두 판의 WAR와 [SBOM 두 형식](../sbom/portal.md), PostgreSQL·MySQL·MariaDB의 **기준판 → 이행판 → 백업 복원** 기록을 함께 대조했다. 각 판은 54건 모두 통과했다. 그러나 두 관측서 모두 바깥 서명 번들이 없어 **서명 확인 0/2, 배포 보류**다. 다음 해시는 이 실행의 관측값이지 다른 실행의 신뢰 기준이 아니다.
+
+| 단계 | WAR SHA-256 | 관측서 SHA-256 |
+| --- | --- | --- |
+| 기준판 3.5.16 | `a0fc3ddd9c252d83c3a5425af26eb3b8d4bdb921859e4f0193c45287f8a7de00` | `26fec5d27b4d93d01d7ccb55637ea497c8a2d4264257c2c784bcac8998ef9bed` |
+| 이행판 4.1.4 | `9c76e30ae7980e0de64b7b7f9e41c4481e29c3f773dae757b463f073447c8244` | `fcbdd63f3b646bf6a372b2958bece7c343c724f01e854cebe11e209047ee06d4` |
+
+### 관측서 작성·대조와 번들 누락 확인
+
+저장소 루트에서 `RUN`에 두 판을 함께 빌드한 [포털 실행](../verification/transition/portal/README.md), `STARTERS`에 그 빌드의 네 스타터 실행, `SBOM`에 49번 명세 폴더, `DB_RUN`에 세 DB 전환 실행 폴더를 지정한다. 입력은 읽기 전용으로 두고 각각 **검토자가** 선택한다. 새 관측서는 `build/phase14/50/` 아래에만 만든다. 이미 작성했다면 `--output` 줄을 빼고 `--verify`부터 실행한다.
 
 ```sh
 set -eu
-: "${RUN:?}" "${STARTERS:?}" "${SBOM:?}" "${OBS:?}"
-python3 -m verification.transition.portal.statement \
-  --run "$RUN" --starters "$STARTERS" --sbom "$SBOM" --verify "$OBS"
+: "${RUN:?}" "${STARTERS:?}" "${SBOM:?}" "${DB_RUN:?}"
+OBS=build/phase14/50/$(basename "$RUN")
+portal() {
+  module=$1
+  shift
+  mise exec python@3.12.16 -- python -B -m "verification.transition.portal.$module" \
+    --run "$RUN" --starters "$STARTERS" --sbom "$SBOM" --persistence "$DB_RUN" "$@"
+}
+portal statement --output "$OBS"
+portal statement --verify "$OBS"
 for phase in baseline migrated; do
-  if reason=$(python3 -m verification.transition.portal.signature \
-    --statement "$OBS/$phase/statement.json" 2>&1); then
+  if reason=$(portal signature --phase "$phase" --statement "$OBS/$phase/statement.json" 2>&1); then
     exit 1
   else
     test "$?" -eq 1
-    printf '%s: %s\n' "$phase" "$reason" | grep -F 'HOLD: 서명 번들 누락: UNSIGNED'
+    test "$reason" = '포털 출처 서명 검사 실패 · HOLD: 서명 번들 누락: UNSIGNED'
+    printf '%s: %s\n' "$phase" "$reason"
   fi
 done
 ```
 
-기대값은 **대조 0, 번들 없는 검사 각각 1**이다. 명령 사용 오류(2), 관측서 누락·형식 오류나 다른 실패는 미서명 차단을 확인한 것이 아니다. 빌드·시험 통과로 서명 검증을 건너뛰지 않는다. 내부 관측서는 `portal-observation:v1`, `UNSIGNED`, `HOLD`를 유지하고 단계·Boot 판·Beta-2 원본 커밋 및 해당 WAR 경로와 해시 형식을 확인한다. 파일을 `SIGNED`로 고쳐도 거부한다.
+생성·대조는 각각 **종료 0**, 번들 없는 검사는 각 판 **종료 1**이어야 한다. 사용 오류(2), 입력 누락이나 대조 실패를 미서명 확인으로 세지 않는다. `portal-observation:v2`는 [기존 관측서](portal-observation.md)의 소스·POM·스타터·시험·명세 대조에 더해 두 WAR의 실제 SHA-256을 세 DB의 각 기동·업무 단계와 대조한다. 영수증만으로는 부족하다. 단계별 서버 로그, 신청·첨부·승인 이력과 백업·복귀 지문에서 재집계한 결과가 모두 일치해야 한다. `predicate.persistence`에는 두 WAR 해시, DB별 관측 파일 해시와 공통 영수증의 크기·해시만 넣는다. DB 원문이나 비밀번호는 넣지 않는다.
 
-**승인 후 이미 발급된 번들이 있는 경우에만** 아래 [서명 주체와 신뢰 기준](#서명-주체와-신뢰-기준) 및 [오프라인 검사](#이미-발급된-번들의-오프라인-검사)를 적용한다. 두 단계 모두 파일명이 `statement.json`이므로 검토자는 39번에서 대조한 해당 단계의 관측서 SHA-256을 별도 경로로 고정한다. `OBS_SHA256`에 받은 파일이나 번들에서 방금 읽은 값을 넣지 않는다. `COMMIT`은 서명 워크플로를 검토한 커밋이지 스타터 원본 커밋이 아니다.
+### 이미 발급된 포털 서명 수락 조건
+
+[서명 주체와 신뢰 기준](#서명-주체와-신뢰-기준) 및 [오프라인 검사](#이미-발급된-번들의-오프라인-검사)를 적용한다. 위 `portal` 함수를 사용해 승인된 번들이 **이미 있을 때만** 한 판씩 검사한다. `OBS_SHA256`은 검토자가 별도 경로로 고정한 해당 판의 관측서 SHA-256이다. 받은 파일이나 번들에서 방금 계산한 값으로 대신하지 않는다. `COMMIT`은 서명 워크플로를 검토한 커밋이지 스타터 원본 커밋이 아니다.
 
 ```sh
-python3 -m verification.transition.portal.signature \
+portal signature --phase migrated \
   --statement "$OBS/migrated/statement.json" --statement-sha256 "${OBS_SHA256:?}" \
   --bundle "${BUNDLE:?}" --trusted-root "${TRUSTED_ROOT:?}" --root-sha256 "${ROOT_SHA256:?}" \
   --repo leejongyoung/egovframe-backport --repo-id "${REPO_ID:?}" --commit "${COMMIT:?}" \
   --run-id "${RUN_ID:?}" --attempt "${ATTEMPT:?}"
 ```
 
-종료 0은 고정한 비공개 저장소의 지정 실행이 **그 관측서 한 건**에 발급한 GitHub 출처 서명 확인에만 해당한다. 다른 단계, WAR 자체의 서명, 센터 인증, 빌드 재현성이나 배포 승인을 뜻하지 않는다. 현재 포털 서명 검증 성공 근거는 없다. `egov.3`와 두 계열 모두 **HOLD**다.
+두 판의 파일명은 모두 `statement.json`이다. 따라서 번들이 있으면 **지정한 단계와 네 입력 폴더로 관측서를 다시 계산**해 파일 전체를 대조한다. 단계나 파일명이 다르거나 영속 DB 근거가 없으면 중단한다. 이어 `gh attestation verify`가 검증한 비공개 저장소·워크플로·실행과 SLSA 주장을 독립 기준에 맞춘다. 공개 시험 번들만 주고 신뢰 루트를 생략한 대조도 종료 1로 거부했다. 종료 0은 지정 실행이 **그 관측서 한 건**에 발급한 바깥 서명에만 해당한다. 내부 `UNSIGNED`·`HOLD`를 바꾸거나 WAR 직접 서명, 센터 인증, 빌드 재현성이나 배포 승인으로 해석하지 않는다. `egov.3`와 두 계열 모두 **HOLD**다.
+
+**Phase 13 / 39–40 기록**은 기존 [v1 대조](portal-observation.md)대로 `--persistence` 없이 확인한다. `signature --statement`만 지정하는 번들 누락 검사는 당시 두 판 모두 종료 1이었다. v1은 DB 전환을 입증하지 않으므로 새 서명 수락 대상이 아니다.
 
 ## Phase 12 · 스타터 시험 산출물 대조
 

@@ -46,7 +46,7 @@ def instant(value):
     return actions.timestamp(value)
 
 
-def classify(job, seconds):
+def classify(job, *, timed):
     runner, steps = job['runner_id'], job['step_count']
     group, group_id = job['runner_group_name'], job['runner_group_id']
     if (any(n is not None and (type(n) is not int or n < 0) for n in (runner, group_id))
@@ -64,7 +64,7 @@ def classify(job, seconds):
             return '건너뜀'
         if runner == 0 and result in ('failure', 'cancelled', 'action_required', 'timed_out', 'startup_failure'):
             return '미시작'
-    if runner and steps and seconds is not None and result in ('success', 'failure', 'cancelled', 'timed_out', 'neutral'):
+    if runner and steps and timed and result in ('success', 'failure', 'cancelled', 'timed_out', 'neutral'):
         return '실행'
     return '미확인'
 
@@ -116,10 +116,14 @@ def report(fixture):
                 raise ValueError('작업 출처 불일치 또는 중복')
             seen.add(jid)
             start, end = instant(job['started_at']), instant(job['completed_at'])
-            if start and end and end < start:
-                raise ValueError('작업 종료 시각 오류')
-            seconds = int((end - start).total_seconds()) if start and end else None
-            kind = classify(job, seconds)
+            timed = start is not None and end is not None
+            kind = classify(job, timed=timed)
+            seconds = None
+            # 러너 배정 없이 건너뛴 작업의 API 시각은 역전될 수 있으며 실행 구간이 아니다.
+            if timed and kind != '건너뜀':
+                if end < start:
+                    raise ValueError('작업 종료 시각 오류')
+                seconds = int((end - start).total_seconds())
             group, image = runner_key(job)
             job_link = f'[{jid}]({actions.ACTIONS}/runs/{number}/job/{jid})'
             delta = seconds if seconds is not None else '—'

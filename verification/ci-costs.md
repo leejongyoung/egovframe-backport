@@ -1,15 +1,16 @@
 # CI 소요 시간과 비용
 
-**2026-12-29 KST · 비공개 저장소 · HOLD.** [PR #12와 병합 후 main](actions-usage.md)의 Catalog·Java 네 실행은 모두 실패로 종료됐지만 **18개 작업 모두 러너 배정 전 차단**됐다. 워크플로를 재시도하거나 결제 설정을 변경하지 않았다.
+**2026-12-29 KST · 비공개 저장소 · HOLD.** [PR #13과 병합 직후 main](actions-usage.md)의 Catalog·Java 네 실행에서 **19개 작업이 배정 전 차단됐고 1개는 조건상 건너뛰었다.** 러너에서 실행된 작업은 없다. 재시도·신규 실행·설정 변경은 하지 않았다.
 
 ## 차단 사유와 비용 판정
 
-GitHub Actions가 PR 9개와 `main` 9개 작업의 체크에 각각 `failure` 주석을 하나씩 남겼다. [PR Catalog](https://github.com/leejongyoung/egovframe-backport/actions/runs/52492937503/job/162395384459)와 [main Java](https://github.com/leejongyoung/egovframe-backport/actions/runs/52493010769/job/162395632581)를 포함해 18개 모두 다음 문구로 시작한다.
+GitHub Actions가 PR 10개와 `main` 9개 작업의 체크에 각각 `failure` 주석을 하나씩 남겼다. [PR Catalog](https://github.com/leejongyoung/egovframe-backport/actions/runs/52524479804/job/162501949855)와 [main Java](https://github.com/leejongyoung/egovframe-backport/actions/runs/52524511506/job/162502133055)를 포함해 19개 모두 다음 문구로 시작한다.
 
 > The job was not started because recent account payments have failed or your spending limit needs to be increased.
 
-- **확인:** 최근 결제 실패 **또는** 지출 한도 문제로 GitHub가 시작을 막았다. `runner_id=0`, 단계 0개다. API 시각 차 2~8초씩을 작업별로 올려 18분으로 계산하지 않는다.
-- **미확인:** 둘 중 어느 사유인지, 제한이 해소됐는지, 실제 청구액이 얼마인지는 이 주석으로 알 수 없다. 18개 모두 비용 환산에서 제외했다. 청구액 0이나 무료 사용량 소진을 뜻하지 않는다. 계정·결제 내역은 조회하지 않았다.
+- **확인:** 최근 결제 실패 **또는** 지출 한도 문제로 GitHub가 시작을 막았다. 19개 모두 `runner_id=0`, 단계 0개다. API 시각 차 1~8초씩을 작업별로 올려 19분으로 계산하지 않는다. [main의 select-java](https://github.com/leejongyoung/egovframe-backport/actions/runs/52524511506/job/162502062383)는 `skipped`이고 주석이 없다.
+- **미확인:** 둘 중 어느 사유인지, 제한이 해소됐는지, 실제 청구액이 얼마인지는 이 주석으로 알 수 없다. 20개 모두 비용 환산에서 제외했다. 청구액 0이나 무료 사용량 소진을 뜻하지 않는다. 계정·결제 내역은 조회하지 않았다.
+- **이전 기록:** PR #12와 병합 후 `main`에서는 각각 9개씩 18개 모두 차단됐다. [PR Catalog](https://github.com/leejongyoung/egovframe-backport/actions/runs/52492937503/job/162395384459)와 [main Java](https://github.com/leejongyoung/egovframe-backport/actions/runs/52493010769/job/162395632581)를 포함해 각각 같은 실패 주석 하나가 있었다. API 시각 차 2~8초도 환산하지 않았다.
 
 ## 이전 비교 자료 · 시도 1의 소요 시간
 
@@ -43,23 +44,25 @@ GitHub Actions의 `completed_at − started_at`을 작업별로 구했다. **경
 
 ## 다음 실행의 판단 기준
 
-1. **차단 해소와 잔여액을 확인하기 전에는 추가 유료 지출 허용액을 USD 0으로 둔다.** [로컬 CI](local-ci.md)로 먼저 검사하고, 호스팅 재시도나 한도 변경으로 해결하지 않는다. 아래는 계획 기준이지 계정에 적용한 제한이 아니다.
-2. **전체 행렬은 한 번에 약 15분, USD 2 안팎이었다.** [네이티브 작업](../.github/workflows/native.yml) 여섯 개가 각각 제한 시간 40분을 모두 쓰는 경우의 예산은 `2 × 40 × (0.006 + 0.010 + 0.062) = USD 6.240`이다. 다른 예약분을 뺀 가용액이 이보다 작으면 전체 실행을 보류한다. 재시도·저장 비용은 이 계산에 없으며 청구 상한 보장이 아니다.
-3. **macOS가 환산액의 83.2%**다. 중간 진단은 로컬에서 공통 실패를 먼저 제거한 뒤 해당 OS·계열로 한정한다. 예를 들어 대조군의 macOS Beta-2 한 작업은 697초로 USD 0.744였다. 진단 세 작업의 USD 0.954를 여섯 작업의 대체 비용으로 보지 않는다. 최종 비교에는 여전히 같은 입력의 세 OS·두 계열이 필요하다.
+1. **추가 유료 지출 허용액은 USD 0이다.** 소유자가 차단 해소와 같은 청구 기간의 잔여 포함량·다른 예약분·저장 비용을 확인하고 실행 범위와 예산을 승인하기 전에는 [로컬 CI](local-ci.md)만 사용한다. 재시도나 한도 변경으로 상태를 시험하지 않는다. 아래는 계획 기준이지 계정에 적용한 제한이나 청구 상한이 아니다.
+2. **자동 실행도 예산에 포함한다.** PR #13 당시 [Catalog](https://github.com/leejongyoung/egovframe-backport/blob/d9c0325c96dceb358dbef2c7f2617e2653753cb4/.github/workflows/catalog.yml#L19-L22)와 [Java](https://github.com/leejongyoung/egovframe-backport/blob/d9c0325c96dceb358dbef2c7f2617e2653753cb4/.github/workflows/verification.yml)의 제한 시간을 모두 쓴다고 가정하면 PR은 `5 + 3 + 7 × 15 + 5 = 118분`, 병합 후 `main`은 PR 전용 선택 작업을 뺀 `115분`이다. 각 한 번씩 표준 Linux x64에서 실행할 계획액은 `233 × 0.006 = USD 1.398`이다. 문서 전용 생략을 미리 차감하지 않는다. 추가 커밋·예약 실행·재시도는 별도다.
+3. **재개 승인 후에도 실제 배정을 확인한다.** 먼저 승인 범위 내 한 번의 Catalog 검사(5분 기준 USD 0.030)에서 실행 ID·시도·커밋과 러너 배정·단계·결과를 확인한다. 같은 경고가 나오거나 배정이 불명확하면 중단한다. Catalog 성공만으로 Java나 네이티브 검증을 통과 처리하지 않는다.
+4. **네이티브 전체 행렬은 별도다.** 과거 한 번에 약 15분, USD 2 안팎이었다. [네이티브 작업](../.github/workflows/native.yml) 여섯 개가 각각 제한 시간 40분을 모두 쓰는 경우의 예산은 `2 × 40 × (0.006 + 0.010 + 0.062) = USD 6.240`이다. 다른 예약분을 뺀 가용액이 이보다 작으면 전체 실행을 보류한다.
+5. **macOS가 환산액의 83.2%**다. 중간 진단은 로컬에서 공통 실패를 먼저 제거한 뒤 해당 OS·계열로 한정한다. 예를 들어 대조군의 macOS Beta-2 한 작업은 697초로 USD 0.744였다. 진단 세 작업의 USD 0.954를 여섯 작업의 대체 비용으로 보지 않는다. 최종 비교에는 여전히 같은 입력의 세 OS·두 계열이 필요하다.
 
 ## 읽기 전용 재현
 
-작업 시간은 [사용량 집계 명령](actions-usage.md#재현)으로 두 묶음을 따로 확인한다. 이전 자료에서 실제 러너에 배정된 작업의 올림 분에만 위 단가를 적용한다.
+작업 시간은 [사용량 집계 명령](actions-usage.md#재현)으로 시기별로 따로 확인한다. 이전 자료에서 실제 러너에 배정된 작업의 올림 분에만 위 단가를 적용한다.
 
-PR #12와 `main`의 차단 사유는 Actions·Checks 읽기 권한이 있는 `gh`로 [작업별 체크 주석](https://docs.github.com/en/rest/checks/runs#list-check-run-annotations)을 GET 한다. 아래 명령은 주석 본문 대신 실행별로 위 문구와 일치하는 실패 주석 수를 작업마다 출력한다. 18개 모두 `1`이다. 로그·아티팩트·결제 API는 사용하지 않는다.
+Actions·Checks 읽기 권한이 있는 `gh`로 [작업별 체크 주석](https://docs.github.com/en/rest/checks/runs#list-check-run-annotations)을 GET 한다. 출력은 실행 ID, 체크 ID, 전체 주석 수, 위 문구와 일치하는 실패 주석 수다. PR #13과 `main`에서 `162502062383`만 `0 / 0`, 나머지 19개는 `1 / 1`이다. 이전 PR #12와 `main`은 실행 ID를 `52492937503 52492937732 52493010788 52493010769`로 바꾸면 된다. 로그·아티팩트·결제 API는 사용하지 않는다.
 
 ```sh
 repo=leejongyoung/egovframe-backport
-for run in 52492937503 52492937732 52493010788 52493010769; do
+for run in 52524479804 52524479816 52524511508 52524511506; do
   gh api --method GET "repos/$repo/actions/runs/$run/attempts/1/jobs?per_page=100" \
     --jq '.jobs[].check_run_url' | while read -r check; do
     count=$(gh api --method GET "$check/annotations?per_page=100" \
-      --jq '[.[] | select(.annotation_level == "failure" and (.message | startswith("The job was not started because recent account payments have failed or your spending limit needs to be increased.")))] | length') || exit 1
+      --jq '[length, ([.[] | select(.annotation_level == "failure" and (.message | startswith("The job was not started because recent account payments have failed or your spending limit needs to be increased.")))] | length)] | @tsv') || exit 1
     printf '%s\t%s\t%s\n' "$run" "${check##*/}" "$count"
   done
 done

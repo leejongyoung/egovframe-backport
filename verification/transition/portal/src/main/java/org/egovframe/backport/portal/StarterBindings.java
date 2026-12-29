@@ -17,6 +17,13 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "Globals", name = "Auth", havingValue = "security")
 public class StarterBindings {
+    // Linux MySQL과 MariaDB는 테이블 이름 대소문자를 구분한다. 두 스타터가 같은 DDL을 읽는다.
+    private static final String ROLES_AND_URL = """
+            select r.resource_pattern as "url", rr.authority as "authority"
+            from secured_resources r join secured_resources_role rr on rr.resource_id = r.resource_id
+            where r.resource_type = 'url' order by r.sort_order
+            """;
+
     /** 내장 서버와 외부 WAR가 각각 기동할 때만 쓰는 합성 키다. 저장 자료 복구에는 쓰지 않는다. */
     public static Map<String, Object> defaults() {
         String key = UUID.randomUUID().toString();
@@ -29,6 +36,7 @@ public class StarterBindings {
                 "org.egovframe.crypto.algorithm-key", key,
                 "org.egovframe.crypto.algorithm-key-hash", encoder.encryptPassword(key),
                 "org.egovframe.crypto.crypto-block-size", 2048,
+                "org.egovframe.security.sql-roles-and-url", ROLES_AND_URL,
                 "Globals.DbType", "Trial");
     }
 
@@ -39,11 +47,7 @@ public class StarterBindings {
         dao.setAuthorityUserQuery("""
                 select user_id as "userid", authority as "authority" from authorities
                 """);
-        dao.setRoleAndUrlQuery("""
-                select rr.authority as "authority", r.resource_pattern as "url"
-                from secured_resources r join secured_resources_role rr on rr.resource_id = r.resource_id
-                where r.resource_type = 'url' order by r.sort_order
-                """);
+        dao.setRoleAndUrlQuery(ROLES_AND_URL);
         return dao;
     }
 

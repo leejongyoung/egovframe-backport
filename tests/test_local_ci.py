@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.local_ci import CATALOG, ROOT, WORKFLOW, Step, artifact, catalog_parity, execute
+from tools.local_ci import (CATALOG, ROOT, WORKFLOW, Step, artifact, catalog_parity, catalog_products,
+                            execute, input_digest, read_summary, retained_inputs, verify_products, verify_steps)
 
 
 class CatalogParityTests(unittest.TestCase):
@@ -74,6 +75,82 @@ class LocalCiTests(unittest.TestCase):
         (self.work / 'summary.md').symlink_to(old / 'summary.md')
         with self.assertRaises(ValueError):
             artifact(self.work, 'summary.md')
+
+    def test_retained_digest_detects_changed_and_extra_inputs_not_outputs(self):
+        copy = self.root / 'retained'
+        digest = input_digest(self.work, [b'input.json'], copy_to=copy)
+        (copy / 'catalog.md').write_bytes(b'summary')
+        (copy / 'build').mkdir()
+        (copy / 'build/report').write_bytes(b'report')
+        self.assertEqual(input_digest(copy, retained_inputs(copy)), digest)
+        extra = copy / 'extra.py'
+        extra.write_bytes(b'print(1)')
+        self.assertNotEqual(input_digest(copy, retained_inputs(copy)), digest)
+        extra.unlink()
+        (copy / 'input.json').write_bytes(b'{}')
+        self.assertNotEqual(input_digest(copy, retained_inputs(copy)), digest)
+
+    def test_failed_or_duplicate_status_is_not_a_receipt(self):
+        path = self.root / 'summary.json'
+        for text, error in [('{"status":"failed"}', '통과 요약'),
+                            ('{"status":"failed","status":"passed"}', '중복 JSON'),
+                            ('{"status":"passed"', 'Expecting')]:
+            path.write_text(text, encoding='utf-8')
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, error):
+                read_summary(path)
+
+    def test_verification_rejects_missing_failed_reordered_or_misdirected_results(self):
+        steps = (Step('-m json.tool input.json result.json', ('result.json',)),
+                 Step('-m json.tool input.json', ('catalog.md',), summary=True))
+        records = []
+        execute(self.work, steps, records)
+        verify_steps(self.work, steps, records)
+        for changed in (records[:1], records[::-1],
+                        *[[dict(records[0], **change), records[1]] for change in (
+                            {'status': 'not_run'}, {'status': 'failed'}, {'exit': 1}, {'exit': False},
+                            {'elapsed_ms': -1}, {'outputs': ['catalog.md']})]):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                verify_steps(self.work, steps, changed)
+        (self.work / 'result.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'result.json'):
+            verify_steps(self.work, steps, records)
+
+    def test_verification_requires_real_test_counts(self):
+        tests = self.work / 'tests'
+        tests.mkdir()
+        (tests / 'test_json.py').write_text('''import json, unittest
+from pathlib import Path
+
+class Test(unittest.TestCase):
+    def test_line(self):
+        self.assertEqual(json.loads(Path("input.json").read_bytes())["line"], "4.3.2")
+''', encoding='utf-8')
+        steps = (Step('-m unittest discover -s tests'),)
+        records = []
+        execute(self.work, steps, records)
+        verify_steps(self.work, steps, records)
+        for count in (0, -1, True, 1.0):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                verify_steps(self.work, steps, [dict(records[0], tests=count)])
+
+    def test_product_replay_rejects_nonempty_corruption_and_extra_uploads(self):
+        for name, content in catalog_products(self.work):
+            path = self.work / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        verify_products(self.work)
+        extra = self.work / 'build/sbom/managed-old.cdx.json'
+        extra.write_bytes(b'{}')
+        with self.assertRaisesRegex(ValueError, '목록'):
+            verify_products(self.work)
+        extra.unlink()
+        for name in ('build/phase5/submission.zip', 'build/sbom/managed-4.3.2.cdx.json', 'catalog.md'):
+            path = self.work / name
+            original = path.read_bytes()
+            path.write_bytes(original[:-1] + b'!')
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                verify_products(self.work)
+            path.write_bytes(original)
 
     def test_matrix_report_must_be_nonempty_and_unambiguous(self):
         pattern = 'run-*/summary.md'

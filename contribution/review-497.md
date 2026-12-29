@@ -1,18 +1,18 @@
 # 실행환경 #497 — Surefire 탐색 복구와 출력 격리
 
-**2026-12-29 19:44 KST · 리뷰 대기 유지(HOLD).** [공식 #497](https://github.com/eGovFramework/egovframe-runtime/pull/497)은 열린 일반 PR입니다. 충돌은 없지만(`MERGEABLE`) 리뷰가 필요하고 병합은 차단돼 있습니다(`REVIEW_REQUIRED`·`BLOCKED`). 새 요청이 없어 추가 댓글·수정 커밋·별도 PR을 보류합니다. 새 리뷰가 오면 먼저 대상 SHA와 미해결 대화를 확인하고, 파티션 관련 요청은 #497에서 다룹니다. GraphQL `closingIssuesReferences`에 연결된 [#515](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/515)는 아직 열려 있고 댓글은 0건입니다. [#516](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/516)은 미병합 종료 상태입니다.
+**2026-12-29 22:49–22:51 KST · Phase 14-56 · 리뷰 대기 유지(HOLD).** [공식 #497](https://github.com/eGovFramework/egovframe-runtime/pull/497)은 열린 일반 PR입니다. 충돌은 없지만(`MERGEABLE`) 리뷰가 필요하고 병합은 차단돼 있습니다(`REVIEW_REQUIRED`·`BLOCKED`). 새 요청이 없어 추가 댓글·수정 커밋·별도 PR을 보류합니다. 새 리뷰가 오면 먼저 대상 SHA와 미해결 대화를 확인하고, 파티션 관련 요청은 #497에서 다룹니다. GraphQL `closingIssuesReferences`에 연결된 [#515](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/515)는 아직 열려 있고 댓글은 0건입니다. [#516](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/516)은 미병합 종료 상태입니다.
 
-**직전 기록과의 차이:** 18:23–18:24 기록과 비교해 기준·제출·임시 병합 SHA, 리뷰·댓글·공식 검사 수가 그대로입니다. 17:05–17:06에 저장한 API 응답과도 [일반 댓글 6건](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/497/comments?per_page=100)의 ID·작성자·본문·작성 및 수정 시각이 모두 일치합니다. [타임라인 35건](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/497/timeline?per_page=100)의 마지막은 [12:28:11 작성자 댓글](https://github.com/eGovFramework/egovframe-runtime/pull/497#issuecomment-8172997817)로, [PR 최종 갱신 시각](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/497)과 같습니다.
+**19:44 KST 대비 변경 없음.** 기준·제출·임시 병합 SHA와 리뷰·공식 검사 수가 그대로입니다. [일반 댓글 6건](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/497/comments?per_page=100)의 ID·작성자·본문·작성 및 수정 시각과 [타임라인 35건](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/497/timeline?per_page=100)의 이벤트 순서도 저장한 응답과 일치합니다. 마지막은 [12:28:11 작성자 댓글](https://github.com/eGovFramework/egovframe-runtime/pull/497#issuecomment-8172997817)로, [PR 최종 갱신 시각](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/497)과 같습니다.
 
-이번에는 공식 저장소와 포크 제출 브랜치의 공개 메타데이터만 조회했습니다. 아래 포크 실행 자료는 이전 기록입니다. #497 단독 검증본에서 복구한 36건은 **9/9 환경 통과**, 전체 시험 작업은 **6/9 성공**입니다(Windows 3개 실패). 공식 빌드 결과는 미확인입니다.
+이번에는 공개 메타데이터만 조회했습니다. [포크 단독 검증본 6차 작업 목록](https://api.github.com/repos/leejongyoung/egovframe-runtime/actions/runs/52429728319/attempts/6/jobs?per_page=60&page=1)에서 55개 중 Windows 시험 3개만 실패해 시험 작업은 **6/9 성공**입니다. 복구한 36건의 **9/9 환경 통과**는 이전 XML 대조 결과입니다. 공식 빌드 결과는 미확인입니다.
 
 [공식 `refs/pull/497/head`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/ref/pull/497/head)와 [작성자 포크의 제출 브랜치](https://api.github.com/repos/leejongyoung/egovframe-runtime/git/ref/heads/upstream-submit)는 `2d30f4c4`, [공식 `refs/pull/497/merge`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/ref/pull/497/merge)는 `93f20375`로 이전과 같습니다. [두 PR의 상태 대조](#두-pr의-조회-기록-대조)와 [포크 작업 대조](ci-508.md#포크-작업의-오프라인-대조)는 저장한 GitHub 응답만 읽습니다. 공개 제출본을 실행하거나 검사를 재요청하지 않았습니다.
 
 ## 공식 PR과 포크에서 달라진 점
 
-- **기준은 그대로입니다.** 공식·포크 `main`은 모두 [`89b47b26`](https://github.com/eGovFramework/egovframe-runtime/commit/89b47b26edfc57d2033fe04412ddd9e45960fd31)입니다. [공식 `main` 대비 `leejongyoung:upstream-submit`](https://github.com/eGovFramework/egovframe-runtime/compare/89b47b26edfc57d2033fe04412ddd9e45960fd31...2d30f4c4f0c25d47692ab67bdeb7c59f59021111)은 앞선 커밋 7개·뒤처진 커밋 0개, 루트 POM과 Batch·Excel 테스트 각 5파일(+179/−405)만 다릅니다. 제품 코드·Java 17 컴파일 기준·CI는 그대로입니다.
+- **기준은 그대로입니다.** 공식·포크 `main`과 [공통 조상](https://api.github.com/repos/eGovFramework/egovframe-runtime/compare/89b47b26edfc57d2033fe04412ddd9e45960fd31...2d30f4c4f0c25d47692ab67bdeb7c59f59021111)은 모두 [`89b47b26`](https://github.com/eGovFramework/egovframe-runtime/commit/89b47b26edfc57d2033fe04412ddd9e45960fd31)입니다. [공식 `main` 대비 `leejongyoung:upstream-submit`](https://github.com/eGovFramework/egovframe-runtime/compare/89b47b26edfc57d2033fe04412ddd9e45960fd31...2d30f4c4f0c25d47692ab67bdeb7c59f59021111)은 앞선 커밋 7개·뒤처진 커밋 0개, 루트 POM과 Batch·Excel 테스트 각 5파일(총 11파일, +179/−405)만 다릅니다. 제품 코드·Java 17 컴파일 기준·CI는 그대로입니다. GitHub의 `canBeRebased=false`는 기준에서 뒤처졌다는 뜻이 아닙니다.
 - **리뷰 대기입니다.** [제출 리뷰](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/497/reviews) 0건, [검토 요청](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/497/requested_reviewers) 0명·0팀, [코드 댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/pulls/497/comments) 0건, GraphQL `reviewThreads` 전체 0건·미해결 0건입니다. [일반 댓글 6건](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/497/comments)은 모두 작성자 `leejongyoung`의 설명입니다. 승인·수정 요청·질문은 없습니다.
-- **공식 검사는 확인되지 않았습니다.** 이번에 추가 조회한 검사 묶음(`check-suites`)도 [제출 HEAD](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111/check-suites)와 [임시 병합](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/93f203757517578de375ee72eae4966074b2946e/check-suites) 모두 0건입니다. [공식 CI](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/.github/workflows/ci.yml#L4-L8)는 `contribution` 푸시와 해당 브랜치 대상 PR에만 설정돼 있습니다. 이 PR의 대상은 `main`입니다. 아래 커밋 상태의 집계값 `pending`은 등록된 상태가 0건이므로 실행 중이라는 근거가 아닙니다. 검사 부재를 통과나 병합 차단 사유로 단정하지 않습니다.
+- **공식 검사는 확인되지 않았습니다.** 검사 묶음(`check-suites`)도 [제출 HEAD](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/2d30f4c4f0c25d47692ab67bdeb7c59f59021111/check-suites)와 [임시 병합](https://api.github.com/repos/eGovFramework/egovframe-runtime/commits/93f203757517578de375ee72eae4966074b2946e/check-suites) 모두 0건이며 제출 커밋의 GraphQL `statusCheckRollup`은 `null`입니다. [공식 CI](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/.github/workflows/ci.yml#L4-L8)는 `contribution` 푸시와 해당 브랜치 대상 PR에만 설정돼 있습니다. 이 PR의 대상은 `main`입니다. 아래 커밋 상태의 집계값 `pending`은 등록된 상태가 0건이므로 실행 중이라는 근거가 아닙니다. 검사 부재를 통과나 병합 차단 사유로 단정하지 않습니다.
 
 | 조회 대상 | Actions 실행 | 검사 | 커밋 상태 |
 | --- | ---: | ---: | ---: |
@@ -98,16 +98,21 @@ GitHub가 계산한 [임시 병합 커밋 `93f20375`](https://api.github.com/rep
 
 ```bash
 set -e
-mkdir -p build/phase11/41
-d=$(mktemp -d build/phase11/41/github.XXXXXXXX)
+mkdir -p build/phase14/56
+d=$(mktemp -d build/phase14/56/github.XXXXXXXX)
 echo "$d"
 up=eGovFramework/egovframe-runtime
 fork=leejongyoung/egovframe-runtime
 get() { gh api --hostname github.com -X GET "repos/$2/$3" >"$d/$1.json"; }
 get base "$up" git/ref/heads/main
+base=$(jq -er .object.sha "$d/base.json")
 for n in 497 508; do
   get "$n-pr" "$up" "pulls/$n"
+  head=$(jq -er .head.sha "$d/$n-pr.json")
+  get "$n-compare" "$up" "compare/$base...$head"
   get "$n-reviews" "$up" "pulls/$n/reviews?per_page=100"
+  get "$n-code" "$up" "pulls/$n/comments?per_page=100"
+  get "$n-requests" "$up" "pulls/$n/requested_reviewers"
   get "$n-comments" "$up" "issues/$n/comments?per_page=100"
   branch=upstream-submit
   if [ "$n" = 508 ]; then branch=upstream-submit-19; fi
@@ -117,6 +122,7 @@ for n in 497 508; do
     sha=$(jq -er .object.sha "$d/$n-$ref.json")
     get "$n-$ref-runs" "$up" "actions/runs?head_sha=$sha"
     get "$n-$ref-checks" "$up" "commits/$sha/check-runs?filter=all"
+    get "$n-$ref-suites" "$up" "commits/$sha/check-suites"
     get "$n-$ref-status" "$up" "commits/$sha/status"
   done
 done
@@ -125,7 +131,7 @@ done
 이후에는 `d`를 위 폴더로 지정해 **오프라인**으로 실행합니다. 종료 0은 두 PR의 기준·제출·임시 병합, 대화·검사 수가 이번 관측과 같다는 뜻입니다. 새 리뷰·댓글·검사, 삭제된 참조, 응답 누락 등은 재검토 대상입니다. 승인·병합 여부를 자동 결정하지 않습니다.
 
 ```bash
-mise exec python@3.12.16 -- python - "$d" <<'PY'
+mise exec python@3.12.16 -- python -B - "$d" <<'PY'
 import json, sys
 from pathlib import Path
 
@@ -154,7 +160,12 @@ for n, branch, head, merge, count, last in (
         r = p[key]
         check((r["repo"]["full_name"], r["ref"], r["sha"]) == (repo, ref, sha), key)
     check(read(f"{n}-source")["object"]["sha"] == head and p["merge_commit_sha"] == merge, "참조")
-    check(read(f"{n}-reviews") == [] and p["review_comments"] == 0 and
+    comparison = read(f"{n}-compare")
+    check(comparison["merge_base_commit"]["sha"] == base and comparison["behind_by"] == 0 and
+          comparison["ahead_by"] == p["commits"] and comparison["commits"][-1]["sha"] == head and
+          len(comparison["files"]) == p["changed_files"], "기준 비교")
+    check(read(f"{n}-reviews") == read(f"{n}-code") == [] and p["review_comments"] == 0 and
+          read(f"{n}-requests") == {"users": [], "teams": []} and
           p["requested_reviewers"] == p["requested_teams"] == [], "리뷰")
     comments = read(f"{n}-comments")
     check(len(comments) == p["comments"] == count and comments[-1]["id"] == last and
@@ -165,7 +176,7 @@ for n, branch, head, merge, count, last in (
         check(read(key)["object"]["sha"] == sha, ref)
         status = read(f"{key}-status")
         check(status["repository"]["full_name"] == up and status["sha"] == sha and
-              all(read(f"{key}-{kind}")["total_count"] == 0 for kind in ("checks", "runs")) and
+              all(read(f"{key}-{kind}")["total_count"] == 0 for kind in ("checks", "suites", "runs")) and
               status["total_count"] == 0, f"{ref} 공식 검사")
     print(f"#{n} {head[:8]} / {merge[:8]} · 관측 일치")
 PY

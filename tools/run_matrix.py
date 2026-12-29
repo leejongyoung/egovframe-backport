@@ -4,8 +4,10 @@ import argparse
 import csv
 import os
 import shutil
+import stat
 import subprocess
 import sys
+from collections import Counter
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +21,19 @@ ROOT = PROJECT.parent
 BUILD = ROOT / 'build' / 'verification'
 GRADLE_HOME = BUILD / 'gradle'
 INTEGRATIONS = ('tomcat', 'database', 'sample')
+CACHE_COLUMNS = ['tool', 'path', 'bytes', 'sha256']
+
+
+def cache_files(directory):
+    # Unlike a recursive glob, fail on unreadable subdirectories and links.
+    for path in sorted(directory.iterdir(), key=lambda p: p.name):
+        info = path.lstat()
+        if stat.S_ISDIR(info.st_mode) and not path.is_junction():
+            yield from cache_files(path)
+        elif stat.S_ISREG(info.st_mode):
+            yield path, info.st_size
+        else:
+            raise ValueError(f'캐시 링크 또는 특수 파일: {path.name}')
 
 
 @dataclass(frozen=True)
@@ -56,6 +71,56 @@ class Cache:
         if any(scope == 'exploratory' for scope, _ in seen):
             if not any(path.is_file() for path in modules.glob('metadata-*/module-metadata.bin')):
                 raise ValueError('Gradle 캐시 메타데이터 누락')
+
+    def inventory(self):
+        modules = self.gradle / 'caches/modules-2'
+        for folder in (self.repository, self.gradle, modules.parent, modules):
+            if folder.is_symlink() or folder.is_junction():
+                raise ValueError(f'캐시 링크: {folder.name}')
+        for tool, root in (('maven', self.repository), ('gradle', modules)):
+            for path, size in cache_files(root):
+                relative = path.relative_to(root).as_posix()
+                if tool == 'gradle' and relative in ('modules-2.lock', 'gc.properties'):
+                    continue
+                yield [tool, relative, str(size), sbom.sha256(path)]
+
+    def record(self, destination):
+        path = destination.parent.resolve() / destination.name
+        if any(path.is_relative_to(root.resolve()) for root in (self.repository, self.gradle, self.samples)):
+            raise ValueError('캐시 목록은 캐시 밖에 저장하세요.')
+        if path.exists():
+            raise FileExistsError(f'기존 캐시 목록을 덮어쓸 수 없습니다: {path.name}')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        counts = Counter()
+        with TemporaryDirectory(dir=path.parent) as staging:
+            candidate = Path(staging) / 'inventory.csv'
+            with candidate.open('x', encoding='utf-8', newline='') as stream:
+                writer = csv.writer(stream, lineterminator='\n')
+                writer.writerow(CACHE_COLUMNS)
+                for row in self.inventory():
+                    writer.writerow(row)
+                    counts[row[0]] += 1
+            # Publish only complete inventories, without replacing a concurrent writer.
+            os.link(candidate, path)
+        return counts
+
+    def verify(self, source):
+        # Compare in canonical order. Never use paths from the ledger for filesystem access.
+        counts = Counter()
+        with source.open(encoding='utf-8', newline='') as stream:
+            reader = csv.reader(stream, strict=True)
+            if next(reader, None) != CACHE_COLUMNS:
+                raise ValueError('캐시 목록 헤더 오류')
+            for current in self.inventory():
+                expected = next(reader, None)
+                if expected != current:
+                    if expected is None or expected[:2] != current[:2]:
+                        raise ValueError(f'캐시 파일 누락·추가 또는 순서 변경: {expected and expected[:2]!r} → {current[:2]!r}')
+                    raise ValueError(f'{current[0]} {current[1]}: 캐시 크기 또는 SHA-256 불일치')
+                counts[current[0]] += 1
+            if (extra := next(reader, None)) is not None:
+                raise ValueError(f'캐시 파일 누락 또는 목록 초과: {extra[:2]!r}')
+        return counts
 
 
 def copy_results(reports, destination):
@@ -103,12 +168,23 @@ def copy_samples(project, source, destination, plan):
             candidate.replace(cached)
 
 
-def run(integrations, offline=False, cache_dir=None):
+def run(integrations, offline=False, cache_dir=None, *, record_cache=None, verify_cache=None):
     with jdks.MATRIX.open(encoding='utf-8', newline='') as stream:
         plan = [row for row in csv.DictReader(stream) if row['scope'] != 'excluded']
     cache = Cache.select(cache_dir)
-    if offline:
+    if offline or record_cache or verify_cache:
         cache.require_dependencies(plan)
+    if record_cache:
+        if cache_dir and record_cache.resolve().is_relative_to(cache_dir.resolve()):
+            raise ValueError('캐시 목록은 --cache-dir 밖에 저장하세요.')
+        counts = cache.record(record_cache)
+        print(f'캐시 목록 저장: Maven {counts["maven"]}, Gradle {counts["gradle"]}')
+        return
+    if verify_cache:
+        counts = cache.verify(verify_cache)
+        print(f'캐시 목록 일치: Maven {counts["maven"]}, Gradle {counts["gradle"]}')
+        if not offline:
+            return
     required = {int(row['test_jdk']) for row in plan}
     homes = {}
     for major, _, path in jdks.discover(required):
@@ -200,8 +276,15 @@ if __name__ == '__main__':
     parser.add_argument('--integrations', action='store_true', help='기준 JVM에서 Tomcat·DB·예제도 실행하고 통합 보고서 생성')
     parser.add_argument('--offline', action='store_true', help='로컬 캐시로만 의존성과 예제 원본을 준비하고 시험은 다시 실행')
     parser.add_argument('--cache-dir', type=Path, help='Maven·Gradle·예제 전용 캐시 루트 (온라인 준비와 오프라인 재실행에 동일하게 지정)')
+    ledger = parser.add_mutually_exclusive_group()
+    ledger.add_argument('--record-cache', type=Path, help='시험 없이 Maven·Gradle 캐시 SHA-256 목록을 새 CSV에 저장')
+    ledger.add_argument('--verify-cache', type=Path, help='캐시 목록만 대조 (--offline을 함께 주면 일치 후 시험 실행)')
     args = parser.parse_args()
+    if args.record_cache and (args.offline or args.integrations):
+        parser.error('--record-cache는 시험 실행과 함께 사용할 수 없습니다.')
+    if args.verify_cache and args.integrations and not args.offline:
+        parser.error('--verify-cache와 --integrations를 함께 쓰려면 --offline이 필요합니다.')
     try:
-        run(args.integrations, args.offline, args.cache_dir)
-    except (ValueError, OSError, ET.ParseError, subprocess.CalledProcessError) as exc:
+        run(args.integrations, args.offline, args.cache_dir, record_cache=args.record_cache, verify_cache=args.verify_cache)
+    except (ValueError, OSError, csv.Error, ET.ParseError, subprocess.CalledProcessError) as exc:
         sys.exit(f'검증 실행 실패: {exc}')

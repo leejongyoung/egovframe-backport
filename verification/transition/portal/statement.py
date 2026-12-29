@@ -1,4 +1,4 @@
-"""두 판의 포털 WAR와 소스·시험 스타터·SBOM을 연결하는 미서명 관측서를 작성하거나 대조한다."""
+"""포털 WAR와 소스·시험 스타터·SBOM 및 영속 DB 전환 기록을 연결한 미서명 관측서를 작성하거나 대조한다."""
 
 import argparse
 import json
@@ -12,10 +12,13 @@ from tools import attestation, phase2, provenance
 from tools.sbom import hashes, sha256
 from verification.transition.starters import run as starters
 from . import run as portal, sbom
+from .persistent import run as persistent
 
 
-ROOT = phase2.ROOT / 'build/phase13/39'
-PREDICATE_TYPE = 'urn:egovframe-backport:portal-observation:v1'
+ROOT = phase2.ROOT / 'build/phase14/50'
+LEGACY_ROOT = phase2.ROOT / 'build/phase13/39'
+LEGACY_TYPE = 'urn:egovframe-backport:portal-observation:v1'
+PREDICATE_TYPE = 'urn:egovframe-backport:portal-observation:v2'
 FILENAME = 'statement.json'
 
 
@@ -56,7 +59,17 @@ def staged_pom(repository, artifact, path):
     return provenance.fingerprint(raw)
 
 
-def statements(work, source, directory):
+def checked_persistence(work, directory, runs):
+    # 포털에서 이미 재계산한 두 WAR 해시를 사용한다. 영수증에 적힌 해시로 대체하지 않는다.
+    hashes = {row['phase']: row['war_sha256'] for row in runs}
+    raw = attestation.regular(directory / 'receipt.json', '영속 DB 실행 영수증').read_bytes()
+    evidence = persistent.collect(directory, work, hashes)
+    if not evidence['complete'] or raw != provenance.encode(evidence):
+        raise ValueError('세 DB의 전환·복원 기록과 두 WAR에 연결된 영수증이 필요합니다.')
+    return {'receipt': provenance.fingerprint(raw), 'records': evidence['records'], 'war_sha256': hashes}
+
+
+def statements(work, source, directory, persistence=None):
     work = work.resolve(strict=True)
     if work.parent != portal.BASE or not work.name.startswith('run-'):
         raise ValueError('포털 통합 실행 디렉터리를 지정하세요.')
@@ -67,6 +80,8 @@ def statements(work, source, directory):
     if results != provenance.encode(evidence) or not all(row['passed'] for row in evidence['runs']):
         raise ValueError('두 판의 성공한 포털 실행 기록과 재계산 결과가 일치해야 합니다.')
     inventory = checked_inventory(work, directory, evidence['runs'], packages)
+    if persistence is not None:
+        handoff = checked_persistence(work, persistence, evidence['runs'])
     trial_results = attestation.regular(source / 'results.json', '스타터 실행 기록').read_bytes()
     files = {}
     for row in evidence['runs']:
@@ -83,7 +98,8 @@ def statements(work, source, directory):
                 'module_pom': staged_pom(repository, f'trial-{name}', trial / 'pom.xml'),
             }
         statement = {
-            '_type': attestation.STATEMENT, 'predicateType': PREDICATE_TYPE,
+            '_type': attestation.STATEMENT,
+            'predicateType': PREDICATE_TYPE if persistence is not None else LEGACY_TYPE,
             'subject': [{'name': war.relative_to(work).as_posix(), 'digest': {'sha256': row['war_sha256']}}],
             'predicate': {
                 'status': 'UNSIGNED', 'release': 'HOLD', 'phase': phase, 'boot': row['boot'],
@@ -96,15 +112,22 @@ def statements(work, source, directory):
                 'classpath_sha256': sha256(module / 'target/classpath.txt'), 'sbom': inventory[phase],
             },
         }
+        if persistence is not None:
+            statement['predicate']['persistence'] = handoff
         files[phase] = provenance.encode(statement)
     return files
 
 
+def input_options(parser, *, required):
+    parser.add_argument('--run', type=Path, required=required, help='포털 통합 실행 디렉터리')
+    parser.add_argument('--starters', type=Path, required=required, help='같은 실행에 사용한 네 스타터의 실행 디렉터리')
+    parser.add_argument('--sbom', type=Path, required=required, help='두 판의 포털 SBOM 디렉터리')
+    parser.add_argument('--persistence', type=Path, help='세 영속 DB의 전환·복원 실행 디렉터리 (v2)')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--run', type=Path, required=True, help='포털 통합 실행 디렉터리')
-    parser.add_argument('--starters', type=Path, required=True, help='같은 실행에 사용한 네 스타터의 실행 디렉터리')
-    parser.add_argument('--sbom', type=Path, required=True, help='두 판의 포털 SBOM 디렉터리')
+    input_options(parser, required=True)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--output', type=Path, help='새 관측서 디렉터리')
     action.add_argument('--verify', type=Path, help='재계산 결과와 대조할 관측서 디렉터리')
@@ -112,9 +135,10 @@ def main(argv=None):
     try:
         if args.output:
             target = args.output.resolve()
-            if ROOT not in target.parents or args.output.is_symlink() or target.exists():
-                raise ValueError('build/phase13/39 아래 새 출력 디렉터리가 필요합니다.')
-        files = statements(args.run, args.starters, args.sbom)
+            root = ROOT if args.persistence else LEGACY_ROOT
+            if root not in target.parents or args.output.absolute() != target or target.exists():
+                raise ValueError(f'{root.relative_to(phase2.ROOT)} 아래 새 출력 디렉터리가 필요합니다.')
+        files = statements(args.run, args.starters, args.sbom, args.persistence)
         if args.output:
             target.parent.mkdir(parents=True, exist_ok=True)
             with TemporaryDirectory(dir=target.parent) as staging:
@@ -126,7 +150,7 @@ def main(argv=None):
         else:
             for phase, raw in files.items():
                 attestation.check(args.verify / phase / FILENAME, raw)
-    except (OSError, ValueError, KeyError, RuntimeError, ET.ParseError, BadZipFile, zlib.error) as exc:
+    except (OSError, ValueError, KeyError, TypeError, IndexError, RuntimeError, ET.ParseError, BadZipFile, zlib.error) as exc:
         parser.exit(1, f'포털 관측서 처리 실패 · HOLD: {exc}\n')
     for phase, raw in files.items():
         print(f"{phase}/{FILENAME} SHA-256: {provenance.fingerprint(raw)['sha256']} · UNSIGNED · HOLD")
