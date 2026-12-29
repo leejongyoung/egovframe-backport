@@ -14,13 +14,30 @@ Windows의 `test-issues`는 **실패 0, 오류 2, 건너뜀 0**이다. 원본 `r
 
 [대조군 #52474598740 · 시도 1](https://github.com/leejongyoung/egovframe-backport/actions/runs/52474598740/attempts/1)에서도 Windows만 128/130이었다. 두 건은 모두 MyBatis의 [`ParameterMapTest`](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Persistence/org.egovframe.rte.psl.dataaccess/src/test/java/org/egovframe/rte/psl/dataaccess/mybatis/ParameterMapTest.java#L91-L124)다. `testParameterMapInsert` 96행과 `testParameterMapInsertWithNullValue` 120행에서 `BadSqlGrammarException` → `org.hsqldb.HsqlException`이 관측됐다. 두 시험 모두 스키마 준비를 지난 뒤 [같은 `insertEmpUsingParameterMap` 호출](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Persistence/org.egovframe.rte.psl.dataaccess/src/test/resources/META-INF/sqlmap/mappers/testcase-parametermap.xml#L17-L37)에서 중단됐다. 조회나 null 단언 단계가 아니다. 출력 핸들러와 LOB를 이 두 오류의 원인으로 지목하지 않는다.
 
-[추가 진단 #52477356831](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1)은 같은 세 수정안으로 두 예외를 다시 관측했다. 두 스택 모두 `PreparedStatement.execute`가 포함된 `sql-execute` 분류다. SQL 준비·바인딩 오류 표식은 없었다. 이 근거로 HSQL의 세부 오류 코드나 잘못된 SQL 구문까지 단정하지 않는다. 다음 대조에서는 같은 사본에서 해당 두 메서드의 SQLState·공급자 오류 번호와 입력 스키마를 대조한다. 전체 SQL·바인딩 값은 수집하지 않는다. JPA·Batch는 두 실행 모두 미실행이다.
+[추가 진단 #52477356831](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1)은 같은 세 수정안으로 두 예외를 다시 관측했다. 두 스택 모두 `PreparedStatement.execute`가 포함된 `sql-execute` 분류다. SQL 준비·바인딩 오류 표식은 없었다. **과거 진단에 SQLState·공급자 번호는 없다.** 구문 오류로 확정하지 않는다. JPA·Batch는 두 실행 모두 미실행이다.
 
-## 어느 단계에서 달라지는가
+## 12차 · 두 삽입에만 진단 추가
 
-- [기본 DB](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Persistence/org.egovframe.rte.psl.dataaccess/src/test/resources/META-INF/spring/jdbc.properties#L1-L2)는 `jdbc:hsqldb:mem:testdb`다. `TestBase.setDBMSType`과 각 `@Before`의 HSQL 스크립트를 먼저 구분한다. Spring 초기화·DDL·매퍼 호출 중 어느 단계인지, 같은 원인 예외가 여러 메서드에서 반복됐는지 확인한다. 외부 DB를 켜거나 WFP를 해제할 근거는 없다.
-- **출력 관련 사례일 때만:** `schema.properties`의 `outResultFile.txt` 하나를 두 prototype 빈이 `src/test/resources/META-INF/testdata/` 아래에서 삭제·재생성한 뒤 연다. [FileWritingRowHandler.init](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Persistence/org.egovframe.rte.psl.dataaccess/src/test/java/org/egovframe/rte/psl/dataaccess/rowhandler/FileWritingRowHandler.java#L29-L40)과 [FileWritingResultHandler.init](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Persistence/org.egovframe.rte.psl.dataaccess/src/test/java/org/egovframe/rte/psl/dataaccess/resulthandler/FileWritingResultHandler.java#L40-L51)은 삭제 반환값을 확인하지 않는다. [iBATIS 시험](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Persistence/org.egovframe.rte.psl.dataaccess/src/test/java/org/egovframe/rte/psl/dataaccess/ibatis/RowHandlerTest.java#L64-L80)은 닫은 뒤 38,416건, [MyBatis 시험](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Persistence/org.egovframe.rte.psl.dataaccess/src/test/java/org/egovframe/rte/psl/dataaccess/mybatis/ResultHandlerMapperTest.java#L69-L90)은 닫기 호출이 주석이고 76,832건을 기대한다. 둘 다 길이 > 1,000,000을 확인하지만 **태그의 기존 파일부터 6,369,223바이트**다. 크기만으로 새 쓰기·닫기 성공을 판정하지 않는다. 쓰기·닫기의 `IOException`은 핸들러가 출력만 하므로 `init`의 예외, 행 수 단언 실패, 자원 경로 해석 오류를 구분한다. 순서와 파일 공유 거부 근거 없이 잠금으로 단정하지 않는다.
-- **`ibatis.LobTypeTest` 또는 `mybatis.LobTypeTest`일 때:** 두 `makeVO`는 클래스 경로의 PDF를 `getFile()`로 읽고 HTML은 기본 문자셋으로 읽어 줄마다 LF를 붙인다. `target/test-classes` 복사본의 해시, 시험 JVM의 `file.encoding`, 파일 접근과 `insertLobTest`·`selectLobTest` 중 최초 오류 지점을 구분한다. HTML 입력 줄바꿈과 JDBC 왕복 후 문자열 비교는 별개다. 다른 메서드라면 이 파일 가설을 적용하지 않는다.
+[실제 매퍼](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Persistence/org.egovframe.rte.psl.dataaccess/src/test/resources/META-INF/sqlmap/mappers/testcase-parametermap.xml#L6-L37)의 `empParam` 8개와 자리표시자 8개는 [HSQL 테이블](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Persistence/org.egovframe.rte.psl.dataaccess/src/test/resources/META-INF/testdata/sample_schema_ddl_hsql.sql#L16-L29)의 열 순서·형식(숫자 5·문자 2·날짜 1)과 맞는다. 기본 키는 필수이고 급여 검사와 부서 외래 키가 있다. 나머지 열은 NULL을 허용한다. 두 메서드는 각각 `@Before`에서 DDL과 초기 데이터를 먼저 읽는다. 기본 DB는 메모리 HSQLDB 2.7.3이다. 이 정적 대조만으로 과거 실행 시점의 DB 상태를 알 수 없다.
+
+[시험용 수정안](windows-sql.patch)은 `ParameterMapTest`의 두 삽입만 감싼다. `RuntimeException`부터 원인을 최대 12개 따라가 첫 `SQLException`의 SQLState(영대문자·숫자 5자리)와 부호 있는 32비트 오류 번호만 고정 메서드명과 함께 한 줄로 남기고 **같은 예외를 다시 던진다**. 조회·단언·트랜잭션·제품은 바꾸지 않는다. `insert: null`은 표식 없음, `insert` 안의 `null`은 해당 항목 미확인이다. 오류 번호 0은 미확인과 다르다. SQL·바인딩 값·예외 본문·경로를 요약에 넣지 않는다.
+
+```bash
+# 2026-12-29 KST 보관 자료: 원장 ZIP 해시·시도·태그·사례·진단 분류 대조, 종료 1
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_data \
+  --artifact build/phase11/hosted-NO5kPZz7/52477356831/diagnostic-windows-line43-1.zip
+
+# Linux arm64 선별 비교: 같은 태그의 원본 → 계측 사본
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_data --compare
+# 별도 음성 대조: 양쪽 모두 같은 트랜잭션에서 동일 삽입을 한 번 더 시도
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_data --compare --duplicate
+```
+
+[기존 격리 비교와 같은 준비물](factors.md)을 사용한다. 새 `build/phase12/10` 임시 폴더에서 태그 아카이브와 시험 파일 하나를 준비한다. 두 실행 모두 입력은 읽기 전용이며 로컬 이미지·`--pull=never --network=none`·Maven `-o -fae clean test`·JDK 8을 사용한다. `psl.dataaccess`와 선행 모듈을 빌드하되 MyBatis 클래스 하나만 지정한다. 매퍼·DDL·초기 데이터·JDBC 설정의 SHA-256을 소스와 `target/test-classes` 양쪽에서 대조한다. Maven 로그는 컨테이너 임시 공간에만 두고 XML은 비공개 파이프로 읽는다. 선별 실행은 Windows 전체 시험과 다르며 음성 대조의 키 중복은 Windows 원인 추정에 쓰지 않는다.
+
+네이티브 Windows 재실행은 미확인이다. [Windows 네트워크 격리](../native/windows.md)를 유지할 수 있을 때만 같은 4.3.2 시험 사본 두 개 중 한쪽에 위 수정안을 적용한다. 양쪽 모두 오프라인 `-pl :org.egovframe.rte.psl.dataaccess -am -Dtest=org.egovframe.rte.psl.dataaccess.mybatis.ParameterMapTest -Dsurefire.failIfNoSpecifiedTests=false clean test`로 실행하고 각 작업 안에서 `--sql-xml <해당 XML> --exit-code <해당 Maven 종료 코드>`로 읽는다. 원시 로그·XML은 반출하지 않는다. 전체 리액터용 `--kind native`의 원본 검사를 완화하거나 계측 사본에 적용하지 않는다.
+
+선별 진단 종료 0은 두 건 모두 통과, 1은 실패·오류·건너뜀(음성 대조도 실패 유지), 2는 입력·실행·근거 불일치다. 두 사례가 모두 있어야 하며 XML 집계·JVM·선택자·Maven 종료와 대조한다. 전체 모듈이나 다른 OS의 결과와 합산하지 않는다. **HOLD 유지.**
 
 ## 실행하지 않고 대조하기
 

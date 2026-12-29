@@ -1,11 +1,15 @@
 from contextlib import redirect_stderr, redirect_stdout
+import csv
+from hashlib import sha256
 from io import StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
 
-from tools import native_compare as native, reactor43
+from tools import native_compare as native, reactor43, receipt_archive
 from verification.runtime.native import cases
 
 
@@ -62,23 +66,119 @@ class NativeComparisonTest(unittest.TestCase):
         root = Path(temp.name)
         self.before, self.after = root / 'before', root / 'after'
         self.output = root / 'report/comparison.json'
-        pins = native.sources()
-        for variant, base in [('original', self.before), ('control', self.after)]:
-            run = native.RUNS[variant]
-            for system, os_name in native.SYSTEMS.items():
-                for line, source in pins.items():
-                    directory = base / f'{variant}-{system}-{line}-1'
-                    work = directory / 'work'
-                    work.mkdir(parents=True)
-                    save(directory / 'revision.json', dict(source, LINE=line, RUNNER_OS=os_name, RUNNER_ARCH='X64',
-                         GITHUB_REPOSITORY=native.REPOSITORY, GITHUB_RUN_ID=run['id'], GITHUB_SHA=run['sha'],
-                         GITHUB_RUN_ATTEMPT=run['attempt']))
-                    report, evidence = fixture(variant, system, line)
-                    save(work / 'result.json', report)
-                    if variant == 'control':
-                        save(work / 'cases.json', evidence)
+        self.populate('original', self.before, native.RUNS['original'])
+        self.populate('control', self.after, native.RUNS['control'])
         self.beta = self.after / 'control-linux-line51-1'
         self.args = ['--original', str(self.before), '--control', str(self.after), '--output', str(self.output)]
+
+    def populate(self, variant, base, run):
+        pins = native.sources()
+        for system, os_name in native.SYSTEMS.items():
+            for line, source in pins.items():
+                if variant == 'diagnostic' and (system, line) not in receipt_archive.DIAGNOSTIC:
+                    continue
+                directory = base / f'{variant}-{system}-{line}-1'
+                work = directory / 'work'
+                work.mkdir(parents=True)
+                save(directory / 'revision.json', dict(source, LINE=line, RUNNER_OS=os_name, RUNNER_ARCH='X64',
+                     GITHUB_REPOSITORY=native.REPOSITORY, GITHUB_RUN_ID=run['id'], GITHUB_SHA=run['sha'],
+                     GITHUB_RUN_ATTEMPT=run['attempt']))
+                report, evidence = fixture(variant, system, line)
+                if variant == 'diagnostic':
+                    evidence.update(diagnostic={}, patches=native.patches(line, diagnostic=system))
+                    report['projects'][FILE]['passed'] += 1
+                    report['projects'][FILE]['tests'] += 1
+                    report['totals']['passed'] += 1
+                    report['totals']['tests'] += 1
+                save(work / 'result.json', report)
+                if variant != 'original':
+                    save(work / 'cases.json', evidence)
+
+    def capture(self):
+        self.diagnostic = self.before.parent / 'diagnostic'
+        self.populate('diagnostic', self.diagnostic, native.DIAGNOSTIC)
+        self.args.extend(['--diagnostic', str(self.diagnostic)])
+        self.enterContext(patch.object(receipt_archive, 'LEDGER', self.before.parent / 'runs.csv'))
+        self.folders = (self.before, self.after, self.diagnostic)
+        self.pack()
+
+    def pack(self):
+        with receipt_archive.LEDGER.open('w', encoding='utf-8', newline='') as stream:
+            writer = csv.DictWriter(stream, receipt_archive.HEADER)
+            writer.writeheader()
+            identifier = 100
+            for folder in self.folders:
+                metadata = []
+                for directory in sorted(p for p in folder.iterdir() if p.is_dir()):
+                    variant = directory.name.split('-')[0]
+                    pin = native.DIAGNOSTIC if variant == 'diagnostic' else native.RUNS[variant]
+                    report = json.loads((directory / 'work/result.json').read_bytes())
+                    path = directory.with_suffix('.zip')
+                    with ZipFile(path, 'w') as archive:
+                        for member in directory.rglob('*.json'):
+                            archive.write(member, member.relative_to(directory))
+                    digest = sha256(path.read_bytes()).hexdigest()
+                    identifier += 1
+                    writer.writerow(dict(run=pin['id'], attempt=pin['attempt'], commit=pin['sha'],
+                                         artifact=directory.name, id=identifier, zip_sha256=digest,
+                                         maven_exit=report['exit_code'], **report['totals']))
+                    metadata.append(dict(name=directory.name, id=identifier, digest='sha256:' + digest,
+                                         size_in_bytes=path.stat().st_size,
+                                         workflow_run=dict(id=int(pin['id']), head_sha=pin['sha'])))
+                save(folder / 'artifacts.json', dict(total_count=len(metadata), artifacts=metadata))
+
+    def test_archives_keep_diagnostic_results_out_of_pairs(self):
+        self.capture()
+        baseline = native.compare(self.before, self.after)
+        with redirect_stdout(StringIO()):
+            self.assertEqual(0, native.main(self.args))
+        report = json.loads(self.output.read_bytes())
+        archives = report.pop('archives')
+        self.assertEqual(baseline, report)
+        name = 'diagnostic-windows-line51-1'
+        diagnostic = archives['diagnostic']['jobs'][name]
+        control = archives['control']['jobs']['control-windows-line51-1']
+        self.assertEqual(control['totals']['passed'] + 1, diagnostic['totals']['passed'])
+        self.assertEqual(sha256((self.diagnostic / f'{name}.zip').read_bytes()).hexdigest(), diagnostic['zip_sha256'])
+
+    def test_equivalent_json_does_not_substitute_for_extracted_bytes(self):
+        self.capture()
+        for path in (self.before / 'original-linux-line43-1/revision.json', self.beta / 'work/result.json',
+                     self.diagnostic / 'diagnostic-macos-line51-1/work/cases.json'):
+            raw = path.read_bytes()
+            path.write_bytes(raw + b' ')
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, '바이트'):
+                native.compare(self.before, self.after, diagnostic=self.diagnostic)
+            path.write_bytes(raw)
+
+    def test_repacked_diagnostic_still_needs_pinned_attempt_and_patches(self):
+        self.capture()
+        folder = self.diagnostic / 'diagnostic-windows-line51-1'
+        for path, change in ((folder / 'revision.json', dict(GITHUB_RUN_ATTEMPT='2')),
+                             (folder / 'work/cases.json', dict(patches=native.patches('line51'))),
+                             (folder / 'work/cases.json', dict(diagnostic={'conditional': ['resolve']}))):
+            raw = path.read_bytes()
+            save(path, json.loads(raw) | change)
+            self.pack()
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                native.compare(self.before, self.after, diagnostic=self.diagnostic)
+            path.write_bytes(raw)
+
+    def test_wrong_download_id_or_extra_zip_does_not_write_report(self):
+        self.capture()
+        path = self.before / 'artifacts.json'
+        data = json.loads(path.read_bytes())
+        data['artifacts'][0]['id'] += 1
+        save(path, data)
+        with self.assertRaisesRegex(ValueError, 'artifacts.json'):
+            native.compare(self.before, self.after, diagnostic=self.diagnostic)
+        data['artifacts'][0]['id'] -= 1
+        save(path, data)
+        (self.diagnostic / 'diagnostic-windows-line51-2.zip').write_bytes(b'')
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as caught:
+            native.main(self.args)
+        self.assertEqual(2, caught.exception.code)
+        self.assertFalse(self.output.exists())
 
     def test_maven_failure_is_comparable_but_success_with_skips_is_not_release_approval(self):
         save(self.before / 'verified.json', {})  # 보관용 메타데이터로 대체하지 않는다.

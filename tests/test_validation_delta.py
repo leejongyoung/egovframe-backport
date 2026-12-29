@@ -8,14 +8,21 @@ def attribute(index, body):
     return pack('>HI', index, len(body)) + body
 
 
-def fixture(*, constants=(7, 8), code=b'\x12\x0a\xac', line=10, flags=9, handlers=(), extra=b''):
+def fixture(*, constants=(7, 8), code=b'\x12\x0a\xac', line=10, flags=9, class_flags=0x21, handlers=(), extra=b''):
     # major 49. public static int f(): ldc #10; ireturn. #11은 재배치 대조용이다.
     pool = (b'C', 1, b'java/lang/Object', 3, b'f', b'()I', b'Code', b'LineNumberTable', b'Vendor')
     raw = b''.join(pack('>BH', 7, value) if isinstance(value, int) else pack('>BH', 1, len(value)) + value
                    for value in pool)
-    raw += b''.join(pack('>Bi', 3, value) for value in constants)
-    header = pack('>IHHH', 0xcafebabe, 0, 49, len(pool) + len(constants) + 1)
-    members = pack('>10H', 0x21, 2, 4, 0, 0, 1, flags, 5, 6, 1)
+    index = len(pool) + 1
+    for value in constants:
+        if isinstance(value, bytes):
+            raw += pack('>BH', 1, len(value)) + value + pack('>BH', 8, index)
+            index += 2
+        else:
+            raw += pack('>Bi', 3, value)
+            index += 1
+    header = pack('>IHHH', 0xcafebabe, 0, 49, index)
+    members = pack('>10H', class_flags, 2, 4, 0, 0, 1, flags, 5, 6, 1)
     body = pack('>HHI', 1, 0, len(code)) + code + pack('>H', len(handlers))
     body += b''.join(pack('>4H', *entry) for entry in handlers)
     body += pack('>H', 1) + attribute(8, pack('>3H', 1, 0, line))
@@ -27,18 +34,21 @@ class ValidationDeltaTest(unittest.TestCase):
         original = fixture(extra=attribute(9, b'a'))
         debug = fixture(line=11, extra=attribute(9, b'a'))
         unknown = fixture(line=11, extra=attribute(9, b'b'))
-        self.assertEqual('debug_only', delta.difference(original, debug)['group'])
-        self.assertEqual({'group': 'metadata', 'changes': ['attribute:LineNumberTable', 'attribute:Vendor']},
-                         delta.difference(original, unknown))
+        change = delta.difference(original, debug)
+        self.assertEqual('debug_only', change['group'])
+        self.assertEqual({'removed': 1, 'added': 1}, change['detail']['tables']['LineNumberTable']['f()I'])
+        self.assertEqual({'group': 'metadata', 'changes': ['attribute:LineNumberTable', 'attribute:Vendor'],
+                          'detail': {'kind': 'metadata:Vendor'}}, delta.difference(original, unknown))
 
     def test_reordered_pool_and_changed_constant_at_same_index_are_not_conflated(self):
         original = fixture()
         reordered = fixture(constants=(8, 7), code=b'\x12\x0b\xac')
-        self.assertEqual({'group': 'pool_layout', 'changes': ['code_bytes', 'pool']},
-                         delta.difference(original, reordered))
-        changed = fixture(constants=(9, 8))
-        self.assertEqual({'group': 'instructions', 'changes': ['instructions', 'pool', 'pool_entries']},
-                         delta.difference(original, changed))
+        self.assertEqual({'group': 'pool_layout', 'changes': ['code_bytes', 'pool'],
+                          'detail': {'kind': 'pool_layout'}}, delta.difference(original, reordered))
+        changed = delta.difference(original, fixture(constants=(9, 8)))
+        self.assertEqual('instructions', changed['group'])
+        self.assertEqual(['instructions', 'pool', 'pool_entries'], changed['changes'])
+        self.assertEqual('operations', changed['detail']['methods']['f()I']['kind'])
         self.assertEqual('pool_entries', delta.difference(original, fixture(constants=(7, 8, 8)))['group'])
 
     def test_width_access_and_handler_differences_survive_line_changes(self):
@@ -49,6 +59,38 @@ class ValidationDeltaTest(unittest.TestCase):
         original = fixture(code=code, handlers=[(0, 2, 3, 0)])
         changed = fixture(code=code, handlers=[(0, 3, 3, 0)], line=11)
         self.assertEqual('code_structure', delta.difference(original, changed)['group'])
+
+    def test_declaration_keeps_overlapping_method_change_and_flag_direction(self):
+        detail = delta.difference(fixture(flags=0x19), fixture(class_flags=0x31, code=b'\x13\x00\x0a\xac'))['detail']
+        self.assertEqual({'class': [0x21, 0x31], 'methods': {'f()I': [0x19, 9]}}, detail['access_flags'])
+        self.assertEqual(1, detail['methods']['f()I']['ldc_to_ldc_w'])
+
+    def test_width_only_requires_relocated_branches_and_exception_boundaries(self):
+        suffix = b'\xac\x03\xac\x57\x04\xac'
+        original = fixture(code=b'\x03\x99\x00\x06\x12\x0a' + suffix, handlers=[(4, 6, 9, 0)])
+
+        def compare(jump=7, end=7, constant=7):
+            wider = fixture(code=bytes([3, 0x99, 0, jump, 0x13, 0, 10]) + suffix,
+                            handlers=[(4, end, 10, 0)], constants=(constant, 8))
+            return delta.difference(wider, original)['detail']['methods']['f()I']
+
+        self.assertEqual(1, compare()['ldc_w_to_ldc'])
+        for changed in (compare(jump=3), compare(end=8), compare(constant=9)):
+            self.assertEqual('operations', changed['kind'])
+
+    def test_string_load_join_compares_values_not_only_instruction_counts(self):
+        original = fixture(constants=(b'ab', b'cd'), code=b'\x12\x0b\x57\x12\x0d\x57\x03\xac')
+        for value, kind in ((b'abcd', 'string_join'), (b'cdab', 'operations')):
+            rebuilt = fixture(constants=(value,), code=b'\x12\x0b\x57\x03\xac')
+            self.assertEqual(kind, delta.difference(original, rebuilt)['detail']['methods']['f()I']['kind'])
+
+    def test_history_rejects_reassigned_classes_even_with_equal_totals(self):
+        debug = {'group': 'debug_only', 'changes': ['attribute:LineNumberTable']}
+        same = {'group': 'identical', 'changes': []}
+        old = {'different': 1, 'paths': {'A.class': debug, 'B.class': same}}
+        new = {'different': 1, 'paths': {'A.class': same, 'B.class': debug}}
+        with self.assertRaises(ValueError):
+            delta.check_history(old, new)
 
     def test_switch_offsets_wide_iinc_and_invokeinterface_count_are_not_pool_indices(self):
         pool = [None, 'first', 'first']

@@ -72,6 +72,46 @@ class ExcelCoverageTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             excel.audit(self.module, self.suites, failed)
 
+    def test_beta_nested_owners_are_distinct_even_with_one_suite_and_same_method_name(self):
+        package = self.module / 'src/test/java/example'
+        package.mkdir(parents=True)
+        (package / 'UploadTest.java').write_text('''package example;
+class UploadTest {
+    @Nested
+    @DisplayName("파일명")
+    class Name {
+        @Test
+        @DisplayName("처리")
+        void 처리() {}
+    }
+    @Nested
+    class Resolver {
+        @Test
+        void 처리() {}
+    }
+}
+''', encoding='utf-8')
+        inv = excel.beta_inventory(self.module)
+        suite = 'example.UploadTest'
+        self.assertEqual([suite], inv['suites'])
+        self.assertEqual(2, inv['classes'])
+        self.assertEqual([suite + '$Name#처리', suite + '$Resolver#처리'], inv['methods'])
+        props = {'java.version': '17.0.20.1', 'basedir': f'/source/Foundation/{excel.EXCEL}'}
+        self.suite(suite, cases=('처리',), owner=suite + '$Resolver', properties=props)
+        row = excel.xml_cases(self.module, inv['suites'], set(inv['methods']), beta_os='Linux')
+        self.assertEqual([suite + '$Name#처리'], row['missing'])
+        self.suite(suite, cases=('처리', '처리'), owner=suite + '$Resolver', properties=props)
+        with self.assertRaises(ValueError):
+            excel.xml_cases(self.module, inv['suites'], set(inv['methods']), beta_os='Linux')
+
+    def test_beta_disallows_filtered_or_foreign_xml_even_if_cases_match(self):
+        suite = 'example.UploadTest'
+        props = {'java.version': '17', 'basedir': f'/source/Foundation/{excel.EXCEL}'}
+        for change in ({'test': '*UploadTest'}, {'os.name': 'Mac OS X'}, {'java.version': '21'}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.suite(suite, properties=props | change)
+                excel.xml_cases(self.module, {suite}, {suite + '#download'}, beta_os='Linux')
+
     def test_rejects_mixed_selections_and_wrong_workspaces(self):
         selector = excel.selector(self.suites)
         props = {'test': selector, 'user.home': str(self.run / 'home'), 'java.io.tmpdir': str(self.run / 'tmp'),

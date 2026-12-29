@@ -205,6 +205,69 @@ def compare_mvc(bin_dir, work, mvc, cp, center, rebuilt, classes):
             'mvc_parent_calls': sorted(symbols), 'mvc_classes': outputs}
 
 
+def require_run(status, stdout, stderr, missing):
+    if missing:
+        error = f'Exception in thread "main" java.lang.NoClassDefFoundError: {missing}'
+        if status != 1 or stdout or error not in stderr.splitlines():
+            raise ValueError(f'MVC 실행 누락 대조 실패: {missing}\n{stdout}{stderr}')
+    elif status or stdout != 'validateEnglish=true\n':
+        raise ValueError(f'MVC 호출 실패:\n{stdout}{stderr}')
+
+
+def link_mvc(bin_dir, work, rebuilt, jars, mvc, outputs):
+    # 센터 JAR·단독 컴파일 경로를 배제하고 조립본의 실제 클래스만 별도로 연결한다.
+    subset = work / 'assembled-classes'
+    members = {}
+    with ZipFile(rebuilt) as archive:
+        for name in CLASSES:
+            member = name + '.class'
+            path = Path(archive.extract(member, subset))
+            members[member] = inputs.fingerprint(path.read_bytes())
+
+    caller_deps = {pin.gav[1]: path for pin, path in jars.items() if pin != ANTLR}
+    for name in ('commons-validator', 'spring-context', 'slf4j-api'):
+        compile_java(bin_dir, work, work / ('mvc-without-' + name), mvc,
+                     [subset, *(path for key, path in caller_deps.items() if key != name)],
+                     'compiler.err.doesnt.exist: ' + PACKAGES[name])
+    output = work / 'mvc-assembled-classes'
+    compile_java(bin_dir, work, output, mvc, [subset, *caller_deps.values()])
+    files = {p.relative_to(output).as_posix(): inputs.fingerprint(p.read_bytes())
+             for p in output.rglob('*.class')}
+    if files != outputs['rebuilt']:
+        raise ValueError('조립 클래스 경로와 조립 JAR의 MVC 출력 불일치')
+    outputs['assembled-classes'] = files
+
+    source = Path(__file__).with_name('MvcCaller.java').resolve()
+    caller = work / 'caller'
+    compile_java(bin_dir, work, caller, [source], [output, subset, *caller_deps.values()])
+
+    def run(paths, missing=None):
+        result = subprocess.run(
+            [bin_dir / 'java', '-Xverify:all', '-Djava.ext.dirs=' + str(work / 'empty'),
+             '-Djava.endorsed.dirs=' + str(work / 'empty'), '-classpath',
+             os.pathsep.join(map(str, [caller, *paths])), 'MvcCaller'],
+            cwd=work, env={'JAVA_HOME': str(bin_dir.parent)}, capture_output=True, text=True)
+        require_run(result.returncode, result.stdout, result.stderr, missing)
+
+    caller_deps['antlr'] = jars[ANTLR]
+    run([work / 'mvc-rebuilt', rebuilt, *caller_deps.values()])
+    run([output, subset, *caller_deps.values()])
+    controls = {'antlr': 'antlr/TokenStream',
+                'spring-jcl': 'org/apache/commons/logging/LogFactory',
+                'slf4j-api': 'org/slf4j/LoggerFactory'}
+    for key, missing in controls.items():
+        run([output, subset, *(path for name, path in caller_deps.items() if name != key)], missing)
+    (subset / (FIELD + '.class')).unlink()
+    run([output, subset, *caller_deps.values()], FIELD)
+    return {'assembly_members': members, 'source': inputs.fingerprint(source.read_bytes()),
+            'caller': inputs.fingerprint((caller / 'MvcCaller.class').read_bytes()),
+            'compile_dependencies': {':'.join(pin.gav): pin.sha256 for pin in jars if pin != ANTLR},
+            'runtime_dependencies': {':'.join(pin.gav): pin.sha256 for pin in jars},
+            'mvc_compile_without': ['commons-validator', 'spring-context', 'slf4j-api'],
+            'runtime_missing': {**controls, 'FieldChecks.class': FIELD},
+            'validateEnglish': {'rebuilt': True, 'assembled-classes': True}}
+
+
 def check(runtime, repository, fetch, assembly):
     if ROOT / 'build' not in assembly.parents or any(
             os.pathsep in str(path) for path in (assembly, repository)):
@@ -265,13 +328,13 @@ def check(runtime, repository, fetch, assembly):
             path = work / relative.name
             path.write_bytes(data)
             mvc.append(path)
-        compile_java(bin_dir, work, work / 'without-log', mvc, [classes, *cp],
-                     'compiler.err.doesnt.exist: ' + PACKAGES['slf4j-api'])
         comparison = compare_mvc(bin_dir, work, mvc, [*cp, jars[MVC_LOG]], center, rebuilt, classes)
+        linkage = link_mvc(bin_dir, work, rebuilt, jars, mvc, comparison['mvc_classes'])
         report = {
             'kind': 'derived-validation-mvc-compile', 'candidate': 'HOLD',
             'runtime_reference': COMMIT, 'assembly': evidence,
             'assembly_receipt': inputs.fingerprint(receipt),
+            'mvc_linkage': linkage,
             'mvc_sources': {path.as_posix(): digest for path, digest in MVC.items()},
             'standalone_sources': [name + '.java' for name in CLASSES],
             'compile_dependencies': {':'.join(pin.gav): pin.sha256 for pin in jars},

@@ -6,7 +6,13 @@ unset CDPATH
 cd -P "$(dirname "$0")/../../.."
 
 fail() { echo "$1" >&2; exit 2; }
-(( $# == 0 )) || fail '사용법: bash verification/runtime/beta-services/run.sh'
+groups_to_run=(default services)
+prepare=prepare
+if (( $# )); then
+    [[ $# == 1 && $1 == --services-only ]] || fail '사용법: bash verification/runtime/beta-services/run.sh [--services-only]'
+    groups_to_run=(services)
+    prepare=prepare-services
+fi
 uid=$(id -u); gid=$(id -g)
 (( uid && gid )) || fail '비루트 계정으로 실행하세요.'
 [[ $PWD != *[,$'\r\n'\"]* ]] || fail '쉼표·큰따옴표·줄바꿈 없는 경로가 필요합니다.'
@@ -35,16 +41,29 @@ report() { PYTHONPATH="$PWD" "$python" -B verification/runtime/beta-services/rep
 db=build/phase5/runtime/objects.git
 rev=617153f5854ed707b93a3783f2b95743035460b1
 [[ $(git -C "$db" rev-parse 'refs/tags/v5.1.0-Beta-2^{commit}') == "$rev" ]] || fail 'Beta-2 태그 불일치'
-mkdir -p build/phase11/16
-work=$(mktemp -d "$PWD/build/phase11/16/services-XXXXXXXX")
+mkdir -p build/phase12/21
+work=$(mktemp -d "$PWD/build/phase12/21/services-XXXXXXXX")
 prefix="egov51-$(openssl rand -hex 12)"
 printf '격리 실행: %s · 결과: %s\n' "$prefix" "$work"
 printf '%s\n' "$rev" "$image" "$prefix" > "$work/inputs"
-for group in default services; do
+for group in "${groups_to_run[@]}"; do
     mkdir -p "$work/$group/source"
     git -C "$db" archive "$rev" | tar -xf - -C "$work/$group/source"
 done
-report prepare
+report "$prepare"
+
+snapshot() {
+    local unit expected details id
+    for unit in holder mongodb redis cassandra; do
+        expected="container:$holder"
+        if [[ $unit == holder ]]; then expected=none; fi
+        details=$(docker container inspect -f '{{.Id}} {{.State.Running}} {{.HostConfig.NetworkMode}} {{.HostConfig.PublishAllPorts}} {{if .HostConfig.PortBindings}}bound{{else}}none{{end}} {{.Image}}' "$prefix-$unit")
+        id=${details%% *}
+        [[ $id =~ ^[0-9a-f]{64}$ && $details == "$id true $expected false none sha256:"* ]] ||
+            fail "$unit 실행·격리·포트 상태 불일치"
+        printf '%s %s\n' "$prefix-$unit" "$details"
+    done
+}
 
 cleanup() {
     local status=$? names unit
@@ -56,6 +75,9 @@ cleanup() {
             docker container rm -fv "$prefix-$unit" >/dev/null || status=2
         fi
     done
+    names=$(docker container ls -a --filter "name=^/$prefix-" --format '{{.Names}}') || fail "정리 확인 실패: $prefix"
+    [[ -z $names ]] || fail "컨테이너가 남아 있습니다: $prefix"
+    printf '%s\n' "$prefix" >"$work/cleaned"
     exit "$status"
 }
 trap cleanup EXIT
@@ -94,7 +116,7 @@ measure() {
     if (( status )); then result=1; fi
 }
 
-measure default none
+if [[ ${groups_to_run[0]} == default ]]; then measure default none; fi
 holder=$(docker run -d --rm --name "$prefix-holder" --network none --read-only --cap-drop ALL \
     --security-opt no-new-privileges --entrypoint /usr/bin/sleep "$image" infinity)
 for service in mongodb redis cassandra; do
@@ -102,5 +124,8 @@ for service in mongodb redis cassandra; do
     # 같은 깊이의 스크립트에 전용 이름·네트워크만 넘기고 설정 변경은 상속하지 않는다.
     (source "verification/runtime/services/$service.sh" "$prefix-$service" "$holder")
 done
+snapshot >"$work/network.before"
 measure services "container:$holder" -pl "$(<"$work/projects")" -am
+snapshot >"$work/network.after"
+cmp -s "$work/network.before" "$work/network.after" || fail '시험 중 서버 또는 네트워크 변경'
 exit "$result"

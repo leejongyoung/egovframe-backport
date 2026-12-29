@@ -2,9 +2,11 @@
 
 import argparse
 from collections import Counter
+import csv
 from hashlib import sha256
 import json
 from pathlib import Path
+from zipfile import BadZipFile
 
 from verification.runtime.native import cases, run
 from . import phase2, provenance, reactor43, reactor51
@@ -15,6 +17,7 @@ RUNS = {
     'original': dict(id='52468091367', attempt='1', sha='7b41f0c5ccadb4356bd694e6c215be93cbef88a7'),
     'control': dict(id='52474598740', attempt='1', sha='5c039e6f5f0d9a9e0f9d8dd20c14854052443c33'),
 }
+DIAGNOSTIC = dict(id='52477356831', attempt='1', sha='b15792aaca3c8da279a65e5e06dbb3803711e7f1')
 SYSTEMS = {'linux': 'Linux', 'macos': 'macOS', 'windows': 'Windows'}
 SOURCES = {
     'line43': dict(tag=phase2.CURRENT['4.3.2'], files=1416, tree='f4528e474eed4f6e5bfb59fb193a992fd4d49252',
@@ -56,19 +59,31 @@ def sources():
             for line, pin in SOURCES.items()}
 
 
-def patches(line):
+def patches(line, *, diagnostic=None):
     directory = phase2.ROOT / 'verification/runtime/controls'
-    files = (directory / f'{name}.patch' for name in run.PATCHES[line])
+    names = run.PATCHES[line]
+    if diagnostic is not None:
+        platform = {'macos': 'darwin', 'windows': 'win32'}[diagnostic]
+        names += run.DIAGNOSTICS[line, platform]
+    files = (directory / f'{name}.patch' for name in names)
     return {path.name: sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest() for path in files}
 
 
-def read_object(path):
+def read_bytes(path):
     if path.is_symlink() or not path.is_file():
         raise ValueError(f'{path.name}: 일반 파일 필요')
-    data = json.loads(path.read_bytes(), object_pairs_hook=provenance.unique_object)
+    return path.read_bytes()
+
+
+def parse_object(raw, name):
+    data = json.loads(raw, object_pairs_hook=provenance.unique_object)
     if not isinstance(data, dict):
-        raise ValueError(f'{path.name}: JSON 객체 필요')
+        raise ValueError(f'{name}: JSON 객체 필요')
     return data
+
+
+def read_object(path):
+    return parse_object(read_bytes(path), path.name)
 
 
 def check_counts(name, row):
@@ -158,44 +173,110 @@ def check_cases(data, projects, system, line, expected):
             raise ValueError('Windows 조건부 시험과 미통과 기록 불일치')
 
 
+def read_reports(read, variant, expected, extracted):
+    if extracted is not None:
+        work = extracted / 'work'
+        if (extracted.is_symlink() or work.is_symlink() or
+                {p.name for p in extracted.iterdir()} != {'revision.json', 'work'}):
+            raise ValueError('산출물 구조 불일치')
+    revision = read('revision.json')
+    if revision != expected or type(revision['files']) is not int:
+        raise ValueError('revision.json: 원본·러너·실행 정보 불일치')
+    summary = summarize(read('work/result.json'), expected['LINE'])
+    if extracted is not None:
+        files = {'result.json'} if variant == 'original' else {'result.json', 'cases.json'}
+        if {p.name for p in work.iterdir()} != files:
+            raise ValueError('시험 산출물 목록 불일치')
+    return summary, None if variant == 'original' else read('work/cases.json')
+
+
 def artifact(root, variant, system, line, source, expected):
     pin = RUNS[variant]
     directory = root / f"{variant}-{system}-{line}-{pin['attempt']}"
-    work = directory / 'work'
-    if (directory.is_symlink() or work.is_symlink() or
-            {p.name for p in directory.iterdir()} != {'revision.json', 'work'}):
-        raise ValueError('산출물 구조 불일치')
-    revision = read_object(directory / 'revision.json')
-    if (revision != dict(source, LINE=line, RUNNER_OS=SYSTEMS[system], RUNNER_ARCH='X64',
-                         GITHUB_REPOSITORY=REPOSITORY, GITHUB_SHA=pin['sha'], GITHUB_RUN_ID=pin['id'],
-                         GITHUB_RUN_ATTEMPT=pin['attempt']) or type(revision['files']) is not int):
-        raise ValueError('revision.json: 원본·러너·실행 정보 불일치')
-    summary = summarize(read_object(work / 'result.json'), line)
-    files = {'result.json'}
-    if variant == 'control':
-        files.add('cases.json')
-        check_cases(read_object(work / 'cases.json'), summary['projects'], system, line, expected)
-    if {p.name for p in work.iterdir()} != files:
-        raise ValueError('시험 산출물 목록 불일치')
+    revision = dict(source, LINE=line, RUNNER_OS=SYSTEMS[system], RUNNER_ARCH='X64',
+                    GITHUB_REPOSITORY=REPOSITORY, GITHUB_SHA=pin['sha'], GITHUB_RUN_ID=pin['id'],
+                    GITHUB_RUN_ATTEMPT=pin['attempt'])
+    summary, evidence = read_reports(lambda name: read_object(directory / name), variant, revision, directory)
+    if evidence is not None:
+        check_cases(evidence, summary['projects'], system, line, expected)
     return summary
 
 
-def compare(original: Path, control: Path) -> dict:
+def check_inventory(root, record, ids):
+    jobs = record['jobs']
+    if (root.is_symlink() or {p.name for p in root.iterdir() if p.is_dir()} != jobs.keys() or
+            {p.name for p in root.iterdir() if p.suffix.lower() == '.zip'} != {f'{name}.zip' for name in jobs}):
+        raise ValueError('원장과 ZIP·추출 폴더 목록 불일치')
+    # ZIP 안에는 GitHub 산출물 ID가 없어 내려받을 당시의 목록을 함께 대조한다.
+    saved = read_object(root / 'artifacts.json')
+    entries = saved['artifacts']
+    if (not isinstance(entries, list) or saved['total_count'] != len(jobs) or len(entries) != len(jobs)
+            or {entry['name'] for entry in entries} != jobs.keys()):
+        raise ValueError('artifacts.json: 산출물 목록 불일치')
+    for entry in entries:
+        name = entry['name']
+        job = jobs[name]
+        workflow = entry['workflow_run']
+        if (entry['id'] != int(job['id']) or job['id'] in ids or
+                entry['digest'] != 'sha256:' + job['zip_sha256'] or
+                entry['size_in_bytes'] != (root / f'{name}.zip').stat().st_size or
+                workflow['id'] != int(record['run']) or workflow['head_sha'] != record['commit']):
+            raise ValueError(f'{name}: artifacts.json과 원장·ZIP 불일치')
+        ids.add(job['id'])
+
+
+def verify_archives(roots, pins, digests):
+    from . import receipt_archive
+
+    archives, results, ids = {}, {}, set()
+    for variant, pin in {**RUNS, 'diagnostic': DIAGNOSTIC}.items():
+        root = roots[variant]
+        record = receipt_archive.approved(pin['id'], pin['attempt'], pins)
+        if record['variant'] != variant or record['commit'] != pin['sha']:
+            raise ValueError(f'{variant}: 원장 실행 구분·커밋 불일치')
+        check_inventory(root, record, ids)
+        for name, job in record['jobs'].items():
+            system, line = job['os'], job['line']
+            summary, evidence = receipt_archive.read_job(root / f'{name}.zip', record, job, pins[line],
+                                                         extracted=root / name)
+            expected = digests[line]
+            if variant == 'diagnostic':
+                expected = patches(line, diagnostic=system)
+                probes = evidence.pop('diagnostic')
+                failed = {row['name'] for row in evidence['issues'] if row['status'] in ('failure', 'error')}
+                if (not isinstance(probes, dict) or not probes.keys() <= failed or
+                        any(not isinstance(tags, list) or not all(isinstance(t, str) for t in tags)
+                            for tags in probes.values())):
+                    raise ValueError(f'{name}: 진단 분류와 미통과 사례 불일치')
+            if evidence is not None:
+                check_cases(evidence, summary['projects'], system, line, expected)
+            job['reactor'] = summary['reactor']
+            if variant != 'diagnostic':
+                results[variant, system, line] = summary
+        archives[variant] = {key: record[key] for key in ('run', 'attempt', 'commit', 'jobs')}
+    return archives, results
+
+
+def compare(original: Path, control: Path, *, diagnostic: Path | None = None) -> dict:
     roots = {'original': original, 'control': control}
-    for variant, root in roots.items():
-        expected = {f"{variant}-{system}-{line}-{RUNS[variant]['attempt']}" for system in SYSTEMS for line in SOURCES}
-        # gh 다운로드 폴더 옆에 보관한 ZIP·실행 메타데이터는 비교 대상이 아니다.
-        if {p.name for p in root.iterdir() if p.is_dir()} != expected:
-            raise ValueError(f'{variant}: 3 OS × 2 계열의 산출물 폴더 필요')
     pins = sources()
     digests = {line: patches(line) for line in pins}
+    if diagnostic is not None:
+        archives, verified = verify_archives(dict(roots, diagnostic=diagnostic), pins, digests)
+    else:
+        for variant, root in roots.items():
+            expected = {f"{variant}-{system}-{line}-{RUNS[variant]['attempt']}" for system in SYSTEMS for line in pins}
+            # gh 다운로드 폴더 옆에 보관한 ZIP·실행 메타데이터는 비교 대상이 아니다.
+            if {p.name for p in root.iterdir() if p.is_dir()} != expected:
+                raise ValueError(f'{variant}: 3 OS × 2 계열의 산출물 폴더 필요')
     pairs = []
     for system in SYSTEMS:
         for line, source in pins.items():
             pair = dict(os=system, line=line)
             for variant, root in roots.items():
                 try:
-                    pair[variant] = artifact(root, variant, system, line, source, digests[line])
+                    pair[variant] = (verified[variant, system, line] if diagnostic is not None else
+                                     artifact(root, variant, system, line, source, digests[line]))
                 except (KeyError, TypeError, ValueError) as exc:
                     raise ValueError(f'{variant}-{system}-{line}: {exc}') from exc
             before, after = pair['original'], pair['control']
@@ -205,23 +286,33 @@ def compare(original: Path, control: Path) -> dict:
                                for name, row in before['projects'].items()
                                if row['reactor'] != after['projects'][name]['reactor']}
             pairs.append(pair)
-    return dict(decision='HOLD', repository=REPOSITORY, runs=RUNS, sources=pins, patches=digests, pairs=pairs)
+    report = dict(decision='HOLD', repository=REPOSITORY, runs=RUNS, sources=pins, patches=digests, pairs=pairs)
+    if diagnostic is not None:
+        report['archives'] = archives
+    return report
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for option in ('original', 'control', 'output'):
         parser.add_argument('--' + option, type=Path, required=True)
+    parser.add_argument('--diagnostic', type=Path, help='별도 진단 폴더 지정 시 세 실행의 ZIP·추출본·원장을 함께 검증')
     args = parser.parse_args(argv)
     try:
         output = args.output.resolve()
-        if output.suffix != '.json' or any(output.is_relative_to(p.resolve()) for p in (args.original, args.control)):
-            raise ValueError('두 입력 폴더 밖의 JSON 출력 경로 필요')
-        report = compare(args.original, args.control)
+        inputs = (args.original, args.control, args.diagnostic)
+        if output.suffix != '.json' or any(output.is_relative_to(p.resolve()) for p in inputs if p is not None):
+            raise ValueError('입력 폴더 밖의 JSON 출력 경로 필요')
+        report = compare(args.original, args.control, diagnostic=args.diagnostic)
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(provenance.encode(report))
-    except (OSError, ValueError) as exc:
+        with output.open('xb' if args.diagnostic is not None else 'wb') as stream:
+            stream.write(provenance.encode(report))
+    except (OSError, ValueError, KeyError, TypeError, csv.Error, BadZipFile, RecursionError) as exc:
         parser.error(str(exc))
+    if args.diagnostic is not None:
+        for variant, record in report['archives'].items():
+            print(f"{variant} {record['run']} 시도 {record['attempt']} · ZIP·추출본 {len(record['jobs'])}개 일치")
+        print('별도 진단은 아래 전후 차이에 포함하지 않습니다.')
     for pair in report['pairs']:
         delta = pair['delta']
         changes = ' '.join(f'{key}={n:+d}' for group in delta.values() for key, n in group.items())

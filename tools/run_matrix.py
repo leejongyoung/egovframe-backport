@@ -6,23 +6,63 @@ import os
 import shutil
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
-from tempfile import mkdtemp
+from tempfile import TemporaryDirectory, mkdtemp
+from xml.etree import ElementTree as ET
 
 from . import jdks, provenance, sbom
 
 PROJECT = jdks.MATRIX.parent
 ROOT = PROJECT.parent
 BUILD = ROOT / 'build' / 'verification'
+GRADLE_HOME = BUILD / 'gradle'
+INTEGRATIONS = ('tomcat', 'database', 'sample')
 
 
 def copy_results(reports, destination):
     destination.mkdir()
     for xml in reports.glob('TEST-*.xml'):
         shutil.copyfile(xml, destination / xml.name)
+    if not any(destination.iterdir()):
+        raise ValueError(f'{destination.name}: 새 시험 XML 누락')
 
 
-def run(integrations):
+def prepare_offline(source, work, integrations, plan):
+    # Only inputs enter this run. In particular, sample's target also contains old test results.
+    for name in ('', *INTEGRATIONS) if integrations else ('',):
+        project = work / name
+        project.mkdir(exist_ok=True)
+        shutil.copyfile(source / name / 'pom.xml', project / 'pom.xml')
+        shutil.copytree(source / name / 'src', project / 'src')
+    for name in ('build.gradle', 'settings.gradle'):
+        shutil.copyfile(source / name, work / name)
+    if not integrations:
+        return
+
+    pom = ET.parse(work / 'sample/pom.xml')
+    ns = {'': 'http://maven.apache.org/POM/4.0.0'}
+    for row in plan:
+        if row['scope'] != 'baseline':
+            continue
+        profile = row['profile']
+        properties = pom.find(f'profiles/profile[id="{profile}"]/properties', ns)
+        if properties is None:
+            raise ValueError(f'{profile}: 공식 예제 프로필 누락')
+        filename = properties.findtext('sample.file', '', ns)
+        if not filename.endswith('.java') or Path(filename).name != filename:
+            raise ValueError(f'{profile}: 공식 예제 파일명 오류')
+        relative = Path('sample/target') / profile / f'{filename}.download'
+        if not (source / relative).is_file():
+            raise ValueError(f'{profile}: 공식 예제 캐시 누락. 온라인에서 --integrations를 먼저 실행하세요.')
+        cached = work / relative
+        cached.parent.mkdir(parents=True)
+        shutil.copyfile(source / relative, cached)
+        if sbom.sha256(cached) != properties.findtext('sample.sha256', '', ns):
+            raise ValueError(f'{profile}: 공식 예제 캐시 SHA-256 불일치')
+
+
+def run(integrations, offline=False):
     with jdks.MATRIX.open(encoding='utf-8', newline='') as stream:
         plan = [row for row in csv.DictReader(stream) if row['scope'] != 'excluded']
     required = {int(row['test_jdk']) for row in plan}
@@ -35,43 +75,11 @@ def run(integrations):
     BUILD.mkdir(parents=True, exist_ok=True)
     output = Path(mkdtemp(prefix='run-', dir=BUILD))
     print(f'결과: {output.relative_to(ROOT)}', flush=True)
-    settings = output / 'settings.xml'
-    settings.write_text('<settings/>\n', encoding='utf-8')
-    for row in plan:
-        profile = row['profile']
-        jdk = int(row['test_jdk'])
-        home = homes[jdk]
-        env = dict(os.environ, JAVA_HOME=str(home), PATH=str(home / 'bin') + os.pathsep + os.environ['PATH'])
-        if row['scope'] == 'baseline':
-            tool = 'maven'
-            maven = ['mvn', '-B', '-ntp', '-s', settings, '-gs', settings, f'-P{profile}', 'clean', 'test']
-            cmd = [*maven, 'dependency:build-classpath']
-            reports = PROJECT / 'target/surefire-reports'
-            classpath = PROJECT / 'target/test-classpath.txt'
-        else:
-            tool = 'gradle'
-            env['GRADLE_USER_HOME'] = str(BUILD / 'gradle')
-            cmd = ['gradle', '--no-daemon', f'-Dorg.gradle.java.home={home}', f'-Pline={profile}',
-                   'clean', 'test', 'exportClasspath']
-            reports = PROJECT / 'build/test-results/test'
-            classpath = PROJECT / 'build/test-classpath.txt'
-        destination = output / f'{profile}-jdk{jdk}-{tool}'
-        print(f'\n== {destination.name} ==', flush=True)
-        subprocess.run(cmd, cwd=PROJECT, env=env, check=True)
-        copy_results(reports, destination)
-        shutil.copyfile(classpath, destination / classpath.name)
-        if tool == 'maven':
-            line = row['line']
-            folder = output / 'sbom'
-            source = folder / f'verification-resolved-{line}.cdx.json'
-            sbom.save(folder, source.name, sbom.resolved(line, classpath, Path.home() / '.m2/repository'))
-            provenance.save(folder / f'receipt-{line}.json', provenance.receipt(ROOT, line, source))
-            if integrations:
-                for project in ('tomcat', 'database', 'sample'):
-                    target = Path('target') / profile if project == 'sample' else Path('target')
-                    print(f'\n== {project}-{profile} ==', flush=True)
-                    subprocess.run(maven, cwd=PROJECT / project, env=env, check=True)
-                    copy_results(PROJECT / project / target / 'surefire-reports', output / f'{project}-{profile}')
+    with TemporaryDirectory(dir=output) if offline else nullcontext() as folder:
+        project = Path(folder) if offline else PROJECT
+        if offline:
+            prepare_offline(PROJECT, project, integrations, plan)
+        execute(plan, homes, project, output, integrations, offline)
     module, filename = ('tools.verification_summary', 'summary.md') if integrations else ('tools.matrix', 'matrix.md')
     subprocess.run([sys.executable, '-m', module, '--input', output,
                     '--output', output / filename], cwd=ROOT, check=True)
@@ -79,11 +87,69 @@ def run(integrations):
     print(f'검증 보고서: {(output / filename).relative_to(ROOT)}')
 
 
+def execute(plan, homes, project, output, integrations, offline):
+    repository = Path.home() / '.m2/repository'
+    environment = os.environ
+    if offline:
+        print('오프라인: Maven·Gradle 의존성 캐시만 사용하고 시험은 다시 실행합니다.', flush=True)
+        # Do not inherit injected goals, init options or test-JDK overrides.
+        environment = {key: os.environ[key] for key in ('HOME', 'USERPROFILE', 'SYSTEMROOT', 'WINDIR', 'COMSPEC',
+                                                        'PATHEXT', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL')
+                       if key in os.environ}
+        environment['MAVEN_SKIP_RC'] = '1'
+    settings = output / 'settings.xml'
+    settings.write_text('<settings/>\n', encoding='utf-8')
+    for row in plan:
+        profile = row['profile']
+        jdk = int(row['test_jdk'])
+        home = homes[jdk]
+        env = dict(environment, JAVA_HOME=str(home), PATH=str(home / 'bin') + os.pathsep + os.environ['PATH'])
+        if row['scope'] == 'baseline':
+            tool = 'maven'
+            maven = ['mvn', '-B', '-ntp', '-s', settings, '-gs', settings, f'-P{profile}']
+            if offline:
+                maven.extend(['-o', f'-Dmaven.repo.local={repository}'])
+            cmd = [*maven, 'clean', 'test', 'dependency:build-classpath']
+            reports = project / 'target/surefire-reports'
+            classpath = project / 'target/test-classpath.txt'
+        else:
+            tool = 'gradle'
+            env['GRADLE_USER_HOME'] = str(GRADLE_HOME)
+            cmd = ['gradle', '--no-daemon', '--no-build-cache', f'-Dorg.gradle.java.home={home}', f'-Pline={profile}']
+            if offline:
+                env['GRADLE_USER_HOME'] = str(project / 'gradle-home')
+                env['GRADLE_RO_DEP_CACHE'] = str(GRADLE_HOME / 'caches')
+                cmd.extend(['--offline', '-Porg.gradle.java.installations.auto-download=false'])
+            cmd.extend(['clean', 'test', 'exportClasspath'])
+            reports = project / 'build/test-results/test'
+            classpath = project / 'build/test-classpath.txt'
+        destination = output / f'{profile}-jdk{jdk}-{tool}'
+        print(f'\n== {destination.name} ==', flush=True)
+        subprocess.run(cmd, cwd=project, env=env, check=True)
+        copy_results(reports, destination)
+        shutil.copyfile(classpath, destination / classpath.name)
+        if tool == 'maven':
+            line = row['line']
+            folder = output / 'sbom'
+            source = folder / f'verification-resolved-{line}.cdx.json'
+            sbom.save(folder, source.name, sbom.resolved(line, classpath, repository))
+            provenance.save(folder / f'receipt-{line}.json', provenance.receipt(ROOT, line, source))
+            if integrations:
+                for name in INTEGRATIONS:
+                    target = Path('target') / profile if name == 'sample' else Path('target')
+                    print(f'\n== {name}-{profile} ==', flush=True)
+                    # In a fresh sample project clean would remove the only offline input.
+                    goals = ['test'] if offline and name == 'sample' else ['clean', 'test']
+                    subprocess.run([*maven, *goals], cwd=project / name, env=env, check=True)
+                    copy_results(project / name / target / 'surefire-reports', output / f'{name}-{profile}')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--integrations', action='store_true', help='기준 JVM에서 Tomcat·DB·예제도 실행하고 통합 보고서 생성')
+    parser.add_argument('--offline', action='store_true', help='로컬 캐시로만 의존성과 예제 원본을 준비하고 시험은 다시 실행')
     args = parser.parse_args()
     try:
-        run(args.integrations)
-    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        run(args.integrations, args.offline)
+    except (ValueError, OSError, ET.ParseError, subprocess.CalledProcessError) as exc:
         sys.exit(f'검증 실행 실패: {exc}')

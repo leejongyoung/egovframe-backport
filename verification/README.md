@@ -13,6 +13,19 @@ Maven과 Gradle이 같은 [회귀 시험](regression.md)을 JUnit 4.13.2로 실�
 - 두 모드 모두 공통 시험의 [Maven·Gradle 의존성 일치 여부](parity.md)를 마지막에 별도 확인한다. JUnit 보고서가 통과여도 이 대조가 실패하면 실행은 실패다.
 - [공식 웹 예제 전체 WAR 빌드](web-sample/README.md)는 예제 원본의 별도 의존성과 빌드 설정을 사용한다. 두 모드에 자동으로 포함되지 않는다.
 
+### 오프라인으로 다시 검사
+
+첫 실행은 온라인에서 같은 도구와 JDK로 마친다. 통합 시험까지 반복하려면 처음에도 `--integrations`를 준다. 이후 저장소 루트에서 다음 중 하나를 실행한다.
+
+```sh
+python3 -m tools.run_matrix --offline
+python3 -m tools.run_matrix --offline --integrations
+```
+
+- Maven은 `-o`와 `~/.m2/repository`, Gradle은 `--offline`과 `build/verification/gradle/caches`의 읽기 전용 의존성 캐시를 쓴다. Gradle 사용자 홈은 실행마다 새로 만들고 Maven 캐시로 대신하지 않는다. 의존성·플러그인의 원격 조회와 재다운로드를 피하지만, JVM 기동·컴파일·시험·SBOM 생성과 두 도구의 JAR 대조는 생략하지 않는다. 실행 시간 단축을 보장하지 않는다.
+- 통합 모드는 `verification/sample/target/<프로필>/`의 `*.java.download` 중 [예제 POM](sample/pom.xml)이 지정한 원본만 새 작업 폴더에 가져온다. 두 계열 모두 SHA-256을 먼저 확인하므로 GitHub에서 다시 받지 않는다. 예제에만 `clean` 대신 새 폴더에서 `test`를 실행한다. POM의 원본·MVC JAR 검사도 그대로 적용한다. 이전 클래스·시험 XML과 Gradle 작업 결과는 재사용하지 않는다.
+- 필수 캐시가 없거나 해시가 다르면 실패한다. 온라인으로 재시도하거나 다른 버전으로 대체하지 않는다. 해시 불일치는 기존 근거를 보존한 채 조사한다. 오프라인 옵션은 의존성 해석을 제어하며 네트워크 차단 장치가 아니다. Tomcat의 루프백 통신은 필요하다.
+
 ## 실행
 
 `verification/`에서 **한 번에 한 계열만** 선택한다. Maven 3.9.16과 Gradle 9.9.4를 기준으로 하며 래퍼는 포함하지 않는다. 두 도구를 같은 JDK에서 먼저 비교하려면 JDK 17을 사용한다.

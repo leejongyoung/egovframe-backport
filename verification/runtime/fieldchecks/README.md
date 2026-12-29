@@ -11,6 +11,18 @@
 
 첫 행은 누락을 따로 확인한 컴파일 대조군이다. **[Git 모듈만 사용하는 원본 빌드 실패](../line43.md)는 그대로다.** 보조 소스 4개와 외부 JAR 4개를 하나씩 뺀 기존 단독 컴파일 대조 8회와 MVC의 SLF4J API를 뺀 1회도 모두 해당 이름 또는 패키지를 찾지 못했다.
 
+## 조립 클래스와 MVC 호출 연결 (Phase 12-09)
+
+2026-12-29 KST, 로컬 JDK 8에서 새로 만든 조립 JAR과 그 안에서 꺼낸 클래스 5개를 각각 별도 경로에 넣었다. 두 경로로 컴파일한 MVC 두 클래스의 바이트가 일치했다. [호출자](MvcCaller.java)는 추출본과 그 MVC 출력으로 한 번만 컴파일한 뒤 두 조합에서 `-Xverify:all`로 실행했다. 센터 validation JAR이나 단독 컴파일본은 이 경로에 넣지 않았다. 두 번 모두 `RteFieldChecks`를 생성하고 `validateEnglish("Backport", null, null, null)`에서 `true`를 얻었다.
+
+| 추출본에서 하나씩 제외한 입력 | 실제 실패 지점 |
+|---|---|
+| commons-validator · spring-context · slf4j-api | MVC 컴파일에서 각각 `org.apache.commons.validator` · `org.springframework.validation` · `org.slf4j` 누락 |
+| `FieldChecks.class` | 실행 시 `NoClassDefFoundError`로 상위 클래스 누락 |
+| antlr · spring-jcl · slf4j-api | 실행 시 각각 `antlr/TokenStream` · `org/apache/commons/logging/LogFactory` · `org/slf4j/LoggerFactory` 누락 |
+
+ANTLR 없이도 추출본으로 MVC와 호출자를 컴파일했지만 JVM 검증을 켠 실행에는 필요했다. `mvc.json`의 `mvc_linkage`에 조립 클래스별 크기·SHA-256, 호출자 소스·출력 지문, 컴파일·실행별 의존성 해시, 제거 대조와 실행 결과를 남긴다. 필수 입력 누락·해시 불일치, 다른 예외나 잘못된 반환값은 실패다. 이 호출은 문자열 성공 분기만 지난다. `rejectValue`의 동작, 다른 규칙이나 센터 배포본과의 동등성을 입증하지 않는다.
+
 ## 재현
 
 저장소 루트, Python 3.12.16, `javac 1.8.0_514`, Bash 기준이다. `runtime`은 [공식 실행환경 저장소](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9)를 해당 커밋으로 풀어 둔 디렉터리다. 루트·MVC POM, 두 MVC 소스와 validation 모듈을 SHA-256으로 확인한다. 전체 Git 트리의 출처 증명은 아니다.
@@ -21,8 +33,8 @@ py=$(mise exec python@3.12.16 -- which python3)
 export JAVA_HOME="$("$py" -B -m tools.jdks --home 8)"
 runtime=build/phase9/12/pristine43
 repository=build/phase10/03/repo
-mkdir -p build/phase11/03
-work=$(mktemp -d build/phase11/03/run-XXXXXXXX)
+mkdir -p build/phase12/09
+work=$(mktemp -d build/phase12/09/run-XXXXXXXX)
 cp -R build/phase9/03/deps "$work/deps"
 "$py" -B -m verification.runtime.fieldchecks.check \
   --runtime "$runtime" --repository "$repository" --work "$work"
@@ -34,8 +46,8 @@ cp -R build/phase9/03/deps "$work/deps"
 `--work`는 저장소 `build/` 아래 입력과 분리된 새 경로다. 기존 조립본은 받지 않는다. 센터 Java 314개를 `-g`로 다시 컴파일하고 Git 리소스를 더한다. [기록된 조립본](../recovery/module-results.json)의 JAR SHA-256 `b3c06ac97846a959057ab1ae196ee5f534ff9f7acb5a3f2373a351b4bc9f50a8` 및 [복원 도구](../../../tools/recovery43.py)의 영수증 조건을 모두 요구한다. 센터 클래스 대체나 다른 컴파일 조건은 허용하지 않는다. 각 컴파일은 빈 출력 경로, `-proc:none`, 빈 소스·확장·endorsed 경로와 명시한 클래스 경로만 사용한다.
 
 - `spring-modules-validation-0.9.jar`와 `receipt.json`은 조립 단계 출력이다. 이것만으로 MVC 성공을 판정하지 않는다.
-- `mvc/`에는 조립본으로 컴파일한 MVC 두 클래스만 남긴다. 센터·조립본·선별본 사이에서 **두 MVC 클래스**의 선언·참조와 클래스별 바이트가 모두 일치하고 누락 대조 10건을 확인한 뒤에만 `mvc.json`을 쓴다. 조립 영수증 해시, 입력·출력 해시, 상위 클래스 호출, 선언·참조 수, 제거한 입력을 기록한다. 임시 소스와 대조군 출력은 삭제한다.
-- 이 결과는 파생 컴파일에 한정한다. 센터 MVC 배포본과 비교하거나 원본 전체 시험을 대체하지 않는다. 후보는 **HOLD**다.
+- `mvc/`에는 조립본으로 컴파일한 MVC 두 클래스만 남긴다. 센터·조립본·선별본 사이에서 **두 MVC 클래스**의 선언·참조와 클래스별 바이트가 모두 일치하고 위 호출·누락 대조를 통과한 뒤에만 `mvc.json`을 쓴다. 조립 영수증 해시, 입력·출력 해시, 상위 클래스 호출, 선언·참조 수, 제거한 입력을 기록한다. 임시 소스와 대조군 출력은 삭제한다.
+- 파생 컴파일과 제한된 호출 결과다. 센터 MVC 배포본과 비교하거나 원본 전체 시험을 대체하지 않는다. 후보는 **HOLD**다.
 
 ## 어떤 입력이 필요했나
 
@@ -73,4 +85,4 @@ protected static java.lang.String extractValue(java.lang.Object, org.apache.comm
 public static void rejectValue(org.springframework.validation.Errors, org.apache.commons.validator.Field, org.apache.commons.validator.ValidatorAction);
 ```
 
-상위 클래스의 기본 생성자와 위 두 호출은 컴파일된 `RteFieldChecks`의 실제 `Methodref`로도 확인한다. 이 검사는 검증 규칙을 실행하지 않는다. 같은 심벌이 같은 동작을 보장하지 않으며, 나머지 클래스의 API·실행 시 전이 의존성·배포본 바이트 일치는 판정 대상이 아니다. [원본 입력과 파서의 출처](../../../artifacts/validation-inputs.md)는 별도로 구분한다.
+상위 클래스의 기본 생성자와 위 두 호출은 컴파일된 `RteFieldChecks`의 실제 `Methodref`로도 확인한다. 같은 심벌이 같은 동작을 보장하지 않으며, 나머지 클래스의 API·전체 실행 시 전이 의존성·배포본 바이트 일치는 판정 대상이 아니다. [원본 입력과 파서의 출처](../../../artifacts/validation-inputs.md)는 별도로 구분한다.

@@ -8,8 +8,10 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree as ET
+from zipfile import BadZipFile
 
 from verification.maven.run import BASELINES, check_versions
+from verification.transition.starters import run as starter_run
 
 from . import (cache, catalog, classpath_parity, matrix, phase2, platform_results, provenance, reactor43,
                reactor51, rebuild_report, review_packet, reviews, rights_gate, sbom_diff,
@@ -206,7 +208,30 @@ def transition_trials(path):
     return tuple(trials)
 
 
-def line_review(line, lock, pins, jars, sources, counts, bound, permissions, rebuild, transitions=()):
+@dataclass(frozen=True)
+class StarterPhase:
+    label: str
+    failed: tuple[str, ...]
+    counts: Counter | None
+
+
+def starter_phases(evidence):
+    """verify가 대조한 한 실행을 단계별로만 집계한다. 컴파일에는 행동 시험이 없다."""
+    labels = {'baseline': '기준 패키징·시험', 'unchanged': '무수정 컴파일', 'migrated': '이행 후 패키징·시험'}
+    for phase, boot in starter_run.PHASES.items():
+        remaining = dict.fromkeys(starter_run.SOURCES)
+        counts = None if phase == 'unchanged' else Counter()
+        for row in evidence['runs']:
+            if row['phase'] != phase:
+                continue
+            if row['passed']:
+                del remaining[row['module']]
+            if counts is not None:
+                counts.update(row['counts'])
+        yield StarterPhase(f'Boot {boot} {labels[phase]}', tuple(remaining), counts)
+
+
+def line_review(line, lock, pins, jars, sources, counts, bound, permissions, rebuild, transitions=(), starters=None):
     tag = phase2.CURRENT[line]
     release = lock['releases'][tag]
     keys = [key for key, tags in pins.items() if tag in tags and not key[1].endswith('-bom')]
@@ -245,13 +270,24 @@ def line_review(line, lock, pins, jars, sources, counts, bound, permissions, reb
             holds.append(f'Boot {trial.boot}: 버전만 바꾼 기존 소비자 컴파일 미통과. API 변경안을 따로 검토한다.')
         if not trial.adapted:
             holds.append(f'Boot {trial.boot}: API 변경 후 기존 소비자 시험 미통과. 같은 조합에서 다시 검증한다.')
+    phases = ()
+    if line == '5.1.0-Beta-2':
+        if starters is None:
+            holds.append('Beta-2 스타터: 기준 실행·무수정 컴파일·이행 후 실행 미대조(`--starters`).')
+        else:
+            if starters['revision'] != release['commit']:
+                raise ValueError('Beta-2 스타터와 릴리스 원장의 기준 커밋 불일치')
+            phases = tuple(starter_phases(starters))
+            for trial in phases:
+                if trial.failed:
+                    holds.append(f'Beta-2 스타터: {trial.label} 미통과 — {", ".join(trial.failed)}.')
     holds.append(SUPPLIER_HOLDS[line])
     holds.extend(COMMON_HOLDS)
     return dict(line=line, release=release, pairs=pairs, modules=len(keys), counts=counts,
-                bound=bound, platform=platform, permissions=permissions, rebuild=rebuild, holds=holds)
+                bound=bound, platform=platform, permissions=permissions, rebuild=rebuild, phases=phases, holds=holds)
 
 
-def render_line(*, line, release, pairs, modules, counts, bound, platform, permissions, rebuild, holds):
+def render_line(*, line, release, pairs, modules, counts, bound, platform, permissions, rebuild, phases, holds):
     tag = phase2.CURRENT[line]
     total = sum(counts.values(), Counter())
     rights = '미대조'
@@ -278,6 +314,18 @@ def render_line(*, line, release, pairs, modules, counts, bound, platform, permi
     for product, group in counts.items():
         rows.append(f'| {product} | {group["pending"]} | {group["reviewing"]} | '
                     f'{group["needs-confirmation"]} | {group["deferred"]} | {group["reviewed"]} |')
+    if phases:
+        rows.extend(['', '### Beta-2 스타터 · 공개판 전환', '',
+                     f'대상: {", ".join(starter_run.SOURCES)}. 무수정 컴파일은 시험을 실행하지 않는다. '
+                     '이행 사본의 결과로 다른 단계의 미통과를 지우지 않는다.', '',
+                     '| 단계 | 모듈 통과 | 미통과 모듈 | XML 기록 | 실패 / 오류 / 건너뜀 |',
+                     '| --- | ---: | --- | ---: | ---: |'])
+        size = len(starter_run.SOURCES)
+        for trial in phases:
+            c = trial.counts
+            tests = '— | —' if c is None else f'{c["tests"]} | {c["failures"]} / {c["errors"]} / {c["skipped"]}'
+            rows.append(f'| {trial.label} | {size - len(trial.failed)}/{size} | '
+                        f'{", ".join(trial.failed) or "없음"} | {tests} |')
     if holds:
         rows.extend(['', '### 후보 진입 보류 사유와 재검토 조건', ''])
         for hold in holds:
@@ -299,6 +347,7 @@ class Assessment:
     verification: str
     parity: str
     transitions: tuple[Transition, ...] = ()
+    starters: dict | None = None
 
     @property
     def verified(self):
@@ -310,7 +359,7 @@ class Assessment:
         return self.verified and all(not row['holds'] for row in self.lines)
 
 
-def assess(source, *, repository=None, reviews_file=None, rebuild=None, transition=None):
+def assess(source, *, repository=None, reviews_file=None, rebuild=None, transition=None, starters=None):
     """계열별 검토 수치와 보류 근거를 한 번만 계산해 문서와 화면에서 공유한다."""
     root = catalog.ROOT
     if not source.is_dir():
@@ -325,6 +374,7 @@ def assess(source, *, repository=None, reviews_file=None, rebuild=None, transiti
     reviews.check_boot(current, previous, root)
     runtime = rebuilds(rebuild, lock, root)
     transitions = transition_trials(transition)
+    starter_data = starter_run.verify(starters) if starters is not None else None
     permissions = permission_counts(pins, repository, reviews_file)
     # 저장된 summary.md나 다른 실행의 통과 표시를 신뢰하지 않는다.
     verification, verified = verification_summary.report(source)
@@ -341,16 +391,17 @@ def assess(source, *, repository=None, reviews_file=None, rebuild=None, transiti
         tag = phase2.CURRENT[line]
         results.append(line_review(line, lock, pins, tables['.jar'], tables['-sources.jar'],
                                    review_counts(current, decisions, line), bindings.get(line),
-                                   permissions.get(tag), runtime.get(tag), transitions))
+                                   permissions.get(tag), runtime.get(tag), transitions, starter_data))
     return Assessment(results, approved, len(notes), len(lock['files']), lock['snapshot_sha256'],
-                      verified, matched, verification, parity, transitions)
+                      verified, matched, verification, parity, transitions, starter_data)
 
 
-def evaluate(source, *, repository=None, reviews_file=None, rebuild=None, transition=None):
+def evaluate(source, *, repository=None, reviews_file=None, rebuild=None, transition=None, starters=None):
     """검토서, 내부 근거 충족 여부, 지정 실행의 통합 검증·의존성·SBOM 대조 통과 여부를 반환한다."""
-    data = assess(source, repository=repository, reviews_file=reviews_file, rebuild=rebuild, transition=transition)
+    data = assess(source, repository=repository, reviews_file=reviews_file, rebuild=rebuild, transition=transition,
+                  starters=starters)
     lines = ['# 내부 릴리스 후보 검토 · 비공식 · 배포 금지', '',
-             f'**Phase 11 · egov.3 후보 진입: {"내부 근거 충족" if data.complete else "보류(HOLD)"}**', '',
+             f'**Phase 12 · egov.3 후보 진입: {"내부 근거 충족" if data.complete else "보류(HOLD)"}**', '',
              '검토서 작성은 승인 기록이 아니다. 후보 채택·외부 전달·배포는 각각 별도 결정이며 이 검사로 허가하지 않는다.', '',
              f'원장 {data.locked_files}개 잠금 대조 · 스냅샷 `{data.snapshot}`', '',
              f'핵심 공개 권고 독립 승인: {data.approved}/{data.total_reviews} (CVE·계열별, 패치 승인 아님)', '',
@@ -373,8 +424,9 @@ def evaluate(source, *, repository=None, reviews_file=None, rebuild=None, transi
     return '\n'.join(lines), data.complete, data.verified
 
 
-def report(source, *, repository=None, reviews_file=None, rebuild=None, transition=None):
-    return evaluate(source, repository=repository, reviews_file=reviews_file, rebuild=rebuild, transition=transition)[:2]
+def report(source, *, repository=None, reviews_file=None, rebuild=None, transition=None, starters=None):
+    return evaluate(source, repository=repository, reviews_file=reviews_file, rebuild=rebuild, transition=transition,
+                    starters=starters)[:2]
 
 
 def main(argv=None):
@@ -384,6 +436,7 @@ def main(argv=None):
     parser.add_argument('--reviews', type=Path, help='권리 담당자의 비공개 최신 검토 CSV')
     parser.add_argument('--rebuild', type=Path, help='tools.rebuild_report로 생성한 두 계열의 재빌드 JSON')
     parser.add_argument('--transition', type=Path, help='verification.transition.recompile 한 실행의 결과 디렉터리')
+    parser.add_argument('--starters', type=Path, help='Beta-2 네 스타터를 모두 대조한 run-* 디렉터리')
     parser.add_argument('--output', type=Path, required=True, help='입력 밖의 저장소 build/ 아래 .md')
     parser.add_argument('--strict', action='store_true', help='검토 미완료 시 보고서를 남기고 1로 종료')
     args = parser.parse_args(argv)
@@ -392,12 +445,14 @@ def main(argv=None):
         inputs = (args.input, args.repository, args.reviews, args.rebuild, args.transition)
         if args.transition:
             inputs += (args.transition.parent / 'public/repository',)
+        if args.starters:
+            inputs += (args.starters, starter_run.BASE / 'public/repository')
         if any(target.is_relative_to(p.resolve()) for p in inputs if p is not None):
             raise ValueError('검증 입력 밖에 검토서를 저장하세요.')
         text, complete = report(args.input, repository=args.repository, reviews_file=args.reviews,
-                                rebuild=args.rebuild, transition=args.transition)
+                                rebuild=args.rebuild, transition=args.transition, starters=args.starters)
         review_packet.save(target, text.encode('utf-8'))
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, csv.Error, ET.ParseError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, csv.Error, ET.ParseError, BadZipFile) as exc:
         parser.exit(2, f'후보 검토서 생성 실패: {exc}\n')
     print(f'내부 검토 {"근거 충족" if complete else "보류"} · 배포 승인 아님')
     return int(args.strict and not complete)

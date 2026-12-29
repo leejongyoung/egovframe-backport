@@ -23,26 +23,65 @@ class DependencyTreesTest(unittest.TestCase):
                 trees.maven_tree(trees.MAVEN_ROOT + '\n' + line)
 
     def test_identical_jar_sets_do_not_hide_request_or_path_drift(self):
-        jars = {'g:a:1', 'g:b:2', 'g:c:1'}
+        jars = dict.fromkeys(('g:a:1', 'g:b:2', 'g:c:1'), 'a' * 64)
         mvn = trees.maven_tree(trees.MAVEN_ROOT + r'''
 +- g:a:jar:1:test
 |  \- (g:b:jar:2:test - version managed from 1; omitted for duplicate)
 +- g:c:jar:1:test
 \- g:b:jar:2:test
 ''')
-        requests = {('root', ga): '' for ga in ('g:a', 'g:b', 'g:c')}
-        requests['g:a:1', 'g:b'] = '1'
+        requests = {('root', ga): {'version': '', 'scope': 'test'} for ga in ('g:a', 'g:b', 'g:c')}
+        requests['g:a:1', 'g:b'] = {'version': '1', 'scope': 'compile'}
         gr = {key: {'requested': '', 'reasons': ['REQUESTED']} for key in mvn}
         gr['g:a:1', 'g:b:2'] = {'requested': '1', 'reasons': ['FORCED']}
-        clean = trees.compare(mvn, gr, requests, [], jars)
+
+        def compare(graph):
+            return trees.compare(graph, gr, requests, [], 'test', jars, jars, jars)
+
+        clean = compare(mvn)
         self.assertEqual(clean['issues'], [])
         self.assertEqual(clean['changedRequests'], 1)
         changed = {**mvn, ('g:a:1', 'g:b:2'): {'candidate': '2', 'note': 'version managed from 3'}}
-        self.assertIn('Maven 요청 불일치', trees.compare(changed, gr, requests, [], jars)['issues'][0])
+        self.assertIn('Maven 요청 불일치', compare(changed)['issues'][0])
         gr['g:a:1', 'g:b:2']['requested'] = '3'
-        self.assertIn('요청 불일치', trees.compare(mvn, gr, requests, [], jars)['issues'][0])
+        self.assertIn('요청 불일치', compare(mvn)['issues'][0])
         gr['g:c:1', 'g:b:2'] = gr.pop(('g:a:1', 'g:b:2'))
-        self.assertEqual(len(trees.compare(mvn, gr, requests, [], jars)['issues']), 2)
+        self.assertEqual(len(compare(mvn)['issues']), 2)
+
+    def test_scope_filter_preserves_reachable_routes_and_conflict_winner(self):
+        edges = trees.maven_tree(trees.MAVEN_ROOT + r'''
++- g:provided:jar:1:provided
+|  \- (g:core:jar:1:provided - omitted for conflict with 2)
++- g:core:jar:2:compile
+|  \- g:driver:jar:1:runtime
+\- g:suite:jar:1:test
+   \- (g:core:jar:2:compile - omitted for duplicate)
+''')
+        compile_edges = trees.scoped_tree(edges, 'compile')
+        self.assertEqual(compile_edges['g:provided:1', 'g:core:2']['scope'], 'provided')
+        self.assertNotIn(('g:suite:1', 'g:core:2'), compile_edges)
+        self.assertNotIn(('g:core:2', 'g:driver:1'), compile_edges)
+        self.assertEqual(set(trees.scoped_tree(edges, 'runtime')),
+                         {('root', 'g:core:2'), ('g:core:2', 'g:driver:1')})
+
+    def test_missing_dependency_is_not_a_mediated_or_plugin_failure(self):
+        log = '''[ERROR] Failed to execute goal: Could not resolve dependencies for project g:consumer:jar:1
+[ERROR] dependency: g:a:jar:1 (test)
+[ERROR]   Cannot access central in offline mode'''
+        self.assertEqual(trees.maven_unresolved(log), [{'kind': 'dependency', 'requested': 'g:a:jar:1', 'scope': 'test'}])
+        self.assertEqual(trees.maven_unresolved('[ERROR] Plugin g:p:1 or one of its dependencies could not be resolved'), [])
+        self.assertEqual(trees.maven_unresolved('+- (g:a:jar:1:test - omitted for conflict with 2)'), [])
+
+    def test_runtime_only_artifact_and_same_version_hash_drift_are_distinct(self):
+        old = {'g:a:1': 'a' * 64, 'g:b:1': 'b' * 64, 'g:old:1': 'c' * 64}
+        new = {'g:a:2': 'a' * 64, 'g:b:1': 'c' * 64, 'g:driver:1': 'd' * 64}
+        self.assertEqual(trees.selection_delta(old, new), {
+            'added': ['g:driver:1'], 'removed': ['g:old:1'], 'versions': [['g:a:1', 'g:a:2']], 'hashes': ['g:b:1']})
+        empty = trees.compare({}, {}, {}, [], 'compile', {}, {}, old)
+        self.assertEqual(empty['issues'], [])
+        drift = trees.compare({}, {}, {}, [], 'compile', {}, new, old)
+        self.assertTrue(any('트리와 JAR 불일치' in issue for issue in drift['issues']))
+        self.assertTrue(any('잠금 좌표·SHA-256 불일치' in issue for issue in drift['issues']))
 
     def test_platform_constraints_are_not_jar_edges(self):
         def edge(parent, requested, selected, constraint=False):

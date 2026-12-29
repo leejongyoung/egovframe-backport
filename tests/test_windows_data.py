@@ -1,0 +1,75 @@
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+import xml.etree.ElementTree as ET
+
+from verification.runtime.controls import windows_data as data
+
+
+PLAIN = 'testParameterMapInsert'
+NULLS = 'testParameterMapInsertWithNullValue'
+
+
+def suite(*rows):
+    root = ET.Element('testsuite', name=data.SUITE, tests=str(len(rows)))
+    props = ET.SubElement(root, 'properties')
+    for name, value in [('test', data.SUITE), ('java.version', '1.8.0_504'), ('os.name', 'Windows Server 2025')]:
+        ET.SubElement(props, 'property', name=name, value=value)
+    for name, status, marker in rows:
+        case = ET.SubElement(root, 'testcase', name=name, classname=data.SUITE)
+        if status != 'passed':
+            ET.SubElement(case, status, message='private message').text = 'private exception'
+        ET.SubElement(case, 'system-err').text = 'private diagnostics\n' + marker + '\n'
+        ET.SubElement(case, 'system-out').text = 'private bindings'
+    for key, outcome in [('errors', 'error'), ('failures', 'failure'), ('skipped', 'skipped')]:
+        root.set(key, str(sum(status == outcome for _, status, _ in rows)))
+    return ET.tostring(root)
+
+
+class WindowsDataTest(unittest.TestCase):
+    def invoke(self, xml, exit_code):
+        out, err = StringIO(), StringIO()
+        with TemporaryDirectory() as tmp, redirect_stdout(out), redirect_stderr(err):
+            report = Path(tmp) / 'private.xml'
+            report.write_bytes(xml)
+            status = data.main(['--sql-xml', str(report), '--exit-code', str(exit_code)])
+        self.assertNotIn('private', out.getvalue() + err.getvalue())
+        self.assertNotIn(tmp, out.getvalue() + err.getvalue())
+        return status, json.loads(out.getvalue()) if out.getvalue() else None
+
+    def test_error_codes_stay_with_their_method_and_fail_the_command(self):
+        xml = suite((NULLS, 'error', f'EGOV_SQL {NULLS} - 0'), (PLAIN, 'error', f'EGOV_SQL {PLAIN} 42S02 -101'))
+        status, result = self.invoke(xml, 1)
+        self.assertEqual(1, status)
+        self.assertEqual({'sqlstate': '42S02', 'vendor': -101}, result['cases'][PLAIN]['insert'])
+        self.assertEqual({'sqlstate': None, 'vendor': 0}, result['cases'][NULLS]['insert'])
+
+    def test_unknown_cause_is_not_an_absent_instrumented_insert(self):
+        xml = suite((PLAIN, 'error', f'EGOV_SQL {PLAIN} - -'), (NULLS, 'failure', ''))
+        status, result = self.invoke(xml, 1)
+        self.assertEqual(1, status)
+        self.assertEqual({'sqlstate': None, 'vendor': None}, result['cases'][PLAIN]['insert'])
+        self.assertIsNone(result['cases'][NULLS]['insert'])
+
+    def test_skipped_method_is_not_success_even_if_maven_succeeded(self):
+        xml = suite((PLAIN, 'passed', ''), (NULLS, 'skipped', ''))
+        self.assertEqual(1, self.invoke(xml, 0)[0])
+
+    def test_rejects_wrong_method_duplicate_and_unsanitized_or_unbounded_marker(self):
+        good = f'EGOV_SQL {PLAIN} 23000 -1'
+        for marker in [good.replace(PLAIN, NULLS), good + '\n' + good, good + ' private',
+                       good.replace('23000', '42/00'), good.replace('-1', '2147483648'), f'EGOV_SQL {PLAIN} 23000 -']:
+            with self.subTest(marker=marker):
+                xml = suite((PLAIN, 'error', marker), (NULLS, 'passed', ''))
+                self.assertEqual((2, None), self.invoke(xml, 1))
+
+    def test_rejects_missing_or_repeated_cases_and_mixed_evidence(self):
+        passed = (PLAIN, 'passed', '')
+        for xml, code in [(suite(passed), 0), (suite(passed, passed), 0),
+                          (suite(passed, (NULLS, 'passed', f'EGOV_SQL {NULLS} 23000 1')), 0),
+                          (suite(passed, (NULLS, 'error', '')), 0), (suite(passed, (NULLS, 'passed', '')), 1)]:
+            with self.subTest(xml=xml):
+                self.assertEqual((2, None), self.invoke(xml, code))

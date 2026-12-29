@@ -9,6 +9,13 @@ on:
 permissions:
   contents: read
 
+# 이전 커밋을 재실행해도 최신 PR 검사가 취소되지 않도록 재시도는 실행별로 분리한다.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.run_attempt == 1
+      && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == 1 }}
+
 jobs:
   validate:
     runs-on: ubuntu-24.04
@@ -42,7 +49,7 @@ jobs:
         run: |
           python3 -m unittest verification.runtime.validation.test_build verification.runtime.validation.test_recipe \
             verification.runtime.validation.test_options verification.runtime.fieldchecks.test_check \
-            verification.runtime.container.test_run verification.maven.test_maven
+            verification.runtime.repro51.test_run verification.runtime.jpa-batch.test_replay verification.runtime.container.test_run verification.maven.test_maven
       - run: python3 tools/catalog.py summary
       - name: Generate managed inventory SBOMs
         run: python3 -m tools.sbom --output build/sbom

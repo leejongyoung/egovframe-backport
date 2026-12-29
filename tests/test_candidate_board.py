@@ -10,7 +10,7 @@ from tools import candidate, candidate_board, catalog, reactor43, runtime43_test
 
 class CandidateBoardTests(unittest.TestCase):
     def setUp(self):
-        scratch = catalog.ROOT / 'build/phase11/46'
+        scratch = catalog.ROOT / 'build/phase12/50'
         scratch.mkdir(parents=True, exist_ok=True)
         tmp = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(tmp.cleanup)
@@ -33,6 +33,7 @@ class CandidateBoardTests(unittest.TestCase):
         self.assertIn('후보 보류', page)
         self.assertIn('--original</code> 입력 없음', page)
         self.assertIn('--native-control</code> 입력 없음', page)
+        self.assertIn('--starters</code> 입력 없음', page)
         self.assertNotIn('기록 증감', page)
         self.assertNotIn('시험 통과</span>', page)
         self.assertNotIn('private log', page)
@@ -77,6 +78,43 @@ class CandidateBoardTests(unittest.TestCase):
         self.assertIn('Excel 통과 / 사례</dt><dd>3/4', page)
         self.assertIn('건너뜀</dt><dd>1', page)
         self.assertNotIn('private log', page)
+
+    def test_starter_compile_success_is_not_a_test_and_skips_survive_migration(self):
+        data = candidate.assess(self.source)
+        runs = []
+        for module in ('access', 'security', 'logging', 'crypto'):
+            for phase in ('migrated', 'baseline', 'unchanged'):
+                compile_only = phase == 'unchanged'
+                failed = compile_only and module == 'access'
+                skipped = int(phase == 'migrated' and module == 'security')
+                counts = dict(tests=0 if compile_only else 2, failures=0, errors=0, skipped=skipped)
+                runs.append(dict(module=module, phase=phase, boot='3.5.16' if phase == 'baseline' else '4.1.4',
+                                 exit=int(failed), counts=counts, passed=not (failed or skipped),
+                                 jar_sha256=None if compile_only else 'a' * 64, log='private log'))
+        data.starters = dict(revision='abc', runs=runs)
+        page = candidate_board.dashboard(data)
+        section = page.split('<section id="starters"', 1)[1].split('</section>', 1)[0]
+        baseline, unchanged, migrated = section.split('<article>')[1:]
+        self.assertIn('Boot 3.5.16 · 통과/기록 8/8', baseline)
+        self.assertIn('3/4 모듈 컴파일 성공', unchanged)
+        self.assertIn('시험 미실행 · 동작 미확인', unchanged)
+        self.assertIn('access</dt><dd>실패 (종료 1)', unchanged)
+        self.assertNotIn('통과', unchanged)
+        self.assertNotIn('SHA-256', unchanged)
+        self.assertIn('Boot 4.1.4 · 통과/기록 7/8', migrated)
+        self.assertIn('security</dt><dd>미통과 · 1/2', migrated)
+        self.assertIn('건너뜀 1', migrated)
+        self.assertNotIn('private log', page)
+        self.assertIn('후보 보류', page)
+
+    def test_starter_metadata_cannot_inject_markup(self):
+        text = '</code><script>run()</script>'
+        runs = [dict(module=text, phase=phase, boot=text, exit=0, passed=True, jar_sha256=text,
+                     counts=dict(tests=1, failures=0, errors=0, skipped=0))
+                for phase in ('baseline', 'unchanged', 'migrated')]
+        panel = candidate_board.starter_comparison(dict(revision=text, runs=runs))
+        self.assertNotIn('<script>', panel)
+        self.assertIn('&lt;script&gt;run()&lt;/script&gt;', panel)
 
     def test_native_success_with_skips_and_newly_recorded_tests_does_not_clear_holds(self):
         data = candidate.assess(self.source)
@@ -123,7 +161,7 @@ class CandidateBoardTests(unittest.TestCase):
     def test_summary_without_trial_tree_and_log_cannot_replace_previous_report(self):
         self.output.write_bytes(b'previous')
         (self.source / 'results.json').write_text('{"complete":true}', encoding='utf-8')
-        for option in ('--original', '--derived', '--services'):
+        for option in ('--original', '--derived', '--services', '--starters'):
             with self.subTest(option=option), self.assertRaises(SystemExit) as error:
                 self.generate(option, str(self.source))
             self.assertEqual(error.exception.code, 2)

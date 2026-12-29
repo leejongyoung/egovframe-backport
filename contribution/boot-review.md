@@ -2,7 +2,11 @@
 
 **2026-12-29 KST · 게시 보류(HOLD) · 미승인·미게시.** [댓글 초안](issue-505.md)에서 스타터 모듈의 부모와 앱용 부모를 구분했습니다. 3.5.x 유지 시 권고별 안내와 4.1.x·4.2.x 전환 시 외부 WAS 지원 조합은 별도 질문입니다.
 
-[#505 공개 페이지](https://github.com/eGovFramework/egovframe-runtime/issues/505)의 본문과 댓글 영역을 비로그인 상태에서 확인했습니다. 화면에는 `Backlog`가 표시됐고, 페이지에 포함된 이슈 정보는 `state: OPEN`, `locked: false`, `totalCommentsCount: 0`, `updatedAt: 2026-12-22T02:03:07Z`였습니다. 이번 [이슈 API](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505) 조회는 HTTP 403이었습니다. 댓글이 없다고 센터의 채택·거절이나 별도 안내 유무를 판단하지 않습니다.
+## Phase 12 · 45 · 2026-12-29 KST 공개 답변 대조
+
+**새 답변은 확인되지 않았습니다.** 이전에는 이슈 API가 HTTP 403이어서 [#505 공개 페이지](https://github.com/eGovFramework/egovframe-runtime/issues/505)에서 확인했습니다. 이번 [이슈 API](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505)에서도 열림·잠금 없음·`Backlog`·댓글 0건·최종 갱신 `2026-12-22T02:03:07Z`는 같습니다. [댓글 목록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/comments)과 [이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/timeline)은 모두 비어 있습니다. 본문이 인용한 [#408의 댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/408/comments)도 9월 20일의 검토 답변 한 건뿐입니다. Boot 4 지원 확약이나 두 권고에 대한 답변은 아닙니다.
+
+본문의 ‘3.5.16에 고정’과 ‘백포트 대상에서 제외’는 제안자의 설명입니다. [공식 main README](https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/main/README.md)는 스타터용 개별 관리를, [Beta-2 발표](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)는 `3.5.16` 지원을 명시합니다. 모든 앱의 실제 버전이나 향후 백포트 제외 방침까지 확인된 것은 아닙니다. **남은 질문**은 `CVE-2026-59411`·`CVE-2026-59414` 각각의 센터 스타터 적용 조건과 반영 버전 또는 임시 지침, 그리고 4.1.x·4.2.x별 외부 WAR 지원 조합입니다. [내부 전환 시험](../verification/transition/README.md) 결과로 센터 지원 여부를 대신 판단하지 않습니다.
 
 ## 수정한 문장과 근거
 

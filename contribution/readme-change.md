@@ -12,11 +12,11 @@
 | `refs/heads/contribution` | 공식 원격 조회에 해당 행이 없었습니다. [기준 커밋의 CI](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/.github/workflows/ci.yml#L4-L8)는 `contribution` 푸시와 이 브랜치 대상 PR을 지정합니다. 포크에 같은 이름의 브랜치가 있어도 공식 제출 대상으로 삼지 않으며 `main`의 CI 통과로 해석하지 않습니다. |
 | `5.1.x` · `v5.1.0-Beta-2` | 둘 다 [617153f5854ed707b93a3783f2b95743035460b1](https://github.com/eGovFramework/egovframe-runtime/commit/617153f5854ed707b93a3783f2b95743035460b1)입니다. `main`과 [파일 트리](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/trees/e243504ce9e6cde056ee5866a3275cf84ab685c1?recursive=1)는 같지만 커밋은 다릅니다. 태그는 본문에 인용한 POM의 기준이지 분기점이 아닙니다. |
 
-2026-12-29 [공식 `main`의 README](https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/main/README.md)를 따로 받아 아래 원문 SHA-256과 일치하는지 확인했습니다. [#503 공개 기록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)은 열린 상태이고 댓글은 0건이었습니다. **제출 보류:** 소스 위치 예시를 넣을지, 어느 브랜치와 시험 기준을 적용할지 아직 합의되지 않았습니다.
+**12차 제출 전 판정(2026-12-29 KST): 보류(HOLD).** [#503 공개 기록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/503)을 별도로 확인했습니다. 열린 상태로 댓글은 0건이며 소스 위치 예시의 범위·대상 브랜치·시험 기준에 대한 합의는 확인되지 않았습니다. 실제 제출 사본 검증과 [문서별 동의](reviews.md)·[공개 승인](approval.md)이 남았습니다. 댓글이나 PR을 게시하지 않았습니다.
 
 ## 현재 원문과 열린 PR 대조 · 2026-12-29 KST
 
-**제출 보류(HOLD).** `--preflight`로 공식 `main`의 커밋과 README 원문 해시가 아래 보관본과 같음을 확인했습니다. 패치의 전후 문맥 3행씩은 원문 151–156행 한 곳에만 있었습니다. 줄 이동 없이 154–160행에 예시가 들어갔고 ‘요구사항’은 154행에서 161행으로 이동했습니다. 적용한 인덱스와 파일에 `git apply --reverse --check --index`도 통과했습니다. 이번에는 제출용 사본이나 커밋을 만들지 않았습니다.
+`--preflight`는 **종료 0**이었습니다. 공식 `main` 커밋과 [README 원문](https://raw.githubusercontent.com/eGovFramework/egovframe-runtime/main/README.md)·패치·변경본의 SHA-256, 적용 후 트리 ID가 아래 기록과 일치했습니다. 패치의 전후 문맥 3행씩은 원문 151–156행 한 곳에만 있었습니다. 줄 이동 없이 154–160행에 예시가 들어갔고 ‘요구사항’은 154행에서 161행으로 이동했습니다. 적용한 인덱스와 파일에 `git apply --reverse --check --index`도 통과했습니다. 이번에는 제출용 사본이나 커밋을 만들지 않았습니다.
 
 [열린 PR 목록](https://github.com/eGovFramework/egovframe-runtime/pulls) 3건의 공개 차이를 `git apply --numstat`으로 읽었습니다. **루트 README를 바꾸는 PR은 0건**입니다. 다른 PR의 코드를 적용하거나 병합 시험을 한 것은 아닙니다.
 
@@ -35,8 +35,8 @@
 아래는 이번에 사용한 로컬 보관 경로입니다. `--preflight`를 `--render`로 바꾸면 원격 조회 없이 같은 패치와 로컬 Maven 파일 세 건을 확인합니다. Maven을 실행하거나 캐시에 쓰지 않습니다. 렌더러가 없다면 다음 예시처럼 별도 경로에 설치해 `PYTHONPATH`를 바꿉니다.
 
 ```sh
-mkdir -p build/phase11/43
-TMPDIR="$PWD/build/phase11/43" PYTHONPATH="$PWD/build/phase9/31/check-pfxDs3jF/renderer" \
+mkdir -p build/phase12/46
+TMPDIR="$PWD/build/phase12/46" PYTHONPATH="$PWD/build/phase9/31/check-pfxDs3jF/renderer" \
   PYTHONDONTWRITEBYTECODE=1 mise exec python@3.12.16 -- python -m tools.readme_trial \
   --git-dir build/phase5/runtime/objects.git --maven-dir build/phase3/maven --preflight
 ```
@@ -46,8 +46,8 @@ TMPDIR="$PWD/build/phase11/43" PYTHONPATH="$PWD/build/phase9/31/check-pfxDs3jF/r
 ```sh
 (
   set -eu
-  mkdir -p build/phase11/43
-  out=$(mktemp -d "$PWD/build/phase11/43/check-XXXXXXXX")
+  mkdir -p build/phase12/46
+  out=$(mktemp -d "$PWD/build/phase12/46/check-XXXXXXXX")
   export TMPDIR="$out" PYTHONPATH="$out/renderer"
   python3 -m pip install --no-cache-dir --only-binary=:all: --target "$PYTHONPATH" cmarkgfm==2025.10.22
   archive="$PWD/build/phase5/runtime/objects.git"
@@ -106,8 +106,8 @@ python3 -m tools.readme_trial --git-dir "$dir/objects.git"
 ```sh
 (
   set -eu
-  mkdir -p build/phase11/43
-  out=$(mktemp -d "$PWD/build/phase11/43/preview-XXXXXXXX")
+  mkdir -p build/phase12/46
+  out=$(mktemp -d "$PWD/build/phase12/46/preview-XXXXXXXX")
   TMPDIR="$out" python3 -m tools.readme_trial --git-dir "$dir/objects.git" --preview > "$out/after.md"
   GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= GIT_NO_REPLACE_OBJECTS=1 \
     git -C "$dir/objects.git" cat-file blob 89b47b26edfc57d2033fe04412ddd9e45960fd31:README.md > "$out/before.md"

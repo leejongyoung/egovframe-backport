@@ -8,7 +8,7 @@
 
 저장소 루트에서 root가 아닌 계정으로 실행한다. 로컬 Linux 컨테이너를 실행할 수 있는 Docker, Bash, Git, OpenSSL, rsync, Python 3.12가 필요하다. 원격 Docker 데몬을 지정하지 않는다. `build/phase5/runtime/objects.git`에 `34c80d0f2c1dd6aaa491481e27a9961fa7222fb9`가 있어야 한다. [조립 JAR과 영수증](../recovery/README.md), `build/phase7/maven43` 및 `build/phase7/maven-control43`은 읽기 전용 입력이다.
 
-시험 전에 Maven과 아래 표의 서버 이미지를 각 스크립트에 고정한 다이제스트로 확보한다. Maven 이미지는 네트워크 보유용으로도 사용하며 실행 중에는 가져오지 않는다. 서버 이미지가 없으면 Docker가 준비 단계에서 내려받을 수 있다.
+시험 전에 Maven과 아래 표의 서버 이미지를 각 스크립트에 고정한 다이제스트로 확보한다. Maven 이미지는 네트워크 보유용으로도 사용한다. `run.sh`는 로컬 Unix 소켓만 사용하고 서버를 포함해 `--pull=never`로 실행하므로 누락된 이미지가 있으면 중단한다.
 
 ```bash
 docker pull maven:3.9.16-eclipse-temurin-8@sha256:0f402712b7a469189cfea5ec69cdcadcb32b22aaf1ea62777ab925c3d8470175
@@ -21,7 +21,28 @@ docker pull maven:3.9.16-eclipse-temurin-8@sha256:0f402712b7a469189cfea5ec69cdca
 | [Redis](redis.md) | 6379 | `psl.reactive.redis`의 인증 및 목록 쓰기 |
 | [Cassandra](cassandra.sh) | 9042 | `psl.reactive.cassandra`의 인증과 `com.sample` 조회·변경 |
 
-전체 판정에는 [회귀 시험 스크립트](../controls/regression.sh)를 사용한다. 아래의 `build/phase9/03`은 조립 영수증 폴더 예시다.
+### 새 실행과 기준 실행을 한 번에 대조
+
+[자동 대조](automation.py)는 기존 실험 폴더를 읽기 전용 기준으로 삼는다. 조립본 대조용 `build/phase7/center`도 필요하다. 아래 예시의 `build/phase9/03`에는 `spring-modules-validation-0.9.jar`와 `receipt.json`이 있다.
+
+```bash
+mise exec python@3.12.16 -- python -B -m verification.runtime.services.automation \
+  build/phase10/services-ZxZABzWI --assembly build/phase9/03
+```
+
+`build/phase12/13/services-*`에 새 사본을 준비하고 아래의 단독 실행과 같은 시험 수정안과 서버를 사용한다. 두 실행의 로그·XML·준비 기록을 [사례별로 다시 판정](repeat.py)한 뒤 모듈별 `target/classes`와 `target/test-classes`의 `.class` 경로와 SHA-256을 비교한다. `clean test` 출력이며 배포 JAR이나 센터판과의 비교가 아니다. 새 폴더의 `comparison.json`과 표준 출력에서 다음을 구분한다.
+
+- `runs[].lifecycle`: Maven 전후 서버와 네트워크 보유 컨테이너의 ID·격리 점검 및 종료 후 정리 확인. 이 기록이 없는 과거 실행은 `null`이며 새 실행에서는 누락을 허용하지 않는다.
+- `class_changes`: 경로별 이전/이후 해시(`null`은 해당 경로 없음). `paired_match`는 기존 `reproducible`과 클래스 일치가 모두 참일 때만 참이다.
+- `paired_match`와 `both_complete`가 모두 참이면 종료 0, 차이가 있거나 건너뜀 등 미통과가 있으면 1, 준비·격리·정리 또는 근거 오류는 2다. Maven 자체의 종료 코드와 다르다.
+
+Docker를 실행하지 않고 보관된 두 실험만 대조하려면 `--assembly build/phase9/03` 대신 `--against build/phase10/services-GTnJkDkc`처럼 다른 실험 폴더를 지정한다. 기존 파일에 쓰지 않고 결과를 표준 출력으로만 보낸다.
+
+**보관분 대조 결과**: 위 두 Phase 10 실행에서 제품·시험 클래스 1,411개의 경로와 해시가 같았다. `paired_match=true`지만 두 실행 모두 4건을 건너뛰어 `both_complete=false`, 종료 1이었다. 당시 두 실행의 `lifecycle`은 모두 `null`이다. 새 서버의 준비·격리·정리 관측값이 아니다.
+
+### 기준 실행을 별도로 만들 때
+
+단독 실행에는 [회귀 시험 스크립트](../controls/regression.sh)를 사용한다.
 
 ```bash
 export PATH="$(mise where python@3.12.16)/bin:$PATH"
@@ -48,7 +69,7 @@ python3 -m verification.runtime.services.repeat build/phase10/services-GTnJkDkc 
 bash verification/runtime/services/run.sh SOURCE REPO OUTPUTDIR [artifactId ...]
 ```
 
-- 세 경로 모두 **절대 경로**로 지정하고 서로 겹치지 않게 한다. 저장소 안에서는 `build/phase10/` 아래에서만 실행한다. 쉼표·큰따옴표·줄바꿈은 사용할 수 없다.
+- 세 경로 모두 **절대 경로**로 지정하고 서로 겹치지 않게 한다. 저장소 안에서는 `build/phase10/` 또는 `build/phase12/13/` 아래에서만 실행한다. 쉼표·큰따옴표·줄바꿈은 사용할 수 없다.
 - `SOURCE`는 `target`이 없는 새 4.3.2 시험 사본, `REPO`는 오프라인 의존성과 Surefire JUnit 4 제공자를 갖춘 별도의 쓰기 가능한 캐시 사본이다. 둘 다 변경되므로 원본·공용 캐시·사용자 홈을 지정하지 않는다. `run.sh`는 조립이나 시험 수정안을 적용하지 않는다.
 - `OUTPUTDIR`의 상위 폴더만 미리 만든다. 출력 폴더가 이미 있으면 중단한다. 소스와 결과를 옮기기 전에 판정한다. `SOURCE`의 실제 절대 경로를 컨테이너에서도 그대로 사용해 모듈별 `target/surefire-reports/TEST-*.xml`의 `basedir`를 대조할 수 있다.
 - 모듈을 생략하면 전체를 실행한다. 선별 실행은 예를 들어 위 세 경로 뒤에 `org.egovframe.rte.fdl.access org.egovframe.rte.psl.reactive.redis`를 붙인다. `-pl`과 `-am`으로 의존 모듈도 포함하고 네 서버 모두 준비한다. 선별 결과는 전체 판정에 합산하지 않는다.
@@ -59,6 +80,7 @@ bash verification/runtime/services/run.sh SOURCE REPO OUTPUTDIR [artifactId ...]
 
 Maven 3.9.16·Temurin 8은 읽기 전용 루트 파일시스템에서 임시 홈과 전용 캐시를 사용한다. [설정 파일](../../web-sample/settings.xml)을 읽기 전용으로 연결하고 사용자·전역 설정에 모두 지정한다. `-V -B -ntp -o -fae -Dstyle.color=never clean test`로 실행하며 시험을 생략하지 않는다.
 
+- 각 서버의 인증·조회 등 준비 확인 뒤 `network.before`, Maven 종료 직후 `network.after`에 보유 컨테이너와 네 서버의 이름·ID·실행 여부·네트워크 모드·포트 게시 상태를 기록한다. 두 시점에 같은 ID, 보유 컨테이너의 `none`, 네 서버의 `container:ID`, 포트 미게시를 요구한다. 전 구간을 감시하거나 Maven 컨테이너를 별도 관찰한 기록은 아니다. 정리 후 해당 접두사의 컨테이너가 없을 때만 `cleaned`에 접두사를 남긴다.
 - `OUTPUTDIR/maven.log`는 버전 배너를 포함한 Maven 표준 출력·오류 원문이다. `maven.status`에는 종료 코드 한 줄을 쓴다. 원시 로그, XML, 캐시와 시험용 데이터는 로컬에만 보관한다.
 - 준비 실패나 Maven 시작 실패로 `maven.status`가 없거나 실행기 종료 코드와 다르면 정상적인 시험 결과로 판정하지 않는다. 준비 메시지는 Maven 로그와 별도로 터미널에 출력된다.
 - 정상 종료·실패·HUP/INT/TERM에서 이번 실행의 Maven, 서버, 보유 컨테이너 순으로 정리한다. 강제 종료나 Docker 장애로 정리가 중단되면 시작 시 출력한 **해당 실행의 접두사**로 `docker container ls -a`에서 잔여물을 확인하고 그 컨테이너만 같은 순서로 제거한다. 호스트의 작업 사본과 결과는 남긴다.

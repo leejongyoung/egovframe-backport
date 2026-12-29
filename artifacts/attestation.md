@@ -1,16 +1,54 @@
-# 재빌드 JAR의 출처 기록과 서명 검증
+# 재빌드·스타터 시험 JAR의 출처 기록과 서명 검증
 
-**2026-12-29 KST · Phase 11 / 38 · 두 계열 미서명(UNSIGNED) · 배포 보류(HOLD)**
+**2026-12-29 KST · Phase 12 / 40 · 두 계열과 시험 산출물 미서명(UNSIGNED) · 배포 보류(HOLD)**
 
 지금 확인할 수 있는 것은 **지정한 모듈의 로컬 파일이 관측 당시와 같은가**이다. `check`가 성공해도 누가 어떤 소스로 빌드했는지는 인증하지 않는다. 현재 [검증 작업](../.github/workflows/verification.yml)에는 서명 단계를 넣지 않았다. 이 절차는 서명·업로드·게시를 실행하지 않는다.
 
 | 질문 | 확인 방법 | 판정 범위 |
 | --- | --- | --- |
 | JAR과 POM이 같은 묶음인가? | `create`로 관측서를 만들고 `check`로 재계산 | 파일 무결성만 확인. 관측서와 파일을 함께 바꾸면 자체 대조로는 출처를 알 수 없다. |
+| 스타터 원본·시험 JAR·SBOM이 맞물리는가? | 같은 명령에 `--source-commit`, `--artifact`, `--sbom`을 함께 지정 | 선택 모듈의 입력·시험 기록·실제 파일을 대조한다. 원본 그대로의 배포물은 아니다. |
 | 승인한 자동화가 이 관측서를 만들었나? | 별도의 GitHub/Sigstore 서명 번들로 `verify` | 번들이 없으면 **실패**. 서명 대상은 관측서 파일이며 JAR 자체나 센터의 서명이 아니다. |
 | 공식 배포물과 같거나 배포해도 되는가? | [JAR 대조](rebuild-report.md)와 [배포 경계](boundary.md)를 별도 검토 | 어느 명령도 배포 승인, 라이선스 승인, 시험 통과나 SLSA 등급을 부여하지 않는다. |
 
-## 로컬에서 한 모듈 확인하기
+## Phase 12 · 스타터 시험 산출물 대조
+
+[스타터 실행](../verification/transition/starters/README.md)의 `RUN`과 [같은 시험 JAR에서 작성한 CycloneDX](../sbom/trial.md)의 파일 경로 `CDX`를 지정한다. 두 입력과 전용 Maven 저장소를 읽기 전용으로 둔다. 예시는 Beta-2 Logging의 `migrated` 단계다. 세 옵션 중 일부만 지정하면 사용법 오류(종료 2)이며, 기존 모듈 검사로 대신하지 않는다.
+
+```sh
+set -eu
+umask 077
+: "${RUN:?}" "${CDX:?}"
+mkdir -p build/phase12/40
+OUT=$(mktemp -d build/phase12/40/run.XXXXXXXX)
+set -- --line 5.1.0-Beta-2 --tree "$RUN" --module logging \
+  --source-commit 617153f5854ed707b93a3783f2b95743035460b1 \
+  --artifact "$RUN/migrated/logging/target/trial-logging-1.jar" \
+  --sbom "$CDX" --statement "$OUT/logging.json"
+python3 -m tools.attestation create "$@"
+python3 -m tools.attestation check "$@"
+if python3 -m tools.attestation verify "$@" 2>"$OUT/verify.err"; then
+  exit 1
+else
+  test "$?" -eq 1
+  grep -F 'HOLD: 서명 번들 누락: UNSIGNED' "$OUT/verify.err"
+fi
+```
+
+1. `--source-commit`은 [릴리스 원장](releases.csv)과 스타터 실행기의 원본 커밋에 모두 일치해야 한다. 서명 워크플로의 검토 커밋 `--commit`과 다르다. 실행기는 원본 `src`의 경로·내용을 고정값과 대조하고 각 단계의 소스·시험·POM 사본을 다시 구성해 비교한다. 재컴파일하거나 Maven을 실행하지 않는다.
+2. 선택한 모듈의 세 단계 기록을 로그·시험 XML·패키지에서 다시 계산하고 `results.json`의 해당 행과 대조한다. `baseline` 또는 `migrated`에서 시험과 패키징이 성공한 JAR만 받는다. `unchanged`는 컴파일 단계다. 다른 단계의 실패나 다른 모듈의 결과를 이 JAR의 성공으로 바꾸지 않는다.
+3. JAR·내장 POM·모듈 및 부모 POM·`target/classpath.txt`·실제 의존 JAR에서 `trial.cdx.json`을 다시 만들어 파일 전체와 대조한다. 주 구성 요소의 SHA-256은 실행 기록의 JAR과 같아야 한다. SPDX·영수증은 [39번 검사](../sbom/trial.md)에서 따로 확인한다.
+4. `trial-starter-observation:v1` 관측서에는 실행 폴더 기준 JAR 경로와 SHA-256, 원본 기준, 원본·시험 `src` 해시, 선택 행과 실행 기록 전체·CycloneDX의 크기 및 해시를 남긴다. `check`와 `verify`는 매번 입력부터 재계산한다. 누락·변경은 종료 1이다. 서명 번들이 없으면 `check`가 성공해도 `verify`는 종료 1이다. 번들이 있을 때도 아래와 같은 비공개 서명 정책을 적용한다.
+
+**로컬 Logging 단독 실행 관측**: `create`·`check` 성공, 번들 없는 `verify`는 `UNSIGNED`로 거부했다. 아래 SHA-256은 이 실행의 기록이며 새 빌드의 기대값이 아니다. 다른 모듈이나 릴리스 후보 전체의 출처를 보증하지 않는다.
+
+| 대상 | SHA-256 |
+| --- | --- |
+| `trial-logging-1.jar` | `2dc0847885b4c0423217bc3eb282aa47ae195956b20c09cd8d04af2e821f297e` |
+| `trial.cdx.json` | `9b1ef8eaca1dfc96d23ef97936509792c6096596b234eeda11e25dbc6fc0670c` |
+| 미서명 관측서 | `f2893531900a9c404705daeed92bad54568d5dc6d9b4ed1f2fc6d62e82218704` |
+
+## Phase 11 · 로컬에서 한 모듈 확인하기
 
 Python 3.12 이상으로 저장소 루트에서 실행한다. [4.3.2 원본 빌드](../verification/runtime/line43.md) 또는 [5.1.0-Beta-2 빌드](../verification/runtime/line51.md)의 **같은 실행**에서 나온 트리를 읽기 전용으로 둔다. 아래는 두 트리의 공통 모듈을 따로 확인하는 예다. 이 단계에는 GitHub CLI나 네트워크가 필요 없다.
 

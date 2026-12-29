@@ -1,5 +1,7 @@
 import argparse
+from contextlib import redirect_stderr
 import hashlib
+import io
 import json
 import sys
 import tempfile
@@ -7,7 +9,7 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
-from tools import attestation, provenance
+from tools import attestation, provenance, trial_sbom
 
 
 class LocalObservationTest(unittest.TestCase):
@@ -87,9 +89,73 @@ class LocalObservationTest(unittest.TestCase):
             attestation.save(self.base, path, self.tree, b'{}')
         self.assertEqual(path.read_bytes(), raw)
 
+    def test_trial_cyclonedx_binds_artifact_and_actual_dependency_bytes(self):
+        repo = self.base / 'repository'
+        dependency = repo / 'local/lib/1/lib-1.jar'
+        dependency.parent.mkdir(parents=True)
+        with ZipFile(dependency, 'w') as jar:
+            jar.writestr('resource.txt', 'first')
+        classpath = self.base / 'classpath.txt'
+        classpath.write_text(str(dependency), encoding='utf-8')
+
+        def inventory():
+            return trial_sbom.cyclonedx(self.jar, self.pom, classpath, repo)
+
+        digest = hashlib.sha256(self.jar.read_bytes()).hexdigest()
+        raw = provenance.encode(inventory())
+        self.path.write_bytes(raw)
+        observed = attestation.checked_cyclonedx(self.path, inventory(), digest)
+        self.assertEqual(observed['sha256'], hashlib.sha256(raw).hexdigest())
+        self.path.write_bytes(raw.replace(b'{', b'{"metadata":{},', 1))
+        with self.assertRaisesRegex(ValueError, 'CycloneDX'):
+            attestation.checked_cyclonedx(self.path, inventory(), digest)
+        self.path.write_bytes(raw)
+        with ZipFile(dependency, 'a') as jar:
+            jar.comment = b'changed'
+        with self.assertRaisesRegex(ValueError, '산출물·의존성'):
+            attestation.checked_cyclonedx(self.path, inventory(), digest)
+        with ZipFile(self.jar, 'a') as jar:
+            jar.comment = b'changed'
+        # 산출물과 SBOM을 함께 바꿔도 원래 실행에 기록한 JAR이 아니다.
+        doc = inventory()
+        self.path.write_bytes(provenance.encode(doc))
+        with self.assertRaisesRegex(ValueError, '주 구성 요소'):
+            attestation.checked_cyclonedx(self.path, doc, digest)
+
+    def test_trial_flags_cannot_downgrade_to_original_or_change_release_pin(self):
+        args = ['check', '--tree', str(self.tree), '--module', self.module, '--line', '5.1.0-Beta-2',
+                '--statement', str(self.path), '--artifact', str(self.jar)]
+        for flags, code, reason in (([], 2, '--source-commit'),
+                                    (['--sbom', str(self.path), '--source-commit', '0' * 40], 1, '소스 커밋')):
+            stderr = io.StringIO()
+            with redirect_stderr(stderr), self.assertRaises(SystemExit) as caught:
+                attestation.main(args + flags)
+            self.assertEqual(caught.exception.code, code)
+            self.assertIn(reason, stderr.getvalue())
+
+    def test_trial_record_cannot_substitute_another_source_phase_or_jar(self):
+        commit = 'a' * 40
+        baseline = {'module': 'logging', 'phase': 'baseline', 'passed': True, 'jar_sha256': '1' * 64}
+        migrated = {**baseline, 'phase': 'migrated', 'jar_sha256': '2' * 64}
+        observed = {'revision': commit, 'runs': [baseline, migrated]}
+        record = {'revision': commit, 'runs': [{'module': 'access'}, baseline, migrated]}
+        row = attestation.trial_run(record, observed, commit, 'logging', 'migrated')
+        self.assertEqual(row['jar_sha256'], migrated['jar_sha256'])
+        with self.assertRaisesRegex(ValueError, '소스 커밋'):
+            attestation.trial_run({**record, 'revision': 'b' * 40}, observed, commit, 'logging', 'migrated')
+        for replacement in (baseline, {**migrated, 'jar_sha256': baseline['jar_sha256']},
+                            {**migrated, 'passed': 1}):
+            changed = {'revision': commit, 'runs': [baseline, replacement]}
+            with self.assertRaisesRegex(ValueError, '실행 기록'):
+                attestation.trial_run(changed, observed, commit, 'logging', 'migrated')
+        with self.assertRaisesRegex(ValueError, '패키징'):
+            attestation.trial_run(record, observed, commit, 'logging', 'unchanged')
+
     def test_missing_empty_and_unsigned_bundle_cannot_substitute_for_trust(self):
         args = argparse.Namespace(bundle=self.base / 'bundle.jsonl', trusted_root=self.base / 'root.jsonl',
                                   root_sha256='0' * 64)
+        with self.assertRaisesRegex(ValueError, '서명 번들 누락: UNSIGNED'):
+            attestation.verify(argparse.Namespace(bundle=None), '0' * 64)
         for absent in (True, False):
             if not absent:
                 args.bundle.touch()

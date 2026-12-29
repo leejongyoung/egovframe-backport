@@ -26,8 +26,8 @@ shift 3
 [[ ! -e $output && ! -L $output ]] || fail '결과 폴더는 아직 존재하지 않는 경로를 지정하세요.'
 for path in "$source43" "$repo" "$output"; do
     case "$path" in
-        "$PWD"/build/phase10/*) ;;
-        "$PWD"|"$PWD"/*|"$HOME"/.m2|"$HOME"/.m2/*) fail '저장소 안에서는 build/phase10 아래의 일회용 작업 폴더만 사용하세요. 사용자 캐시도 사용할 수 없습니다.' ;;
+        "$PWD"/build/phase10/*|"$PWD"/build/phase12/13/*) ;;
+        "$PWD"|"$PWD"/*|"$HOME"/.m2|"$HOME"/.m2/*) fail '저장소 안에서는 build/phase10 또는 build/phase12/13 아래의 일회용 작업 폴더만 사용하세요. 사용자 캐시도 사용할 수 없습니다.' ;;
     esac
     [[ ! -e $path/.git && ! -e $path/.m2 && ! -e $path/settings.xml && ! -e $path/settings-security.xml ]] ||
         fail 'Git 작업 트리나 사용자 설정을 공유할 수 없습니다.'
@@ -49,9 +49,28 @@ if [[ -n $projects ]]; then
 fi
 uid=$(id -u); gid=$(id -g)
 (( uid && gid )) || fail 'root가 아닌 사용자와 그룹으로 실행하세요.'
+endpoint=${DOCKER_HOST:-$(docker context inspect -f '{{.Endpoints.docker.Host}}')}
+[[ $endpoint == unix://* ]] || fail '로컬 Docker 소켓이 필요합니다.'
+unset DOCKER_CONTEXT
+export DOCKER_HOST="$endpoint"
 mkdir "$output"
 image=maven:3.9.16-eclipse-temurin-8@sha256:0f402712b7a469189cfea5ec69cdcadcb32b22aaf1ea62777ab925c3d8470175
 prefix="egov43-$(openssl rand -hex 12)"
+
+snapshot() {
+    local unit expected details id
+    for unit in holder mysql mongodb redis cassandra; do
+        expected="container:$holder"
+        if [[ $unit == holder ]]; then expected=none; fi
+        # 환경변수와 명령행에는 시험 계정 정보가 있어 필요한 필드만 읽는다.
+        details=$(docker container inspect -f '{{.Id}} {{.State.Running}} {{.HostConfig.NetworkMode}} {{.HostConfig.PublishAllPorts}} {{if .HostConfig.PortBindings}}bound{{else}}none{{end}}' "$prefix-$unit")
+        id=${details%% *}
+        [[ $id =~ ^[0-9a-f]{64}$ && $details == "$id true $expected false none" ]] ||
+            fail "$unit 실행·격리·포트 상태 불일치"
+        [[ $unit != holder || $id == "$holder" ]] || fail '네트워크 보유 컨테이너 변경'
+        printf '%s %s\n' "$prefix-$unit" "$details"
+    done
+}
 
 cleanup() {
     local status=$? names unit
@@ -61,10 +80,14 @@ cleanup() {
     names=$(docker container ls -a --filter "name=^/$prefix-" --format '{{.Names}}') ||
         fail "컨테이너 정리 대상을 확인할 수 없습니다: $prefix"
     for unit in maven cassandra redis mongodb mysql holder; do
-        if [[ $names == *"$prefix-$unit"* ]]; then
+        if grep -Fxq "$prefix-$unit" <<<"$names"; then
             docker container rm -fv "$prefix-$unit" >/dev/null || status=2
         fi
     done
+    names=$(docker container ls -a --filter "name=^/$prefix-" --format '{{.Names}}') ||
+        fail "컨테이너 정리 결과를 확인할 수 없습니다: $prefix"
+    [[ -z $names ]] || fail "실행 컨테이너가 남아 있습니다: $prefix"
+    printf '%s\n' "$prefix" >"$output/cleaned"
     exit "$status"
 }
 trap cleanup EXIT
@@ -78,8 +101,20 @@ holder=$(docker run -d --rm --pull=never --name "$prefix-holder" --network none 
     --entrypoint /usr/bin/sleep "$image" infinity)
 for service in mysql mongodb redis cassandra; do
     printf '%s 준비\n' "$service"
-    bash "verification/runtime/services/$service.sh" "$prefix-$service" "$holder"
+    (
+        # 공용 준비 스크립트의 인자는 그대로 두고 이 실행에서만 이미지 다운로드를 금지한다.
+        docker() {
+            if [[ $1 == run ]]; then
+                shift
+                command docker run --pull=never "$@"
+            else
+                command docker "$@"
+            fi
+        }
+        source "verification/runtime/services/$service.sh" "$prefix-$service" "$holder"
+    )
 done
+snapshot >"$output/network.before"
 
 # 호스트와 같은 basedir를 기록한다. Maven의 종료를 기다리는 중에도 신호를 처리한다.
 docker run --rm --pull=never --name "$prefix-maven" --network "container:$holder" \
@@ -98,6 +133,8 @@ docker run --rm --pull=never --name "$prefix-maven" --network "container:$holder
     ' bash "$@" >"$output/maven.log" 2>&1 &
 status=0
 wait "$!" || status=$?
+snapshot >"$output/network.after"
+cmp -s "$output/network.before" "$output/network.after" || fail '시험 중 서버 또는 네트워크 변경'
 # Docker 시작 오류를 Maven 실패로 기록하지 않는다.
 grep -q '^Apache Maven 3\.9\.16 ' "$output/maven.log" || fail "Maven 시작 실패: $output/maven.log"
 printf '%s\n' "$status" >"$output/maven.status"

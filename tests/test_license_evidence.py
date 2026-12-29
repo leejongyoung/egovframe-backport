@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from tools import attribution, license_evidence, notices, rights
+from tools import attribution, cache, license_evidence, notice_audit, notices, rights
 
 
 class LicenseEvidenceTest(unittest.TestCase):
@@ -152,6 +152,48 @@ class LicenseEvidenceTest(unittest.TestCase):
         self.assertNotEqual(original, group(self.assess(pom, self.missing, self.missing), findings))
         self.assertEqual(row['sources_apache_text'], 'absent')
 
+    def test_active_tag_not_version_suffix_separates_shared_from_historical_modules(self):
+        pom = ('a' * 64, 'direct', 'Apache 2.0', rights.APACHE, '', '')
+        archives = [(side, 'b' * 64, [('license', *self.missing), ('notice', *self.notice)])
+                    for side in ('binary', 'sources')]
+        evidence = attribution.attribution(('org.example', 'module', '1.0.0-egov.1'), pom, archives)
+        row = dict(zip(attribution.HEADER, evidence, strict=True))
+        current = license_evidence.assess(row, assigned={'v5.1.0-Beta', 'v5.1.0-Beta-2'})
+        old = license_evidence.assess(row, assigned={'v5.1.0-Beta'})
+        self.assertEqual(current['active_lines'], '5.1.0-Beta-2')
+        self.assertEqual(old['active_lines'], '')
+        self.assertNotEqual(license_evidence.review_group(current, {'apache-phrases'}),
+                            license_evidence.review_group(old, {'apache-phrases'}))
+        self.assertEqual(license_evidence.review_group(current, {'other-clues'})[0], 'scope')
+        self.assertEqual(license_evidence.review_group(current, {'other-clues'}, {'resolve-apache-url'})[0],
+                         'reconcile')
+
+    def test_public_title_change_alone_does_not_hide_or_invent_copyright_difference(self):
+        repository = Path(self.enterContext(TemporaryDirectory()))
+        gav = ('org.springframework.integration', 'example', '1.0.0-egov.1')
+        binary = repository / cache.Pin(gav, '.jar', '').relative
+        binary.parent.mkdir(parents=True)
+
+        def write_jar(version, year):
+            with ZipFile(binary, 'w') as archive:
+                archive.writestr('NOTICE', f'Example {version}\nCopyright (c) 2001-{year} Example')
+            return hashlib.sha256(binary.read_bytes()).hexdigest()
+
+        public_sha = write_jar('1.0.0', 2020)
+        public = {('example', '1.0.0'): notice_audit.public_archive(binary, public_sha, '1.0.0')}
+        for year, expected in ((2020, 'title-version-only'), (2026, 'conflict')):
+            sha = write_jar(gav[2], year)
+            archive = list(notices.audit(binary, {'status': 'found', 'sha256': sha}))
+            pom = ('a' * 64, 'direct', 'Apache 2.0', rights.APACHE, '', '')
+            values = attribution.attribution(gav, pom, [('binary', sha, archive), ('sources', sha, archive)])
+            row = license_evidence.assess(dict(zip(attribution.HEADER, values, strict=True)), repository, public=public)
+            self.assertEqual(row['public_notice'], expected)
+            self.assertEqual(row['public_binary_sha256'], public_sha)
+            self.assertEqual('compare-public-notice' in row['review_routes'], year == 2026)
+            self.assertNotIn('supplier-notice', row['review_routes'])
+            self.assertEqual(license_evidence.review_group(row, {'apache-phrases'})[0],
+                             'reconcile' if year == 2026 else 'copies')
+
     def test_source_index_cannot_replace_another_index_even_on_case_insensitive_filesystems(self):
         root = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.enterContext(patch.object(license_evidence, 'OUTPUT_ROOTS', (root,)))
@@ -211,6 +253,37 @@ class SourceHeadersTest(unittest.TestCase):
         self.assertEqual(self.headers({'LICENSE': b'not source'}), [('no-jvm-source', '', 0, '', '')])
         with self.assertRaisesRegex(ValueError, 'SHA-256'):
             list(license_evidence.source_headers(self.repository, self.gav, 'b' * 64))
+
+    def test_file_review_keeps_all_shared_header_paths_and_does_not_match_by_basename(self):
+        raw = b'// Permission to copy\nclass A {}'
+        entries = {'a/A.java': raw, 'b/A.java': raw, 'A.kt': b'// SPDX-License-Identifier: MIT'}
+        self.headers(entries)
+        digest = hashlib.sha256(self.jar.read_bytes()).hexdigest()
+        files = {}
+        list(license_evidence.source_headers(self.repository, self.gav, digest, file_reviews=files))
+        binary = self.jar.with_name('module-1.jar')
+        code = bytes.fromhex('cafebabe00000034')
+        with ZipFile(binary, 'w') as archive:
+            archive.writestr('a/A.class', code)
+            archive.writestr('b/A$Inner.class', code)
+        row = dict(active_lines='', sources_sha256=digest, binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
+                   binary_license='absent', binary_notice='absent')
+
+        def records():
+            items = license_evidence.file_rows(self.repository, self.gav, row, files)
+            return {item[5]: dict(zip(license_evidence.FILE_HEADER, item, strict=True)) for item in items}
+
+        result = records()
+        self.assertEqual(result['a/A.java']['class_sha256'], hashlib.sha256(code).hexdigest())
+        self.assertEqual(result['a/A.java']['request'], 'identify-file-terms')
+        self.assertEqual(result['b/A.java']['class_check'], 'absent')
+        self.assertEqual(result['A.kt']['class_check'], 'not-checked')
+        self.assertEqual(result['A.kt']['request'], 'review-spdx-expression')
+        row['binary_sha256'] = 'b' * 64
+        with self.assertRaisesRegex(ValueError, 'SHA-256'):
+            records()
+        row['binary_notice'] = 'unknown'
+        self.assertEqual(records()['a/A.java']['class_check'], 'unknown')
 
     def test_ambiguous_paths_are_not_exported_as_representatives(self):
         with self.assertRaisesRegex(ValueError, '소스 경로'):

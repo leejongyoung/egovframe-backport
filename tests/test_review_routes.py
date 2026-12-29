@@ -41,6 +41,26 @@ class ReviewRouteTests(unittest.TestCase):
         self.assertEqual(routes, '')
         self.assertEqual(details['boot_4.1.4_comparison'], 'exact')
         self.assertEqual(details['boot_4.1.4_missing_modules'], 'org.springframework:spring-webflux')
+        self.assertEqual(details['boot_4.1.4_route'], 'unavailable')
+        self.assertIn('누락 모듈', details['boot_4.1.4_needs'])
+
+    def test_version_only_pin_keeps_comparison_separate_from_support_and_module_evidence(self):
+        routes, details = self.classify(self.rows['4.3.2'])
+        self.assertEqual(details['boot_4.0.11_comparison'], 'exact')
+        self.assertEqual(details['boot_4.0.11_route'], 'unsupported')
+        self.assertNotIn('4.0.11', routes)
+        self.assertEqual(details['boot_4.2.1_comparison'], 'exact')
+        self.assertEqual(details['boot_4.2.1_route'], 'unavailable')
+        self.assertNotIn('4.2.1', routes)
+        self.assertIn('대상 계열', details['boot_3.5.16_needs'])
+        self.assertIn('모듈 대조', details['boot_4.2.1_needs'])
+
+    def test_later_patch_requires_inclusion_evidence(self):
+        self.public['4.1.4', self.project] = '7.0.13', self.public['4.1.4', self.project][1]
+        routes, details = self.classify(self.rows['4.3.2'])
+        self.assertEqual(routes, '')
+        self.assertEqual(details['boot_4.1.4_route'], 'later')
+        self.assertIn('수정 포함 근거', details['boot_4.1.4_needs'])
 
     def test_exact_version_does_not_extend_support_or_override_incomplete_evidence(self):
         row = self.rows['4.3.2']
@@ -57,4 +77,4 @@ class ReviewRouteTests(unittest.TestCase):
         compare = review_routes.compare_public
         self.assertEqual(compare('7.0.10', ['7.1.3', '7.0.9']), 'later')
         self.assertEqual(compare('7.0.9', ['7.0.10']), 'earlier')
-        self.assertEqual(compare('7.2.1', ['7.1.3', '7.0.9']), 'unlisted-series')
+        self.assertEqual(compare('7.2.1', ['7.1.3', '7.0.9']), 'different-lineage')
