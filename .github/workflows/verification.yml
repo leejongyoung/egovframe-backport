@@ -3,10 +3,10 @@ name: Java verification
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['verification/**', 'tools/sbom*.py', 'tools/matrix.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', '.github/workflows/verification.yml']
+    paths: ['verification/**', 'tools/sbom*.py', 'tools/matrix.py', 'tools/verification_summary.py', 'tools/jdks.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', 'compatibility/*.csv', 'upstream/sources.csv', '.github/workflows/verification.yml']
   push:
     branches: [main]
-    paths: ['verification/**', 'tools/sbom*.py', 'tools/matrix.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', '.github/workflows/verification.yml']
+    paths: ['verification/**', 'tools/sbom*.py', 'tools/matrix.py', 'tools/verification_summary.py', 'tools/jdks.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', 'compatibility/*.csv', 'upstream/sources.csv', '.github/workflows/verification.yml']
 
 permissions:
   contents: read
@@ -88,13 +88,28 @@ jobs:
         if: matrix.tool == 'maven'
         working-directory: verification/tomcat
         run: '"$RUNNER_TEMP/apache-maven-3.9.16/bin/mvn" -B -ntp -P${{ matrix.line }} clean test'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.tool == 'maven'
+        with:
+          name: tomcat-${{ matrix.line }}
+          path: verification/tomcat/target/surefire-reports/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 14
       - name: Exercise the pinned eGovFrame pagination example
         if: matrix.tool == 'maven'
         working-directory: verification/sample
         run: '"$RUNNER_TEMP/apache-maven-3.9.16/bin/mvn" -B -ntp -P${{ matrix.line }} clean test'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.tool == 'maven'
+        with:
+          name: sample-${{ matrix.line }}
+          path: verification/sample/target/${{ matrix.line }}/surefire-reports/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 14
 
   matrix-report:
     needs: spring
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -106,28 +121,30 @@ jobs:
           python-version: '3.12'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: line*-jdk*
+          pattern: '{line*-jdk*,tomcat-line*,sample-line*}'
           path: build/verification
-      - name: Confirm test JVM and regression results
-        run: |
-          python3 -m tools.matrix --input build/verification --output build/phase3/matrix.md
-          cat build/phase3/matrix.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: classpath-line*
-          path: build/sbom
+          path: build/verification/sbom
           merge-multiple: true
-      - name: Verify receipts and compare test inventories
+      - name: Check test JVMs, independent suites and classpath receipts
         run: |
-          for line in 4.3.2 5.1.0-Beta-2; do
-            python3 -m tools.provenance receipt --line "$line" \
-              --sbom "build/sbom/verification-resolved-$line.cdx.json" --verify "build/sbom/receipt-$line.json"
-          done
-          python3 -m tools.sbom_diff build/sbom/verification-resolved-4.3.2.cdx.json \
-            build/sbom/verification-resolved-5.1.0-Beta-2.cdx.json --output build/phase3/resolved-diff.md
+          python3 -m tools.verification_summary --input build/verification --output build/verification/summary.md
+      - name: Add the verification report to the job summary
+        if: always() && hashFiles('build/verification/summary.md') != ''
+        run: cat build/verification/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare test inventories
+        run: |
+          python3 -m tools.sbom_diff build/verification/sbom/verification-resolved-4.3.2.cdx.json \
+            build/verification/sbom/verification-resolved-5.1.0-Beta-2.cdx.json --output build/verification/resolved-diff.md
+          snapshot=$(python3 -m tools.sbom_history snapshot --history build/verification/history --input build/verification/sbom)
+          printf '검증 커밋 `%s` · SBOM 시점 `%s`\n' "$GITHUB_SHA" "$snapshot" > build/verification/snapshot.md
+          cat build/verification/snapshot.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: verification-reports
-          path: build/phase3/*.md
+          path: build/verification/*.md
           if-no-files-found: error
           retention-days: 14

@@ -15,7 +15,10 @@ COLUMNS = "group artifact version status url sha256 license license_url scm".spl
 
 
 def declarations(raw, gav):
-    project = ET.fromstring(raw)
+    return project_declarations(ET.fromstring(raw), gav)
+
+
+def project_declarations(project, gav):
     if project.tag not in ("project", f"{{{NAMESPACE}}}project"):
         raise ValueError("Maven project 아님")
     ns = {"": NAMESPACE} if project.tag != "project" else None

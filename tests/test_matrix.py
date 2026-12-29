@@ -21,6 +21,7 @@ class MatrixTests(unittest.TestCase):
                 directory.mkdir(parents=True)
                 version = '1.8.0_514' if jdk == 8 else f'{jdk}.0.1'
                 for suite, methods in [('SecurityTest', ['principal']), ('IntegrationTest', ['delivery']),
+                                       ('MvcTest', ['bind']), ('JdbcTest', ['rollback']),
                                        ('FrameworkTest', ['validation', 'versions'])]:
                     name = f'org.egovframe.backport.{suite}'
                     root = ET.Element('testsuite', name=name, tests=str(len(methods)), failures='0',
@@ -41,7 +42,7 @@ class MatrixTests(unittest.TestCase):
     def test_nested_reports_distinguish_test_jvm_and_excluded_target(self):
         text, ok = matrix.report(self.source)
         self.assertTrue(ok, text)
-        self.assertIn('4.3.2 | 8 | 기준 | Maven | 1.8.0_514 | 3 | 4 | 0 | 0 | 0 | 0.093 | 통과', text)
+        self.assertIn('4.3.2 | 8 | 기준 | Maven | 1.8.0_514 | 5 | 6 | 0 | 0 | 0 | 0.155 | 통과', text)
         self.assertIn('5.1.0-Beta-2 | 25 | 탐색 | Gradle | 25.0.1', text)
         self.assertIn('5.1.0-Beta-2 | 8 | 제외', text)
         self.assertNotIn('private-', text)
@@ -101,7 +102,7 @@ class MatrixTests(unittest.TestCase):
             code = matrix.main(['--input', str(self.source), '--output', str(output)])
         self.assertEqual(code, 1)
         text = output.read_text(encoding='utf-8')
-        self.assertIn('3 | 4 | 1 | 1 | 1 | 0.093 | 미통과', text)
+        self.assertIn('5 | 6 | 1 | 1 | 1 | 0.155 | 미통과', text)
         self.assertIn('SecurityTest.principal: 건너뜀', text)
         self.assertIn('skipped 집계와 testcase 불일치', text)
         self.assertIn('IntegrationTest.delivery: 오류', text)

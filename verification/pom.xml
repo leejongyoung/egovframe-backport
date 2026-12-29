@@ -11,6 +11,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <mdep.outputFile>${project.build.directory}/test-classpath.txt</mdep.outputFile>
+    <h2.version>2.2.224</h2.version>
     <maven.install.skip>true</maven.install.skip>
     <maven.deploy.skip>true</maven.deploy.skip>
     <line43.active>false</line43.active>
@@ -132,6 +133,22 @@
     </dependency>
     <dependency>
       <groupId>org.springframework</groupId>
+      <artifactId>spring-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-jdbc</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <version>${h2.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework</groupId>
       <artifactId>spring-messaging</artifactId>
       <scope>test</scope>
     </dependency>
@@ -197,6 +214,8 @@
                     <file>${project.build.testSourceDirectory}/org/egovframe/backport/FrameworkTest.java</file>
                     <file>${project.build.testSourceDirectory}/org/egovframe/backport/SecurityTest.java</file>
                     <file>${project.build.testSourceDirectory}/org/egovframe/backport/IntegrationTest.java</file>
+                    <file>${project.build.testSourceDirectory}/org/egovframe/backport/MvcTest.java</file>
+                    <file>${project.build.testSourceDirectory}/org/egovframe/backport/JdbcTest.java</file>
                   </files>
                 </requireFilesExist>
               </rules>

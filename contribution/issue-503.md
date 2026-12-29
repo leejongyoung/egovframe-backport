@@ -1,0 +1,5 @@
+[#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)에서 문의하신 소스 위치와 관련해 `spring-webmvc` 예시를 공유합니다.
+
+실행환경 `v5.1.0-Beta-2`의 [루트 POM](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L508-L514)이 가져오는 [Spring Framework BOM](https://maven.egovframe.go.kr/maven/org/springframework/spring-framework-bom/6.2.19-egov.2/spring-framework-bom-6.2.19-egov.2.pom)에서 `spring-webmvc`의 관리 버전은 `6.2.19-egov.2`입니다. 센터 Maven 저장소에 같은 좌표(`org.springframework:spring-webmvc:6.2.19-egov.2`)의 [모듈 POM](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2.pom)과 [소스 JAR](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2-sources.jar)이 공개되어 있습니다.
+
+다만 소스 JAR만으로는 어떤 Spring 수정 커밋을 반영했는지, [배포 바이너리](https://maven.egovframe.go.kr/maven/org/springframework/spring-webmvc/6.2.19-egov.2/spring-webmvc-6.2.19-egov.2.jar)를 어느 소스 리비전에서 빌드했는지 확인하기 어렵습니다. 우선 이 모듈 한 건에 대해 **실제 빌드에 사용한 태그 또는 커밋과 반영한 Spring 커밋 목록**을 확인할 수 있는 공개 링크를 안내해 주실 수 있을까요?

@@ -4,18 +4,24 @@ import java.security.Principal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Supplier;
 
 import org.junit.Test;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
 import org.springframework.security.concurrent.DelegatingSecurityContextRunnable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.preauth.PreAuthenticatedAuthenticationToken;
 import org.springframework.security.web.context.SecurityContextRepository;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
@@ -33,6 +39,35 @@ public class SecurityTest {
                 SecurityContextHolder.class.getPackage().getImplementationVersion());
         assertEquals("spring-security-web", version,
                 SecurityContextRepository.class.getPackage().getImplementationVersion());
+    }
+
+    @Test
+    public void preAuthenticatedReaderCanReadButNotEditDraftAndLeavesNoPrincipal() {
+        Principal reader = () -> "internal-reader";
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(new PreAuthenticatedAuthenticationToken(
+                reader, null, AuthorityUtils.createAuthorityList("ROLE_READER")));
+        Supplier<Authentication> current = () -> SecurityContextHolder.getContext().getAuthentication();
+        AuthenticatedAuthorizationManager<String> authenticated = AuthenticatedAuthorizationManager.authenticated();
+        AuthorityAuthorizationManager<String> read = AuthorityAuthorizationManager.hasRole("READER");
+        AuthorityAuthorizationManager<String> edit = AuthorityAuthorizationManager.hasRole("WRITER");
+        String draft = "신청서 초안";
+
+        try {
+            SecurityContextHolder.clearContext();
+            Runnable task = new DelegatingSecurityContextRunnable(() -> {
+                assertEquals("internal-reader", current.get().getName());
+                assertTrue(authenticated.check(current, draft).isGranted());
+                assertTrue(read.check(current, draft).isGranted());
+                edit.verify(current, draft);
+            }, context);
+
+            assertThrows(AccessDeniedException.class, task::run);
+            assertNull(current.get());
+            assertFalse(authenticated.check(current, draft).isGranted());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     @Test

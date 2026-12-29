@@ -137,6 +137,16 @@ input::placeholder {color:#607285}
 #reset {width:auto; background:#f7f9fb; font-weight:600}
 #reset:hover,summary:hover,.tabs button:hover {background:#edf8f7}
 .results {margin:26px 2px 12px; color:var(--muted); font-size:.87rem}
+.results h2 {display:inline-block; margin-right:16px}
+.results p {margin-top:4px}
+.print-note {display:none}
+#distribution {display:inline-flex; flex-wrap:wrap; gap:4px 14px}
+#distribution b {color:var(--ink); margin-left:4px}
+#criteria {display:none}
+#exports {display:flex; gap:8px; flex-shrink:0}
+#exports button {padding:9px 14px; font-size:.93rem; border-radius:8px; border:1px solid var(--accent); color:var(--accent)}
+#exports #print {background:var(--accent); color:white}
+#exports button:hover {box-shadow:0 0 0 3px #006c6522}
 h2 {font-size:1.18rem; color:var(--ink)}
 #count {color:var(--accent); margin-left:6px}
 .columns,summary {display:grid; grid-template-columns:88px 157px minmax(0,1fr) repeat(2,160px) 12px; align-items:center;
@@ -174,13 +184,13 @@ dt,footer {color:var(--muted)}
 #empty {text-align:center; padding:40px 12px}
 footer {padding:24px 0 40px; align-items:start; font-size:.86rem}
 footer a {flex-shrink:0}
-@media (max-width:1050px) {
+@media screen and (max-width:1050px) {
   .columns,summary {grid-template-columns:78px 145px 1fr repeat(2,128px) 12px; gap:12px; padding-inline:16px}
   .toolbar {gap:10px}
   label:first-child {flex:1.7}
   .chart {width:46%}
 }
-@media (max-width:900px) {
+@media screen and (max-width:900px) {
   .hero {display:block; margin-top:24px}
   .chart {width:auto; margin-top:22px}
   .tabs {justify-content:space-around; gap:4px; padding:0 8px}
@@ -203,7 +213,7 @@ footer a {flex-shrink:0}
   .compare {grid-template-columns:1fr}
   .evidence {padding:16px}
 }
-@media (max-width:620px) {
+@media screen and (max-width:620px) {
   :root {font-size:14px}
   nav {flex-wrap:wrap; gap:10px 18px}
   .brand {width:100%}
@@ -218,6 +228,43 @@ footer a {flex-shrink:0}
   footer,.results {display:grid; gap:6px}
   .compare section {padding:10px}
 }
+@page {
+  size:A4 portrait;
+  margin:14mm 13mm 17mm;
+  @bottom-left {content:'egovframe-backport  /  egov.3'; font:9pt sans-serif; color:#445568}
+  @bottom-right {content:counter(page) ' / ' counter(pages); font:9pt sans-serif; color:#445568}
+}
+@media print {
+  :root {font-size:10pt; line-height:1.4; background:white; --ink:#132638; --muted:#394d5e; --rule:#aab7c1}
+  .wrap {width:100%}
+  nav,.chart,#progress,#filters,#exports,.columns,summary:after,footer,noscript {display:none}
+  header,main.wrap,.hero {display:block; color:inherit; background:none; margin:0; padding:0}
+  h1 {font-size:17pt}
+  .edition {color:inherit; border:none; padding:0; font-size:13pt}
+  .hero p {margin:1mm 0; color:inherit}
+  .results {display:block; margin:3mm 0; font-size:1rem; break-after:avoid}
+  #criteria {display:block; font-weight:600; color:var(--ink)}
+  .list {border:none; box-shadow:none}
+  .record {break-inside:avoid; border-top:1.5pt solid #325868; padding:3mm 0 5mm}
+  .record::details-content {content-visibility:visible; display:block}
+  summary,[open] summary {display:grid; grid-template-columns:24mm 36mm 1fr; background:none;
+    gap:2mm; padding:0; font-size:1rem}
+  .id {grid-column:2}
+  .decision {grid-column:1/-1; display:flex; align-items:baseline; flex-wrap:wrap; gap:2mm}
+  .decision strong {position:static; clip-path:none; width:26mm}
+  .decision,.grade,.badge,.title,small,dl,.print-note {font-size:.95rem}
+  .grade,.badge {color:var(--ink)!important; background:none!important; padding:0; margin:0}
+  .cve {font-size:1rem}
+  small,.title {margin:0}
+  .evidence {padding:2mm 0 0; font-size:.95rem; background:none}
+  .evidence p {margin:1mm 0}
+  .compare {gap:2mm; margin-top:2mm}
+  .compare section {min-width:0; padding:2mm; border-radius:0}
+  dl {grid-template-columns:5.2em minmax(0,1fr); gap:1mm; margin-top:1.5mm}
+  .review {padding-top:1.5mm}
+  a {text-underline-offset:1px}
+  .print-note {display:block}
+}
 """
 
 
@@ -229,27 +276,50 @@ const rows = Array.from(document.querySelectorAll('.record'), row => ({
   row, scope: row.dataset.scope, lines: row.dataset.lines.split(' '), text: row.textContent.toLowerCase(),
   reviews: Array.from(row.querySelectorAll('.decision[data-status]'), item => item.dataset)
 }));
-let scope = 'all';
-function filter() {
-  const query = search.value.trim().toLowerCase();
+const grades = document.querySelectorAll('#distribution b');
+const states = Array.from(statusFilter.options).slice(1);
+let scope = document.querySelector('.tabs [aria-pressed=true]').dataset.scope;
+function filter(all = false) {
+  const selected = all ? 'all' : scope;
+  const runtime = all ? '' : line.value, state = all ? '' : statusFilter.value;
+  const level = all ? '' : severity.value, term = all ? '' : search.value.trim();
+  const query = term.toLowerCase();
   const counts = {all: 0, core: 0, other: 0, prior: 0};
+  const distribution = {}, reviews = {};
+  let pairs = 0;
+  const matchesReview = review => (!runtime || review.line === runtime) && (!state || review.status === state);
   for (const item of rows) {
-    const match = (!line.value || item.lines.includes(line.value)) &&
-      (!statusFilter.value || item.reviews.some(review =>
-        review.status === statusFilter.value && (!line.value || review.line === line.value))) &&
-      (!severity.value || item.row.dataset.severity === severity.value) && item.text.includes(query);
+    const grade = item.row.dataset.severity;
+    const match = (!runtime || item.lines.includes(runtime)) && (!level || grade === level) &&
+      (!state || item.reviews.some(matchesReview)) && item.text.includes(query);
     if (match) {
       counts.all++;
       counts[item.scope]++;
     }
-    item.row.hidden = !match || (scope !== 'all' && scope !== item.scope);
+    item.row.hidden = !match || (selected !== 'all' && selected !== item.scope);
+    if (item.row.hidden) continue;
+    distribution[grade] = (distribution[grade] || 0) + 1;
+    for (const review of item.reviews) {
+      if (!matchesReview(review)) continue;
+      pairs++;
+      reviews[review.status] = (reviews[review.status] || 0) + 1;
+    }
   }
   for (const tab of tabs) {
-    tab.setAttribute('aria-pressed', String(scope === tab.dataset.scope));
+    tab.setAttribute('aria-pressed', String(selected === tab.dataset.scope));
     tab.querySelector('span').textContent = counts[tab.dataset.scope];
   }
-  byId('count').textContent = counts[scope] + '건';
-  byId('empty').hidden = counts[scope] !== 0;
+  for (const grade of grades) grade.textContent = distribution[grade.dataset.grade] || 0;
+  const breakdown = states.filter(s => reviews[s.value]).map(s => s.label + ' ' + reviews[s.value] + '건');
+  byId('matched').textContent = '핵심 후보 · 계열별 ' + pairs + '건' +
+    (pairs ? ' (' + breakdown.join(' · ') + ')' : '');
+  const category = document.querySelector('.tabs [aria-pressed=true]').dataset.label;
+  byId('criteria').textContent = '구분 ' + category + ' · 실행환경 ' + (runtime || '전체') +
+    ' · 등급 ' + (level || '전체') + ' · 검토 상태 ' + (state ? statusFilter.selectedOptions[0].label : '전체') +
+    (term ? ' · 검색 “' + term + '”' : '');
+  byId('count').textContent = counts[selected] + '건';
+  byId('empty').hidden = counts[selected] !== 0;
+  byId('print-all').hidden = selected === 'all' && !runtime && !state && !level && !term;
 }
 for (const tab of tabs) tab.addEventListener('click', () => { scope = tab.dataset.scope; filter(); });
 byId('reset').addEventListener('click', () => {
@@ -257,9 +327,27 @@ byId('reset').addEventListener('click', () => {
   search.value = line.value = severity.value = statusFilter.value = '';
   filter();
 });
-byId('filters').addEventListener('input', filter);
+byId('filters').addEventListener('input', () => filter());
+let printAll = false;
+const expanded = [];
+byId('print').addEventListener('click', () => window.print());
+byId('print-all').addEventListener('click', () => { printAll = true; window.print(); });
+window.addEventListener('beforeprint', () => {
+  if (printAll) filter(true);
+  for (const {row} of rows) {
+    if (row.hidden || row.open) continue;
+    expanded.push(row);
+    row.open = true;
+  }
+});
+window.addEventListener('afterprint', () => {
+  for (const row of expanded) row.open = false;
+  expanded.length = 0;
+  if (printAll) filter();
+  printAll = false;
+});
 filter();
-byId('filters').hidden = false;
+byId('filters').hidden = byId('exports').hidden = byId('distribution').hidden = false;
 """
 
 
@@ -340,17 +428,24 @@ def record(row, scope, lines, notes, decisions):
     </details>'''
 
 
-def dashboard(current, previous, notes, decisions):
+def options(labels, selected):
+    return ''.join(f'<option value="{value}"{" selected" if value == selected else ""}>{label}</option>'
+                   for value, label in labels.items())
+
+
+def dashboard(current, previous, notes, decisions, *, scope="all", line="", severity="", status="", search=""):
     groups = classify(current, previous)
     by_line = {line: classify(current, previous, line) for line in catalog.LINES}
     grades = Counter(r["severity"] for r in current)
     dates = escape(' · '.join(sorted({r['published'] for r in current})))
     bars = ''.join(f'<span class="{s}" style="flex:{grades[s]}"></span>' for s in catalog.SEVERITIES if grades[s])
     legend = ''.join(f'<span class="{s}">{s} <b>{grades[s]}</b></span>' for s in catalog.SEVERITIES)
-    tabs = ''.join(f'<button data-scope="{key}">{label} <span></span></button>' for key, label in SCOPES.items())
-    lines = ''.join(f'<option>{line}</option>' for line in catalog.LINES)
-    levels = ''.join(f'<option>{s}</option>' for s in catalog.SEVERITIES)
-    statuses = ''.join(f'<option value="{key}">{label}</option>' for key, label in STATUSES.items())
+    tabs = ''.join(f'<button data-scope="{key}" data-label="{label}" aria-pressed="{str(key == scope).lower()}">'
+                   f'{label} <span></span></button>' for key, label in SCOPES.items())
+    lines = options({key: key for key in catalog.LINES}, line)
+    levels = options({key: key for key in catalog.SEVERITIES}, severity)
+    statuses = options(STATUSES, status)
+    distribution = ''.join(f'<span>{grade} <b data-grade="{grade}"></b></span>' for grade in catalog.SEVERITIES)
     columns = ''.join(f'<span>{line}</span>' for line in catalog.LINES)
     digest = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
     yield f'''<!doctype html>
@@ -384,7 +479,7 @@ def dashboard(current, previous, notes, decisions):
   <div class="panel" id="filters" hidden>
     <div class="tabs" role="group" aria-label="검토 구분">{tabs}</div>
     <div class="toolbar">
-      <label>검색<input type="search" id="search" placeholder="CVE 번호, 제품, 제목, 모듈" autocomplete="off"></label>
+      <label>검색<input type="search" id="search" value="{escape(search)}" placeholder="CVE 번호, 제품, 제목, 모듈" autocomplete="off"></label>
       <label>실행환경<select id="line"><option value="">전체</option>{lines}</select></label>
       <label>Spring 등급<select id="severity"><option value="">전체</option>{levels}</select></label>
       <label>검토 상태 · 핵심 후보<select id="status"><option value="">전체</option>{statuses}</select></label>
@@ -392,8 +487,20 @@ def dashboard(current, previous, notes, decisions):
     </div>
   </div>
   <noscript>검색과 필터는 자바스크립트를 켜면 사용할 수 있습니다.</noscript>
-  <div class="results"><h2>검토 목록 <span id="count" role="status">{len(groups)}건</span></h2>
-    <span>CVE별 1건 · 항목을 열어 계열별 근거 확인</span></div>
+  <div class="results">
+    <div>
+      <h2>검토 목록 <span id="count" role="status">{len(groups)}건</span></h2>
+      <span id="distribution" hidden>{distribution}</span>
+      <p id="matched"></p>
+      <p id="criteria"></p>
+      <p class="print-note">핵심 후보는 기존 BOM과 대조한 권고입니다. 검토 완료는 문서 검토를 뜻하며 패치 적용을 의미하지 않습니다.
+      미기록은 안전 판정이 아닙니다. 이전 재검토는 {catalog.NOTICE} 공지일까지 공개된 권고 중 일부입니다.</p>
+    </div>
+    <div id="exports" hidden>
+      <button id="print-all">전체 인쇄</button>
+      <button id="print">결과 인쇄 / PDF 저장</button>
+    </div>
+  </div>
   <div class="list">
     <div class="columns" aria-hidden="true"><span>등급 / 구분</span><span>CVE / 공개일</span><span>제품 / 권고 제목</span>{columns}</div>
     <p id="empty" hidden>조건에 맞는 권고가 없습니다. 검색어나 필터를 변경해 보세요.</p>'''
@@ -415,6 +522,19 @@ def dashboard(current, previous, notes, decisions):
 </body></html>'''
 
 
+def load_data():
+    _, current, previous = catalog.load()
+    notes = reviews.load_reviews(current, root=catalog.ROOT)
+    return current, previous, notes, reviews.load_decisions(notes, root=catalog.ROOT)
+
+
+def write_dashboard(output, data, **filters):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w", encoding="utf-8", newline="\n") as stream:
+        for section in dashboard(*data, **filters):
+            print(section, file=stream)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="단일 HTML 파일 경로")
@@ -423,16 +543,11 @@ def main():
     if not args.output and not args.summary:
         parser.error("--output 또는 --summary를 지정하세요")
     try:
-        _, current, previous = catalog.load()
-        notes = reviews.load_reviews(current, root=catalog.ROOT)
-        decisions = reviews.load_decisions(notes, root=catalog.ROOT)
+        data = load_data()
         if args.output:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            with args.output.open("w", encoding="utf-8", newline="\n") as stream:
-                for section in dashboard(current, previous, notes, decisions):
-                    print(section, file=stream)
+            write_dashboard(args.output, data)
         if args.summary:
-            print('\n'.join(markdown(current, previous, notes, decisions)))
+            print('\n'.join(markdown(*data)))
     except (OSError, ValueError, csv.Error) as exc:
         parser.exit(1, f"검토 보고서 생성 실패: {exc}\n")
 

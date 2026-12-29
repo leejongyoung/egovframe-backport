@@ -22,6 +22,7 @@ jobs:
           python3 -m tools.phase2 check
           python3 -m tools.provenance check
           python3 -m tools.cache --repository build/phase3/maven --all --fetch
+          python3 -m tools.metadata --repository build/phase3/maven
       - name: Read the original release POMs at their pinned commits
         shell: bash
         run: |
@@ -39,6 +40,8 @@ jobs:
           python3 -m tools.pairs --repository build/phase3/maven --output build/phase3/pairs.csv
           python3 -m tools.notices --repository build/phase3/maven --output build/phase3/notices.csv
           python3 -m tools.reproducibility --repository build/phase3/maven --output build/phase3/reproducibility.csv
+          python3 -m tools.origins check
+          python3 -m tools.attribution --repository build/phase3/maven --output build/phase4/attribution.csv
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-evidence
@@ -46,5 +49,6 @@ jobs:
             build/phase3/pairs.csv
             build/phase3/notices.csv
             build/phase3/reproducibility.csv
+            build/phase4/attribution.csv
           if-no-files-found: error
           retention-days: 14

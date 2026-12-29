@@ -43,6 +43,10 @@ python3 -m tools.sbom --output build/sbom --line 5.1.0-Beta-2 \
 - `--line`에 해당하는 관리 모듈과 `-egov.` 버전은 [JAR 관측값](../artifacts/checksums.csv)에 있는 계열별 버전과 SHA-256이 모두 맞아야 한다. 다른 계열의 JAR이나 변경된 파일이면 생성을 중단한다. 관리 대상이 아닌 외부 의존성은 읽은 해시만 기록한다. 전체 지역 캐시에 모든 버전이 있을 필요는 없다.
 - 두 모드 모두 시간과 임의 ID를 넣지 않고 순서를 고정한다. JSON에 로컬 경로를 남기지 않는다. 경로 파일·캐시·JAR은 공유하지 않는다. 생성기는 로컬 파일만 쓰며, [검증 CI](../.github/workflows/verification.yml)는 검증 SBOM과 [빌드 영수증](../artifacts/integrity.md), JUnit XML, 조합 보고서와 [계열 비교](comparison.md)를 비공개 작업 산출물로 14일 보관한다.
 
+## 이전 결과와 비교하기
+
+검증 프로젝트의 의존성이 바뀌면 같은 실행환경에서도 JAR 수가 달라진다. [이력 보관과 변경 추적](history.md)으로 빌드별 목록을 구분한다. [계열 비교](comparison.md)의 예시는 과거 기록이지 새 빌드의 승인 기준이 아니다.
+
 ## 형식 확인
 
 오프라인 단위 시험은 `python3 -m unittest discover -s tests -p 'test_sbom.py'`로 실행한다. 선택적으로 [공개 JSON 스키마](https://cyclonedx.org/schema/bom-1.6.schema.json)와 [SPDX 스키마](https://cyclonedx.org/schema/spdx.schema.json)를 각각 `build/schema/bom-1.6.schema.json`, `build/schema/spdx.schema.json`으로 내려받고 `jsonschema` 4.26이 있는 별도 환경에서 다음을 실행한다. 생성 도구 자체에는 설치할 필요가 없다.

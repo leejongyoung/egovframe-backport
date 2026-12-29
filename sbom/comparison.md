@@ -26,7 +26,7 @@ python3 -m tools.sbom_diff build/sbom/verification-resolved-4.3.2.cdx.json \
 
 ## 예시 결과 읽기
 
-위 방향으로 두 계열을 대조한 예다. 모듈은 `group:artifact[:classifier]`, 좌표는 여기에 버전까지 포함한 값이다.
+MVC·JDBC 회귀 시험을 추가하기 전 **Phase 3**의 [기준 자료](history.md)로 두 계열을 대조한 예다. 현재 빌드의 결과는 새로 생성한 검증 목록으로 확인한다. 모듈은 `group:artifact[:classifier]`, 좌표는 여기에 버전까지 포함한 값이다.
 
 | 목록 | 기준 좌표 | 비교 좌표 | 공통 모듈 | 제거 좌표 | 공통 좌표 | 추가 좌표 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

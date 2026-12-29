@@ -20,6 +20,8 @@
 
 `spring-data-jpa`에는 [프로젝트 홈페이지](https://projects.spring.io/spring-data-jpa)만 명시되어 있어 SCM으로 취급하지 않았습니다.
 
+기존 원장과 원본 파일을 대조할 때는 [Maven 메타데이터 검사](metadata.md)를 실행합니다. [빌드 환경 명세](build-environment.md)와 [시험 산출물 구분](boundary.md)은 별도의 확인 기준입니다.
+
 ## 로컬 캐시에서 다시 만들기
 
 저장소 루트에서 Python 3.12 이상으로 실행합니다. 공개 저장소에서 받은 POM을 Maven 디렉터리 구조 그대로 보관한 캐시를 지정합니다. 예를 들어 `build/maven`을 루트로 쓰면 첫 좌표의 파일은 `build/maven/io/micrometer/micrometer-commons/1.15.12-egov.2/micrometer-commons-1.15.12-egov.2.pom`입니다. 원본 파일은 이 저장소에 포함하지 않습니다.
