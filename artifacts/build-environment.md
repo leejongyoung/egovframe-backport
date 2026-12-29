@@ -1,6 +1,12 @@
 # 계열별 재빌드 환경 명세
 
-**현재 판정: 입력 부족 · 재빌드 미실행.** 실행환경을 빌드할 때는 `-egov.N` 배포물이 **입력**이고, 해당 포크를 다시 만들 때는 같은 파일이 **비교 대상**입니다. 두 작업의 소스·도구·결과를 따로 기록합니다. [공개 빌드 안내와 포크별 단서](reproducibility.md)는 출발점이지 공급자가 실제로 사용한 환경 명세가 아닙니다.
+**2026-12-29 KST 기준: 배포본과의 바이트 일치 미확인.** 실행환경 4.3.2의 일부 모듈을 Git 소스만으로 빌드하다 MVC 컴파일에서 중단했습니다. 전체 실행환경이나 포크를 재빌드한 결과는 아닙니다. [추가 입력 기록](build-inputs.json)은 비교용 도구의 공개 체크섬과 센터 Maven 파일 18개의 관측값을 구분합니다. [포크 원장](integrity.md)을 바꾸거나 공급자의 빌드 환경을 확정하지 않습니다.
+
+| 작업 | 입력 | 비교 대상 |
+|---|---|---|
+| 실행환경 | [태그별 Git 커밋·루트 POM](releases.csv), 하위 모듈, 실제로 선택된 `-egov.N` 등 의존성 | 같은 태그의 실행환경 POM과 모듈별 배포 파일 |
+| Spring 등 센터 포크 | 제품별 수정 커밋·전체 빌드 프로젝트, 생성 입력, 실제 의존성 | [배포 POM](poms.csv)·[기본 JAR](checksums.csv)·[소스 JAR](../upstream/sources.csv). BOM은 POM만 비교 |
+| 공개 OSS 대조 | 같은 기본 버전의 공개 커밋과 그 래퍼 | 원본 설정과 수정본의 차이를 확인할 기준. 센터의 분기점·수정 커밋으로 대체 불가 |
 
 ## 1. 실행환경 루트에서 고정할 값
 
@@ -19,20 +25,63 @@
 - 표에서 생략한 Batch 1, Foundation 12, Integration 2, Persistence 7, Parent 2개는 두 계열의 경로가 같습니다. 5.1에는 `Presentation/spring-modules-validation`이 없고 Boot 경로가 바뀌며 logging 스타터와 AI의 core·langchain4j·springai가 들어갑니다. 모듈 수가 같아도 해당 태그의 경로별 `pom.xml`과 대조합니다. 선언 순서가 실제 빌드 순서이거나 모든 모듈이 JAR을 만든다고 가정하지 않습니다.
 - **두 Beta는 로컬 Maven 저장소를 공유하지 않습니다.** 루트 GAV가 같아도 Framework가 `6.2.19`에서 `6.2.19-egov.2`로 바뀝니다. [Beta-2의 Enforcer 3.6.3](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/pom.xml#L1150-L1177)은 Micrometer 전이 의존성까지 검사합니다. 일반판과 `-egov.2`를 허용하는 규칙만으로 실제 선택 버전을 확정하지 말고 모듈별 해석 결과를 보관합니다.
 
-## 2. 공급자 확인 전에는 고정할 수 없는 값
+## 2. 실행환경 배포 파일과 Git의 대응
 
-태그별 실행환경과 포크별 빌드 프로젝트마다 아래 항목을 채웁니다. 배포판의 최소 요구 버전이나 [호환성 시험 JDK](../verification/jdks.md)를 누락값 대신 넣지 않습니다.
+[추가 입력 기록](build-inputs.json)의 `runtime_comparisons`는 `org.egovframe.rte` 그룹에서 **버전별 루트 POM 1개와 MVC 4종**(POM·기본·소스·Javadoc JAR), 아래 validation 3종의 URL·바이트 수·SHA-256입니다. 전체 모듈의 배포 목록이 아닙니다. 표의 두 POM은 각각 Git 원문과 센터 Maven 파일의 해시가 같고, 기본·소스 JAR 안의 `META-INF/maven/…/pom.xml`도 해당 MVC POM과 같았습니다.
 
-| 구분 | 재빌드 전에 확보할 기록 |
-| --- | --- |
-| 소스와 산출물 | 저장소·커밋, 배포 시점 변경분과 생성 입력을 포함한 트리 해시, 모듈 경로 → GAV·형식·classifier 대응표, 각 배포 원본의 SHA-256. 실행환경 자체의 원본 해시는 [포크 JAR 목록](checksums.csv)과 별도로 필요합니다. |
-| 실행 환경 | OS·아키텍처와 이미지 해시, Maven 또는 Gradle 배포본과 래퍼 해시, 실행 JVM·컴파일러·Javadoc 도구별 공급사·전체 버전·해시, 도구 선택 규칙. |
-| 실제 빌드 설정 | 작업 디렉터리·명령·옵션, 활성 프로필과 모듈 선택·순서, 테스트 제외 여부, 모듈별 최종 적용 POM 또는 Gradle 작업 설정. 부모·BOM·플러그인·처리기·전이 의존성까지 실제 해석된 버전·출처·해시를 고정합니다. 루트에서 버전을 지정하지 않은 JAR 플러그인도 포함합니다. |
-| 바이트 결정 조건 | 로캘·시간대·줄바꿈·파일 권한, 생성 시각의 출처와 값, 아카이브 항목 순서·시각·압축 설정, 매니페스트 생성 및 서명 전후의 비교 지점. 비밀키나 인증 정보는 수집하지 않습니다. |
+| Git의 MVC POM | 센터 루트 POM | 센터 MVC POM · 기본 JAR |
+|---|---|---|
+| [v4.3.1-Final](https://github.com/eGovFramework/egovframe-runtime/blob/5454aa0501e17b2683617d5f80e60d9ece67e0c3/Presentation/org.egovframe.rte.ptl.mvc/pom.xml) | [4.3.1](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.root/4.3.1/org.egovframe.rte.root-4.3.1.pom) | [POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.1/org.egovframe.rte.ptl.mvc-4.3.1.pom) · [JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.1/org.egovframe.rte.ptl.mvc-4.3.1.jar) |
+| [v4.3.2-Final](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/org.egovframe.rte.ptl.mvc/pom.xml) | [4.3.2](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.root/4.3.2/org.egovframe.rte.root-4.3.2.pom) | [POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.2/org.egovframe.rte.ptl.mvc-4.3.2.pom) · [JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.2/org.egovframe.rte.ptl.mvc-4.3.2.jar) |
+| [v5.1.0-Beta-2](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Presentation/org.egovframe.rte.ptl.mvc/pom.xml) | [5.1.0](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-root/5.1.0/egovframe-rte-root-5.1.0.pom) | [POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.pom) · [JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.jar) |
 
-**포크별 예외:** 4.3.2의 Micrometer 1.9.17-egov.2 두 JAR은 `Build-Java-Version=20`, `compile_target_jdk=1.8`로 기록됐습니다. 실행 JVM과 대상을 한 값으로 합치지 않습니다. Beta-2의 기본 JAR에서 `META-INF/versions/` 아래 `.class` 항목은 `spring-core:6.2.19-egov.2`가 21에 1개, `reactor-core:3.7.19-egov.2`가 11에 1개·21에 9개입니다. 버전별 컴파일 및 조립 절차를 따로 요청합니다. 디렉터리 이름은 사용한 JDK 배포판의 증거가 아닙니다.
+- 조회한 `5.1.0`의 두 POM은 [첫 Beta 루트](https://github.com/eGovFramework/egovframe-runtime/blob/cd9938f5471a0f17afc8fbb234b15703f1d8f918/pom.xml)·[MVC](https://github.com/eGovFramework/egovframe-runtime/blob/cd9938f5471a0f17afc8fbb234b15703f1d8f918/Presentation/org.egovframe.rte.ptl.mvc/pom.xml)와는 다릅니다. 첫 Beta 당시의 배포본은 별도로 확보해야 합니다. 현재 파일의 출처를 커밋까지 입증한 것은 아닙니다.
+- 세 기본 JAR 모두 `Created-By: Maven JAR Plugin 3.4.1`, `Build-Jdk-Spec: 17`입니다. **4.3의 컴파일 목표 8과 구별**합니다. 각 Javadoc JAR의 `index.html`에는 Javadoc 17과 KST 생성 시각이 있습니다. 예를 들어 [4.3.2](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.2/org.egovframe.rte.ptl.mvc-4.3.2-javadoc.jar)는 `Mon Nov 16 17:42:45 KST 2026`입니다. 이 값으로 JDK 패치 버전이나 ZIP 시각을 추정하지 않습니다.
+- [4.3.2 MVC 소스 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.2/org.egovframe.rte.ptl.mvc-4.3.2-sources.jar)의 `.java` 26개는 [Git의 `src/main/java`](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/org.egovframe.rte.ptl.mvc/src/main/java)와 상대 경로와 바이트가 모두 같았습니다. 의존 모듈의 입력까지 갖췄다는 뜻은 아닙니다.
 
-## 3. 단계별 진행 조건
+### 4.3.2에서 추가 입력이 필요한 사례
+
+위 커밋의 실행환경 루트에서 JDK 8·Maven 3.9.16, 별도 로컬 저장소로 실행한 **부분 빌드**입니다. 아래는 저장소 경로 등을 뺀 모듈 선택과 옵션입니다. 공개 [CI의 `package`](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/.github/workflows/mavenBuild.yml#L19-L43)나 전체 `clean install` 결과가 아닙니다.
+
+```sh
+mvn -pl :org.egovframe.rte.ptl.mvc,:org.egovframe.rte.psl.dataaccess,:org.egovframe.rte.fdl.idgnr,:org.egovframe.rte.fdl.property \
+  -am -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true install
+```
+
+1. [루트의 0.9 선언](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/pom.xml#L169)과 [MVC 의존성](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/org.egovframe.rte.ptl.mvc/pom.xml#L38-L41)에 따라 `-am`이 `org.egovframe.rte:spring-modules-validation:0.9`도 빌드했습니다. [이 모듈](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/spring-modules-validation/src/main)에는 리소스만 있고 [POM](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/spring-modules-validation/pom.xml)은 루트 부모를 선언하지 않습니다. Compiler 3.15.0은 `No sources to compile`을 기록했고 JAR 플러그인 3.5.0이 만든 21,000바이트 JAR에는 `.class`가 없었습니다. MVC [RteFieldChecks.java](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/org.egovframe.rte.ptl.mvc/src/main/java/org/egovframe/rte/ptl/mvc/validation/RteFieldChecks.java#L21-L43)에서 `org.springmodules.validation.commons.FieldChecks`를 찾지 못했습니다.
+2. 센터 [0.9 POM](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.pom)은 Git과 같지만 [기본 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.jar)은 475,072바이트, `.class` 418개이며 `FieldChecks.class`가 있습니다. [소스 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9-sources.jar)에도 `FieldChecks.java`를 포함한 `.java` 314개와 `valang.jj`, JavaCC 생성 표시가 있는 `ValangParser.java`가 있습니다.
+3. **공개 소스가 없는 것이 아니라 Git 모듈에 어떻게 반영했는지가 미확인**입니다. 원본 트리와 변경분, 소스·리소스 배치, 제공된 파서 사용 여부 또는 생성기 버전·옵션, 컴파일 의존성과 조립 절차가 필요합니다. 배포 JAR을 별도 입력으로 쓰는 소비 시험은 가능하지만 그 경우 0.9 자체를 재빌드했다고 세지 않습니다.
+
+## 3. 비교용 도구와 실행 조건
+
+[도구별 URL·공개 체크섬](build-inputs.json)의 `reference_tools`는 **비교 실험용 선택**입니다. Maven은 `bin.tar.gz` SHA-512, Gradle은 `bin.zip`, Eclipse Temurin HotSpot은 Linux x64 JDK `tar.gz`의 SHA-256입니다. `checksum_url`은 각 공급자의 버전별 원문입니다. 체크섬을 조회했으며 이 배포본 전부를 내려받아 시험한 것은 아닙니다. 위 부분 빌드나 센터의 실제 설치본을 가리키지 않습니다.
+
+- **실행환경 기준:** Maven 3.9.16, Temurin `17.0.21.1+2`로 Maven·`javac`·Javadoc·시험 JVM을 통일하고 1절의 `release`를 유지합니다. 4.3의 최소 JDK 비교만 `8u514-b01`로 분리합니다. `JAVA_HOME`과 `PATH`를 같은 배포본으로 고정하고 외부 도구 체인·프로필 없는 전용 설정을 사용합니다. 루트에 직접 선언된 `profiles`는 없지만 하위 POM과 자동 활성화 결과도 대조합니다. 기준은 [공개 안내](reproducibility.md)의 루트 `mvn clean install` 전체이며 별도 `-P`, `-pl`, 테스트·소스·Javadoc 생략은 없습니다. 오프라인 실행은 `mvn -B -o -ntp -s "$SETTINGS" -Dmaven.repo.local="$REPO" clean install`입니다. [호환성 시험](../verification/jdks.md)의 `line43`·`line51`은 실행환경 배포 프로필이 아닙니다.
+- **공개 Spring 비교 기준:** 아래 링크는 원본 커밋의 `gradle-wrapper.properties`입니다. `distributionUrl`이 가리키는 버전만 고정하며 센터 포크에 이 래퍼를 임의로 적용하지 않습니다.
+
+| 공개 프로젝트 | 이전 계열 → Gradle | 이후 계열 → Gradle |
+|---|---|---|
+| [Framework](../upstream/framework.md) | [5.3.39 → 7.5.1](https://github.com/spring-projects/spring-framework/blob/f1b128b88d734670b4e1842e9ecf41f5252c778d/gradle/wrapper/gradle-wrapper.properties) | [6.2.19 → 8.14.3](https://github.com/spring-projects/spring-framework/blob/6214eae8bd02c2ed7ab382bb8d16a9cc6de49522/gradle/wrapper/gradle-wrapper.properties) |
+| [Security](../upstream/security.md) | [5.8.16 → 7.5.1](https://github.com/spring-projects/spring-security/blob/506e5b7f11fe10e6bf6405bfcf3b2a1a447354cc/gradle/wrapper/gradle-wrapper.properties) | [6.5.11 → 8.14.5](https://github.com/spring-projects/spring-security/blob/73b077790fcb04ac3712033d3e939daf42264545/gradle/wrapper/gradle-wrapper.properties) |
+| [Integration](../upstream/integration.md) | [5.5.20 → 7.4.2](https://github.com/spring-projects/spring-integration/blob/90f81a979854b07c9fd9535983df20782a3bf236/gradle/wrapper/gradle-wrapper.properties) | [6.5.10 → 8.14.5](https://github.com/spring-projects/spring-integration/blob/5624e08f74a436c5709db81888f552a19ed779d1/gradle/wrapper/gradle-wrapper.properties) |
+
+- **센터 포크:** [Micrometer 1.9.17-egov.2](https://maven.egovframe.go.kr/maven/io/micrometer/micrometer-core/1.9.17-egov.2/micrometer-core-1.9.17-egov.2.pom)는 Gradle 8.4·Java 20, [1.15.12-egov.2](https://maven.egovframe.go.kr/maven/io/micrometer/micrometer-core/1.15.12-egov.2/micrometer-core-1.15.12-egov.2.pom)와 [Tracing 1.5.12-egov.2](https://maven.egovframe.go.kr/maven/io/micrometer/micrometer-tracing/1.5.12-egov.2/micrometer-tracing-1.5.12-egov.2.pom)는 8.14.5·21 표기입니다. [소스 JAR](../upstream/sources.csv)의 `Created-By` 순서대로 비교용 JDK는 `20.0.2+9`·`21.0.9+10`·`21.0.8+9`입니다. 세 계열의 `compile_target_jdk=1.8`은 실행 JVM 버전이 아닙니다. [세 리비전 선언](reproducibility.md)만으로 수정 트리나 실행 작업을 결정하지 않습니다.
+- **다중 릴리스:** Beta-2 [spring-core](https://maven.egovframe.go.kr/maven/org/springframework/spring-core/6.2.19-egov.2/spring-core-6.2.19-egov.2.jar)는 `META-INF/versions/21/`에 `.class` 1개, [reactor-core](https://maven.egovframe.go.kr/maven/io/projectreactor/reactor-core/3.7.19-egov.2/reactor-core-3.7.19-egov.2.jar)는 11에 1개·21에 9개입니다. [공개 Spring의 17·21 설정과 JavaPoet·Objenesis 재포장](https://github.com/spring-projects/spring-framework/blob/6214eae8bd02c2ed7ab382bb8d16a9cc6de49522/spring-core/spring-core.gradle#L13-L72)을 참고하되 포크의 버전별 컴파일러·소스 경로·재포장 입력과 조립 순서는 따로 확인합니다.
+
+## 4. 재빌드 전에 확정할 입력
+
+작업별로 아래 기록을 고정합니다. 비교용 선택과 배포 당시 값이 다르면 덮어쓰지 말고 별도 실행으로 구분합니다. 계정·호스트·개인 경로가 든 로그와 비밀키·인증 정보는 공유하지 않습니다.
+
+| 구분 | 필요한 기록 |
+|---|---|
+| 소스 | 원격 주소·커밋·트리, 서브모듈·외부 소스와 미커밋 변경분, 적용 순서와 최종 파일별 경로·권한·SHA-256. 모듈 경로 → GAV·형식·classifier와 비교할 배포본의 URL·크기·해시 |
+| 도구 | OS·아키텍처·이미지 digest, 래퍼 스크립트·JAR·설정과 도구 배포본 해시. Maven 실행 JVM 또는 Gradle 데몬, 컴파일러·Javadoc·시험 JVM별 공급사·빌드 번호·해시, `toolchains.xml` 또는 Gradle toolchain 선택 결과 |
+| 실행 | 작업 디렉터리·인자·환경 변수, 활성 프로필과 활성화 조건, 모듈·작업 순서, 건너뛴 단계, 모듈별 유효 POM 또는 Gradle 설정·작업 그래프. Maven 전역·사용자 설정, Gradle 초기화 스크립트·속성도 포함 |
+| 해석된 입력 | 저장소·미러 순서, 부모·BOM·플러그인과 그 의존성·처리기·전이 의존성·외부 도구의 정확한 버전·형식·classifier·URL·해시. 루트가 지정하지 않은 JAR 플러그인도 포함. 유동 버전은 실제로 선택한 파일과 해석에 쓴 메타데이터까지 고정 |
+| 생성 파일 | 입력 경로·해시 → 생성기·버전·옵션·실행 순서 → 출력 경로·해시. Lombok 처리, 파서, 필터링한 리소스, 재배치한 클래스, 라이선스·NOTICE, 소스·Javadoc 포함·제외 규칙을 구분 |
+| 배포 메타데이터 | POM·BOM·`pom.properties`·매니페스트·Gradle 모듈 정보의 생성 규칙, Git 리비전·버전·시각의 출처와 삽입 위치. 로캘·시간대·인코딩·줄바꿈·권한, ZIP 정렬·시각·압축·서명 전후 비교 지점. 네 루트 모두 `project.build.outputTimestamp` 직접 선언이 없어 외부 설정도 필요 |
+
+## 5. 단계별 진행 조건
 
 1. **원본 대조.** [루트와 BOM](provenance.md), [배포 파일 캐시](../upstream/cache.md)를 준비하고 저장소 루트에서 아래 두 검사를 순서대로 실행합니다. 누락·불일치가 있으면 원본을 교체하지 말고 중단합니다.
 
@@ -41,6 +90,6 @@
    python3 -m tools.cache --repository build/phase3/maven --all
    ```
 
-2. **입력 확정.** [재현성 CSV](reproducibility.md)의 `tag`와 `runtime_commit`을 먼저 선택하고 `group,artifact,version`으로 포크를 구분합니다. Phase 3의 325행 모두 `rebuild=not-run`, `assessment=insufficient-evidence`입니다. 위 캐시 978개는 배포 근거이지 완전한 빌드 저장소가 아닙니다. 2절의 자료와 비교 대상이 확보되지 않으면 해당 작업은 보류합니다.
+2. **입력 확정.** [재현성 CSV](reproducibility.md)의 `tag`와 `runtime_commit`을 먼저 선택하고 `group,artifact,version`으로 포크를 구분합니다. Phase 3의 325행 모두 `rebuild=not-run`, `assessment=insufficient-evidence`입니다. 위 캐시 978개는 배포 근거이지 완전한 빌드 저장소가 아닙니다. 위 두 검사는 추가 JSON을 읽지 않습니다. 별도로 선택한 도구와 비교 파일을 해당 URL의 원래 이름으로 보관하고 크기(기록된 경우)와 지정 해시를 대조합니다. 4절의 필수 입력과 비교 대상이 확보되지 않으면 해당 작업은 보류합니다.
 3. **독립 실행.** 준비가 끝난 작업만 새 작업 트리 A·B에서 각각 수행합니다. 고정한 입력만 복제하고 로컬 저장소와 출력 디렉터리를 분리합니다. 빌드 캐시 재사용·외부 통신·배포는 차단합니다. 특히 다시 만들 대상의 기존 결과물을 입력에 섞지 않습니다. 미등록 의존성이 필요하거나 모듈·프로필·도구가 예상과 다르면 중단합니다.
 4. **파일별 판정.** `태그 + GAV + 형식 + classifier`별로 원본·A·B의 크기와 SHA-256을 기록합니다. 예정 파일이 모두 있고 **원본 = A = B**일 때만 그 범위에서 바이트 일치로 판정합니다. A와 B만 같으면 반복 결과만 같을 뿐입니다. 서명 제거·ZIP 재포장 후의 비교는 차이 분석에만 사용하며, POM·기본 JAR·소스 JAR의 결과를 서로 대신하지 않습니다.

@@ -24,6 +24,7 @@ class VerificationSummaryTests(unittest.TestCase):
                 self.write_xml(run, run.directory, summary.inventory(summary.PROJECT))
                 if run.scope == 'baseline':
                     self.write_xml(run, f'tomcat-{run.profile}', summary.inventory(summary.PROJECT / 'tomcat'))
+                    self.write_xml(run, f'database-{run.profile}', summary.inventory(summary.PROJECT / 'database'))
                     self.write_xml(run, f'sample-{run.profile}', summary.inventory(summary.PROJECT / 'sample', run.profile))
                     self.write_receipt(run.line)
 
@@ -62,10 +63,12 @@ class VerificationSummaryTests(unittest.TestCase):
         text, ok = summary.report(self.source)
         self.assertTrue(ok, text)
         self.assertIn('비공식 검증용 · 배포 금지', text)
-        self.assertIn('시험 조합 11/11 통과', text)
+        self.assertRegex(text, r'시험 조합 ([1-9]\d*)/\1 통과')
         self.assertIn('빌드 영수증 2/2 일치', text)
         self.assertIn('공통 | 5.1.0-Beta-2 | 8 | 제외', text)
         self.assertIn('Tomcat | 4.3.2 | 8 | 기준 | Maven | 8 | 1 | 3 |', text)
+        self.assertIn('H2·HSQLDB | 4.3.2 | 8 | 기준 | Maven | 8 |', text)
+        self.assertIn('H2·HSQLDB | 5.1.0-Beta-2 | 17 | 기준 | Maven | 17 |', text)
         self.assertIn('공식 예제 일부 | 5.1.0-Beta-2 | 17 | 기준 | Maven | 17 | 1 | 2 |', text)
         self.assertNotIn('private', text)
         self.assertNotIn(str(self.source), text)
@@ -87,7 +90,7 @@ class VerificationSummaryTests(unittest.TestCase):
             result = summary.main(['--input', str(self.source), '--output', str(output)])
         self.assertEqual(result, 1)
         text = output.read_text(encoding='utf-8')
-        self.assertIn('시험 조합 9/11 통과', text)
+        self.assertEqual(text.count('| 미통과:'), 2)
         self.assertIn('건너뜀 발생', text)
         self.assertNotIn('private', text)
         self.assertNotIn('Untrusted', text)
@@ -102,9 +105,20 @@ class VerificationSummaryTests(unittest.TestCase):
         (self.source / 'line43-jdk17-gradle').rename(self.source / 'old')
         text, ok = summary.report(self.source)
         self.assertFalse(ok)
-        self.assertIn('시험 조합 9/11 통과', text)
+        self.assertEqual(text.count('| 미통과:'), 2)
         self.assertIn('소스와 시험 목록 불일치', text)
         self.assertIn('XML 누락', text)
+
+    def test_other_line_database_reports_cannot_substitute_for_missing_run(self):
+        (self.source / 'database-line51').rename(self.source / 'detached')
+        (self.source / 'database-line43').rename(self.source / 'database-line51')
+        text, ok = summary.report(self.source)
+        self.assertFalse(ok)
+        failed = [row for row in text.splitlines() if '| 미통과:' in row]
+        self.assertEqual(len(failed), 2)
+        self.assertTrue(all(row.startswith('| H2·HSQLDB |') for row in failed))
+        self.assertIn('XML 누락', failed[0])
+        self.assertIn('JVM 정보 누락 또는 불일치', failed[1])
 
     def test_stale_receipt_and_missing_sbom_fail_independently_of_green_xml(self):
         path = self.folder / 'verification-resolved-4.3.2.cdx.json'
@@ -112,7 +126,7 @@ class VerificationSummaryTests(unittest.TestCase):
         (self.folder / 'verification-resolved-5.1.0-Beta-2.cdx.json').unlink()
         text, ok = summary.report(self.source)
         self.assertFalse(ok)
-        self.assertIn('시험 조합 11/11 통과', text)
+        self.assertRegex(text, r'시험 조합 ([1-9]\d*)/\1 통과')
         self.assertIn('빌드 영수증 0/2 일치', text)
         self.assertIn('영수증 대조 실패', text)
         self.assertIn('근거 파일 누락', text)

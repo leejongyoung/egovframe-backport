@@ -8,7 +8,7 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
-from tools import attribution, origins, phase2, report, reproducibility
+from tools import attribution, origins, phase2, report, reproducibility, rights
 
 POM = {'direct': '직접 선언', 'parent': '부모 선언', 'absent': '선언 미발견', 'unknown': '미확인'}
 REVISION = {'match': '세 선언 일치', 'insufficient': '근거 부족'}
@@ -326,9 +326,12 @@ def main():
     parser.add_argument('--origins', type=Path, default=origins.LEDGER, help='모듈별 출처 CSV')
     parser.add_argument('--attribution', type=Path, required=True, help='tools.attribution 출력 CSV')
     parser.add_argument('--output', type=Path, required=True, help='오프라인 HTML 경로')
+    parser.add_argument('--rights-output', type=Path, help='같은 근거로 생성할 재배포 검토표 CSV')
     args = parser.parse_args()
     try:
         rows = load(args.origins, args.attribution)
+        if args.rights_output:
+            rights.write_table(rows, args.rights_output)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open('w', encoding='utf-8', newline='\n') as stream:
             stream.writelines(dashboard(rows))

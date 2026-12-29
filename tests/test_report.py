@@ -13,6 +13,8 @@ class ReviewHTML(HTMLParser):
         self.text = []
         self.groups = {}
         self.meters = {}
+        self.products = {}
+        self.product = None
         self.statuses = {}
         self.sections = {}
         self.section = None
@@ -22,6 +24,9 @@ class ReviewHTML(HTMLParser):
         self.tags.append((tag, attrs))
         if tag == 'details':
             self.group = attrs['data-scope'], attrs['data-lines'].split()
+        elif tag == 'article':
+            self.product = attrs['data-product']
+            self.products[self.product] = []
         elif tag == 'progress':
             self.meters[attrs['id']] = int(attrs['value']), int(attrs['max'])
         elif attrs.get('class') == 'decision' and 'data-status' in attrs:
@@ -33,11 +38,15 @@ class ReviewHTML(HTMLParser):
     def handle_endtag(self, tag):
         if tag == 'section':
             self.section = None
+        elif tag == 'article':
+            self.product = None
 
     def handle_data(self, data):
         self.text.append(data)
         if self.section:
             self.sections[self.section].append(data)
+        elif self.product:
+            self.products[self.product].append(data)
         elif data.startswith('CVE-'):
             self.cve = data
             self.groups[data] = self.group
@@ -63,6 +72,30 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(page.meters['evidence-progress'], (len(self.notes), len(self.notes)))
         self.assertEqual(page.meters['reviewed-progress'], (0, len(self.notes)))
 
+    def test_product_handoff_counts_candidates_only_and_keeps_unrecorded_units_pending(self):
+        common = next(row for row in self.current if row['project'] == 'Spring Framework'
+                      and all(row[f'decision_{s}'] == catalog.CANDIDATE for s in catalog.LINES.values()))
+        single = next(row for row in self.current if row['project'] == common['project']
+                      and row['decision_43'] in catalog.EXCLUDED and row['decision_51'] == catalog.CANDIDATE)
+        prior = next(row for row in self.previous if row['project'] == common['project'])
+        decisions = {
+            (common['cve'], '4.3.2'): {'state': 'reviewing', 'reason': '설정 대조 중', 'source': common['advisory']},
+            (common['cve'], '5.1.0-Beta-2'): {'state': 'deferred', 'reason': '회신 대기', 'source': common['source_51']},
+        }
+        data = [common, single], [prior], self.notes, decisions
+        page = ReviewHTML()
+        page.feed('\n'.join(report.dashboard(*data)))
+        self.assertEqual(list(page.products), [common['project']])
+        card = ' '.join(''.join(page.products[common['project']]).split())
+        for metric in ('고유 CVE 2개', '계열별 3건', '4.3.2 1건', '5.1.0-Beta-2 2건', '대기 1건',
+                       '검토 중 1', '보류 1', '검토 완료 0'):
+            self.assertIn(metric, card)
+        self.assertIn('담당자 상태 기록 없음', ''.join(page.sections[single['cve'], '5.1.0-Beta-2']))
+        self.assertNotIn('담당자 상태 기록 없음', ''.join(page.sections[single['cve'], '4.3.2']))
+        self.assertIn('조건표 reviews/framework.csv', ''.join(page.text))
+        summary = list(report.markdown(*data))
+        self.assertIn('| Spring Framework | 2 | 1 | 2 | 3 | 1 | 1 | 0 | 0 | 1 |', summary)
+
     def test_manual_review_is_specific_to_one_line_and_requires_completion(self):
         row = next(r for r in self.current if all(r[f'decision_{s}'] == catalog.CANDIDATE
                                                  for s in catalog.LINES.values()))
@@ -79,6 +112,11 @@ class ReportTests(unittest.TestCase):
         page.feed('\n'.join(report.dashboard([row], [], notes, decisions)))
         self.assertEqual(page.statuses, {first: 'reviewed', second: 'needs-confirmation'})
         self.assertEqual(page.meters['reviewed-progress'], (1, 2))
+        product = ''.join(page.products[row['project']])
+        self.assertIn('확인 필요 1', product)
+        self.assertIn('검토 완료 1', product)
+        self.assertIn('대기 0건', product)
+        self.assertFalse(any('data-pending' in attrs for _, attrs in page.tags))
         self.assertEqual(page.meters['evidence-progress'], (2, 2))
         for key, other in ((first, second), (second, first)):
             reason = decisions[key]['reason']
@@ -110,12 +148,27 @@ class ReportTests(unittest.TestCase):
             self.assertNotIn(tag, ('script', 'img'))
             self.assertNotIn('onclick', attrs)
 
+    def test_product_choice_handles_literal_catalog_names_across_both_lists(self):
+        name = 'A & B"><img src=x>'
+        row = dict(next(r for r in self.current if r['project'] == 'Spring Boot'), project=name)
+        prior = [dict(self.previous[0], project=name), self.previous[1]]
+        page = ReviewHTML()
+        page.feed('\n'.join(report.dashboard([row], prior, {}, {}, product=name)))
+        choices = [attrs['value'] for tag, attrs in page.tags if tag == 'option']
+        self.assertEqual(choices.count(name), 1)
+        self.assertIn(prior[1]['project'], choices)
+        self.assertNotIn('img', [tag for tag, _ in page.tags])
+        self.assertEqual([attrs['value'] for tag, attrs in page.tags if tag == 'option' and 'selected' in attrs],
+                         [name])
+        self.assertEqual([attrs['data-product'] for tag, attrs in page.tags if tag == 'details'],
+                         [name, name, prior[1]['project']])
+
     def test_filtered_print_preserves_comparison_and_literal_search_input(self):
         row = next(r for r in self.current if r['cve'] == 'CVE-2026-59497')
         term = '조건" autofocus onfocus="alert(1)"><script>추가</script>&'
         page = ReviewHTML()
         page.feed('\n'.join(report.dashboard(
-            [row], [], self.notes, {}, scope='core', line='5.1.0-Beta-2',
+            [row], [], self.notes, {}, scope='core', product=row['project'], line='5.1.0-Beta-2',
             severity='HIGH', status='pending', search=term,
         )))
         search, = [attrs for tag, attrs in page.tags if tag == 'input']
@@ -124,7 +177,7 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn('추가', page.text)
         self.assertEqual([a['data-scope'] for t, a in page.tags if a.get('aria-pressed') == 'true'], ['core'])
         self.assertEqual([a['value'] for t, a in page.tags if t == 'option' and 'selected' in a],
-                         ['5.1.0-Beta-2', 'HIGH', 'pending'])
+                         [row['project'], '5.1.0-Beta-2', 'HIGH', 'pending'])
         self.assertEqual(set(page.sections), {(row['cve'], line) for line in catalog.LINES})
 
     def test_truncated_browser_output_does_not_replace_previous_report(self):

@@ -6,14 +6,14 @@
 
 | 범위 | 비공개 Actions 산출물 | 보관 설정 |
 | --- | --- | --- |
-| PR·`main` 변경·수동·예약 실행 | 조합별 JUnit 집계용 XML, `classpath-line43`·`classpath-line51`, `verification-reports` | 14일 |
+| PR·`main` 변경·수동·예약 실행 | 조합별 집계용 XML, 공통 시험의 `parity.json`, `classpath-line43`·`classpath-line51`, `verification-reports` | 14일 |
 | **성공한 예약 실행만** | `compatibility-YYYY-MM-DD-실행ID-시도번호` | 90일 |
 
 날짜는 보관 시점의 UTC 날짜다. 같은 날 다시 실행하거나 같은 커밋을 여러 주 검증해도 실행 ID·시도 번호로 구분한다. 저장소 정책에 따라 더 일찍 만료되거나 삭제될 수 있다. 작업 로그·실행 요약과 내려받은 사본은 이 파일 보관 설정의 대상이 아니다.
 
 ## 어떤 결과가 남나?
 
-[검증 요약](summary.md)의 공통 7개 조합, 기준 JDK의 Tomcat 2개·예제 2개 조합, 두 계열의 빌드 영수증을 다시 대조한다. 시험 누락·실패·건너뜀이나 영수증 불일치가 있으면 장기 보관하지 않는다. 실패 원인은 그 실행의 작업 요약과 단기 자료에서 확인한다.
+[검증 요약](summary.md)의 공통 7개 조합, 기준 JDK의 Tomcat·DB·예제 각 2개 조합, 두 계열의 빌드 영수증을 다시 대조한다. 시험 누락·실패·건너뜀이나 영수증 불일치가 있으면 장기 보관하지 않는다. 예약 작업은 [의존성 대조](parity.md)까지 성공해야 보관한다. `parity.json`은 캐시 경로를 제외하고 작업 간에 전달하며 장기 보관본에는 넣지 않는다.
 
 - `summary.md`: 해당 실행의 XML과 영수증에서 다시 만든 판정표다. 90일 보관본만으로 원시 시험을 재집계할 수는 없다.
 - `verification-resolved-*.cdx.json`, `receipt-*.json`: 기준 Maven 시험 클래스 경로와 [영수증](../artifacts/integrity.md) 두 쌍이다.

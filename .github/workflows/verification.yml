@@ -5,10 +5,10 @@ on:
   schedule:
     - cron: '17 0 * * 1' # 월요일 09:17 KST
   pull_request:
-    paths: ['verification/**', 'tools/sbom*.py', 'tools/matrix.py', 'tools/verification_summary.py', 'tools/compatibility_archive.py', 'tests/test_compatibility_archive.py', 'tools/jdks.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', 'compatibility/*.csv', 'upstream/sources.csv', '.github/workflows/verification.yml']
+    paths: ['verification/**', 'tools/sbom*.py', 'tools/matrix.py', 'tools/verification_summary.py', 'tools/classpath_parity.py', 'tools/compatibility_archive.py', 'tests/test_compatibility_archive.py', 'tools/jdks.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', 'compatibility/*.csv', 'upstream/sources.csv', '.github/workflows/verification.yml']
   push:
     branches: [main]
-    paths: ['verification/**', 'tools/sbom*.py', 'tools/matrix.py', 'tools/verification_summary.py', 'tools/compatibility_archive.py', 'tests/test_compatibility_archive.py', 'tools/jdks.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', 'compatibility/*.csv', 'upstream/sources.csv', '.github/workflows/verification.yml']
+    paths: ['verification/**', 'tools/sbom*.py', 'tools/matrix.py', 'tools/verification_summary.py', 'tools/classpath_parity.py', 'tools/compatibility_archive.py', 'tests/test_compatibility_archive.py', 'tools/jdks.py', 'tools/phase2.py', 'tools/provenance.py', 'artifacts/*.csv', 'artifacts/evidence-lock.json', 'compatibility/*.csv', 'upstream/sources.csv', '.github/workflows/verification.yml']
 
 permissions:
   contents: read
@@ -70,7 +70,7 @@ jobs:
           cache-disabled: true
       - name: Run Gradle
         if: matrix.tool == 'gradle'
-        run: gradle --no-daemon -Pline=${{ matrix.line }} clean test
+        run: gradle --no-daemon -Pline=${{ matrix.line }} clean test exportClasspath
       - name: Extract JUnit fields without logs or host properties
         if: always()
         working-directory: .
@@ -78,11 +78,19 @@ jobs:
           python3 -m tools.compatibility_archive reports \
             --input '${{ matrix.tool == 'maven' && 'verification/target/surefire-reports' || 'verification/build/test-results/test' }}' \
             --output "$RUNNER_TEMP/common"
+      - name: Export dependency coordinates and hashes without cache paths
+        working-directory: .
+        run: |
+          python3 -m tools.classpath_parity \
+            --classpath 'verification/${{ matrix.tool == 'maven' && 'target' || 'build' }}/test-classpath.txt' \
+            --output "$RUNNER_TEMP/common/parity.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: ${{ matrix.line }}-jdk${{ matrix.java }}-${{ matrix.tool }}
-          path: ${{ runner.temp }}/common/TEST-*.xml
+          path: |
+            ${{ runner.temp }}/common/TEST-*.xml
+            ${{ runner.temp }}/common/parity.json
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -107,6 +115,21 @@ jobs:
         with:
           name: tomcat-${{ matrix.line }}
           path: ${{ runner.temp }}/tomcat/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 14
+      - name: Exercise JDBC operations on H2 and HSQLDB
+        if: matrix.tool == 'maven'
+        working-directory: verification/database
+        run: '"$RUNNER_TEMP/apache-maven-3.9.16/bin/mvn" -B -ntp -P${{ matrix.line }} clean test'
+      - name: Extract database JUnit fields
+        if: always() && matrix.tool == 'maven'
+        working-directory: .
+        run: python3 -m tools.compatibility_archive reports --input verification/database/target/surefire-reports --output "$RUNNER_TEMP/database"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.tool == 'maven'
+        with:
+          name: database-${{ matrix.line }}
+          path: ${{ runner.temp }}/database/TEST-*.xml
           if-no-files-found: error
           retention-days: 14
       - name: Exercise the pinned eGovFrame pagination example
@@ -139,7 +162,7 @@ jobs:
           python-version: '3.12'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: '{line*-jdk*,tomcat-line*,sample-line*}'
+          pattern: '{line*-jdk*,tomcat-line*,database-line*,sample-line*}'
           path: build/verification
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -152,6 +175,8 @@ jobs:
       - name: Add the verification report to the job summary
         if: always() && hashFiles('build/verification/summary.md') != ''
         run: cat build/verification/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare the resolved Maven and Gradle dependencies by line
+        run: python3 -m tools.classpath_parity --input build/verification >> "$GITHUB_STEP_SUMMARY"
       - name: Compare test inventories
         run: |
           python3 -m tools.sbom_diff build/verification/sbom/verification-resolved-4.3.2.cdx.json \

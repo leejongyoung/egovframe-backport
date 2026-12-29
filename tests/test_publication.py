@@ -12,7 +12,7 @@ class PublicationTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         (self.root / 'contribution').mkdir()
-        for name in (*submission.DRAFTS, publication.PR):
+        for name in (*submission.DRAFTS, *publication.SEPARATE):
             (self.root / name).write_bytes((catalog.ROOT / name).read_bytes())
         self.pr = self.root / publication.PR
         self.archive = self.root / 'build/submission.zip'
@@ -35,8 +35,15 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'readme-pr.md'):
             publication.check(self.root)
 
-    def test_pr_and_report_are_both_forbidden_in_the_zip(self):
-        for name in (publication.PR, 'center-report.pdf'):
+    def test_center_letter_has_its_own_audience_even_with_an_unchanged_archive(self):
+        submission.export(self.archive, self.root)
+        with (self.root / publication.LETTER).open('a', encoding='utf-8') as stream:
+            stream.write('[회의 기록](../contribution/document-reviews.csv)\n')
+        with self.assertRaisesRegex(ValueError, 'center-letter.md'):
+            publication.check(self.root, self.archive)
+
+    def test_separate_drafts_and_report_are_forbidden_in_the_zip(self):
+        for name in (*publication.SEPARATE, 'center-report.pdf'):
             with self.subTest(name=name):
                 submission.export(self.archive, self.root)
                 with ZipFile(self.archive, 'a') as archive:

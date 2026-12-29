@@ -1,13 +1,15 @@
 """5.1.0 개발 예제의 원본 소스·Surefire 시험 클래스 경로와 배포 WAR를 오프라인 대조한다."""
 
 import argparse
+import csv
+import hashlib
 import os
 from io import BytesIO
 from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
-from . import web_sample
+from . import checksums, phase2, web_sample
 
 WAR = 'egovframe-web-sample-5.1.0.war'
 POM = 'META-INF/maven/egovframework/egovframe-web-sample/pom.xml'
@@ -46,7 +48,25 @@ def check_source(project):
             raise ValueError(f'원본 파일 누락: {min(expected)}')
 
 
-def check_classpath(project):
+def center_inputs(repository):
+    """검토한 센터 원본과 일치하는 캐시에서 WAR에 필요한 실행환경 JAR을 고른다."""
+    ledger = phase2.ROOT / 'verification/web-sample/center.csv'
+    jars = {}
+    names = set()
+    for row in phase2.rows(ledger, ('path', 'sha256', 'bytes')):
+        path = Path(row['path'])
+        status = checksums.compare(repository, path, row['sha256'], int(row['bytes']))
+        if status != 'match' or path.name in names:
+            raise ValueError(f'센터 파일 불일치 또는 중복: {path.name} ({status})')
+        names.add(path.name)
+        if path.suffix == '.jar':
+            jars[path.name] = (repository / path, row['sha256'])
+    if len(names) != 12 or len(jars) != 9:
+        raise ValueError('센터 대조 목록에 POM 3개와 실행환경 JAR 9개가 필요합니다.')
+    return jars
+
+
+def check_classpath(project, center=None):
     common = None
     for name in web_sample.DEV_TESTS:
         report = project / 'target/surefire-reports' / f'TEST-{name}.xml'
@@ -68,6 +88,10 @@ def check_classpath(project):
     paths = common.split(os.pathsep)
     if paths[:2] != [str(project / 'target/test-classes'), str(project / 'target/classes')]:
         raise ValueError('시험·애플리케이션 클래스 경로 불일치')
+    if center is not None:
+        runtime = sorted(Path(path) for path in paths[2:] if Path(path).name.startswith('egovframe-rte-'))
+        if runtime != sorted(path for path, _ in center.values()):
+            raise ValueError('Surefire 실행환경 JAR이 대조한 센터 캐시 경로와 다릅니다.')
     libraries = [Path(path).name for path in paths[2:]]
     selected = [jar for jar in libraries if jar.startswith(EXCLUDED)]
     if sorted(selected) != sorted(TEST_PATH) or not RUNTIME.issubset(libraries):
@@ -75,7 +99,10 @@ def check_classpath(project):
     return selected
 
 
-def check_war(project):
+def check_war(project, center=None):
+    if center is not None:
+        forks = {path.name: sha for _, path, status, sha, _ in checksums.entries(checksums.MANIFEST)
+                 if status == 'found'}
     with ZipFile(project / 'target' / WAR) as war:
         names = war.namelist()
         if names.count(POM) != 1 or war.read(POM) != (project / 'pom.xml').read_bytes():
@@ -94,11 +121,17 @@ def check_war(project):
                 raise ValueError(f'WAR에 중복 또는 시험·컨테이너 의존성 포함: {name}')
             libraries.add(name)
             # JAR 이름을 바꾸거나 클래스만 합쳐도 Servlet·EL 중복을 놓치지 않는다.
-            with ZipFile(BytesIO(war.read(entry))) as jar:
+            data = war.read(entry)
+            if center is not None and (name.startswith('egovframe-rte-') or '-egov.' in name):
+                expected = center[name][1] if name in center else forks.get(name)
+                if hashlib.sha256(data).hexdigest() != expected:
+                    raise ValueError(f'WAR의 {name}이 센터 JAR 관측값과 다릅니다.')
+            with ZipFile(BytesIO(data)) as jar:
                 for item in jar.infolist():
                     if item.filename in CONTAINER_CLASSES:
                         raise ValueError(f'WAR의 {name}에 컨테이너 클래스 포함: {item.filename}')
-        if missing := RUNTIME - libraries:
+        required = RUNTIME if center is None else RUNTIME.union(center)
+        if missing := required - libraries:
             raise ValueError(f'WAR 실행 의존성 누락: {", ".join(sorted(missing))}')
     return len(libraries)
 
@@ -106,18 +139,22 @@ def check_war(project):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('project', type=Path, help='원본 clean package를 마친 dev-5.1.0 디렉터리')
+    parser.add_argument('--repository', type=Path, help='센터 배포 파일 검증용 독립 Maven 저장소 (소스 빌드에는 생략)')
     args = parser.parse_args()
     try:
         project = args.project.resolve()
         check_source(project)
         count = web_sample.check_tests(project, web_sample.DEV)
-        selected = check_classpath(project)
-        libraries = check_war(project)
-    except (OSError, ValueError, ET.ParseError, BadZipFile) as exc:
+        center = center_inputs(args.repository.resolve()) if args.repository else None
+        selected = check_classpath(project, center)
+        libraries = check_war(project, center)
+    except (OSError, ValueError, csv.Error, ET.ParseError, BadZipFile) as exc:
         parser.exit(1, f'웹 예제 호환성 확인 실패: {exc}\n')
     print(f'{web_sample.DEV.commit[:12]} 원본 · JDK {web_sample.DEV.jdk} · 시험 {count}건 통과(생략 0)')
     print(f'Surefire {len(web_sample.DEV_TESTS)}개 클래스 공통: {", ".join(selected)}')
     print(f'{WAR} · WEB-INF/lib {libraries}개: Servlet API·EL API/구현체·Spring Test 미포함')
+    if center is not None:
+        print(f'센터 대조: POM 3개, 시험·WAR 실행환경 JAR {len(center)}개 및 WAR의 -egov.N JAR 해시 일치')
 
 
 if __name__ == '__main__':

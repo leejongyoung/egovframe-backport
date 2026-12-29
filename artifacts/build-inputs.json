@@ -1,0 +1,152 @@
+{
+  "observed_kst": "2026-12-29",
+  "reference_tools": [
+    {
+      "url": "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz",
+      "checksum_url": "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz.sha512",
+      "sha512": "831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6"
+    },
+    {
+      "url": "https://github.com/adoptium/temurin8-binaries/releases/download/jdk8u514-b01/OpenJDK8U-jdk_x64_linux_hotspot_8u514b01.tar.gz",
+      "checksum_url": "https://github.com/adoptium/temurin8-binaries/releases/download/jdk8u514-b01/OpenJDK8U-jdk_x64_linux_hotspot_8u514b01.tar.gz.sha256.txt",
+      "sha256": "27eda854481d20806d918b30cdd417c6bed4fd15882e24f3595dc8ae7fb5d095"
+    },
+    {
+      "url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz",
+      "checksum_url": "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz.sha256.txt",
+      "sha256": "0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4"
+    },
+    {
+      "url": "https://github.com/adoptium/temurin20-binaries/releases/download/jdk-20.0.2%2B9/OpenJDK20U-jdk_x64_linux_hotspot_20.0.2_9.tar.gz",
+      "checksum_url": "https://github.com/adoptium/temurin20-binaries/releases/download/jdk-20.0.2%2B9/OpenJDK20U-jdk_x64_linux_hotspot_20.0.2_9.tar.gz.sha256.txt",
+      "sha256": "3d91842e9c172967ac397076523249d05a82ead51b0006838f5f0315ad52222c"
+    },
+    {
+      "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.8%2B9/OpenJDK21U-jdk_x64_linux_hotspot_21.0.8_9.tar.gz",
+      "checksum_url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.8%2B9/OpenJDK21U-jdk_x64_linux_hotspot_21.0.8_9.tar.gz.sha256.txt",
+      "sha256": "f2dc5418092c43003db8f9005c4a286e1c0104fea96ccdd49e8ebd037cac9219"
+    },
+    {
+      "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.9%2B10/OpenJDK21U-jdk_x64_linux_hotspot_21.0.9_10.tar.gz",
+      "checksum_url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.9%2B10/OpenJDK21U-jdk_x64_linux_hotspot_21.0.9_10.tar.gz.sha256.txt",
+      "sha256": "810d3773df7e0d6c4394e4e244b264c8b30e0b05a0acf542d065fd78a6b65c2f"
+    },
+    {
+      "url": "https://downloads.gradle.org/distributions/gradle-7.4.2-bin.zip",
+      "checksum_url": "https://downloads.gradle.org/distributions/gradle-7.4.2-bin.zip.sha256",
+      "sha256": "29e49b10984e585d8118b7d0bc452f944e386458df27371b49b4ac1dec4b7fda"
+    },
+    {
+      "url": "https://downloads.gradle.org/distributions/gradle-7.5.1-bin.zip",
+      "checksum_url": "https://downloads.gradle.org/distributions/gradle-7.5.1-bin.zip.sha256",
+      "sha256": "f6b8596b10cce501591e92f229816aa4046424f3b24d771751b06779d58c8ec4"
+    },
+    {
+      "url": "https://downloads.gradle.org/distributions/gradle-8.4-bin.zip",
+      "checksum_url": "https://downloads.gradle.org/distributions/gradle-8.4-bin.zip.sha256",
+      "sha256": "3e1af3ae886920c3ac87f7a91f816c0c7c436f276a6eefdb3da152100fef72ae"
+    },
+    {
+      "url": "https://downloads.gradle.org/distributions/gradle-8.14.3-bin.zip",
+      "checksum_url": "https://downloads.gradle.org/distributions/gradle-8.14.3-bin.zip.sha256",
+      "sha256": "bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531"
+    },
+    {
+      "url": "https://downloads.gradle.org/distributions/gradle-8.14.5-bin.zip",
+      "checksum_url": "https://downloads.gradle.org/distributions/gradle-8.14.5-bin.zip.sha256",
+      "sha256": "6f74b601422d6d6fc4e1f9a1ab6522f642c2fdcbc15ae33ebd30ba3d7198e854"
+    }
+  ],
+  "runtime_comparisons": [
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.root/4.3.1/org.egovframe.rte.root-4.3.1.pom",
+      "bytes": 47065,
+      "sha256": "c7fd43061026bba59b57196ec1ff98726c02594ba79622e3017fc14008ba23ff"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.1/org.egovframe.rte.ptl.mvc-4.3.1.pom",
+      "bytes": 3586,
+      "sha256": "98d6d8bc6c0c152b39c6c88eb5ce1a4bc741a577de500271d1b404389a66d77f"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.1/org.egovframe.rte.ptl.mvc-4.3.1.jar",
+      "bytes": 57709,
+      "sha256": "d555e5cdedccbf8a89126446eaaf0c9d18f75c82900cfeb8da46e92c6dcfe7d0"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.1/org.egovframe.rte.ptl.mvc-4.3.1-sources.jar",
+      "bytes": 73726,
+      "sha256": "d1b5b18e28af1d336502db1107d27760e1cae6b4226ccd8a45bb8aebfddca636"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.1/org.egovframe.rte.ptl.mvc-4.3.1-javadoc.jar",
+      "bytes": 322576,
+      "sha256": "918e7bcdda68397ca921f84620d176241d13e1a93b7d58c08de4b38f958f0b76"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.root/4.3.2/org.egovframe.rte.root-4.3.2.pom",
+      "bytes": 48165,
+      "sha256": "b27544cfdecd73b18422b8bdaae34601542f90ad40f1d9dbdba3b38b024efbe3"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.2/org.egovframe.rte.ptl.mvc-4.3.2.pom",
+      "bytes": 4259,
+      "sha256": "ffc6463990cd4d954931ade0a20c6245c83fe31938a42537d5bec7f2c58b7bb1"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.2/org.egovframe.rte.ptl.mvc-4.3.2.jar",
+      "bytes": 57901,
+      "sha256": "400383d531467c826bf5a411a273fae92d0180e276f5734056952f8d6610882b"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.2/org.egovframe.rte.ptl.mvc-4.3.2-sources.jar",
+      "bytes": 65305,
+      "sha256": "3890f3f08292a52bbaf2b193bf28923d9787d3654563b810e6b1a0cfc56fe444"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/org.egovframe.rte.ptl.mvc/4.3.2/org.egovframe.rte.ptl.mvc-4.3.2-javadoc.jar",
+      "bytes": 313390,
+      "sha256": "bcab08688bea31f0960b8f11af9baba4096559728e4bccba120f365a613e38e0"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-root/5.1.0/egovframe-rte-root-5.1.0.pom",
+      "bytes": 56804,
+      "sha256": "f687c2a674d0436f02fe762e0d9034251d6c7894a0bd7d96870a78b0c78bc907"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.pom",
+      "bytes": 5578,
+      "sha256": "ad9fa32acf4e56aaa13ea685afb0f9fb4a4c934663d13d893fceb84e25926df6"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0.jar",
+      "bytes": 63743,
+      "sha256": "6b7bd0bbfd2a32aea4eba0a1e229873bbb4ac378b41b2e8fac408eb94449f512"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0-sources.jar",
+      "bytes": 80540,
+      "sha256": "48a05a195f7ac9f763bae54de3486a0f54c1325e3a78aabb23e2971e9ed079b8"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0-javadoc.jar",
+      "bytes": 321247,
+      "sha256": "c54609d242c5b6cd79cd66b1933b9b8233f75c840c5adab66bb0cb2dc36521c6"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.pom",
+      "bytes": 396,
+      "sha256": "fe28d4e1a54b4c2472bec18014d5d0c2e2ef64948f87f4e360d41c2cf3e49df2"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.jar",
+      "bytes": 475072,
+      "sha256": "0a777ae009f79810998f9ea98e1cef662c6e3625fc595874a5e6a532c6acac9e"
+    },
+    {
+      "url": "https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9-sources.jar",
+      "bytes": 442632,
+      "sha256": "8d7be5db6905c216bccaf24043fcd8124e4652d8c9c548a5cc57d336c16b5c33"
+    }
+  ]
+}

@@ -10,7 +10,7 @@
 python3 -m tools.matrix --input build/verification --output build/phase3/matrix.md
 ```
 
-[전체 조합 실행](README.md#전체-조합-검사)으로 새 결과를 모았다면 `--input`은 실행 시 출력된 `build/verification/run-…/` **한 곳**이다. 기본 실행은 `matrix.md`를, `--integrations`와 CI는 같은 공통 시험 판정에 Tomcat·예제·SBOM 검증을 더한 [통합 보고서](summary.md)를 만든다. 서로 다른 실행의 결과를 합치지 않는다. 공통 시험은 각 조합 아래의 하위 디렉터리를 포함해 `TEST-*.xml`만 읽는다. 빌드, JDK 검색, 네트워크 연결, `test-classpath.txt`는 필요 없다.
+[전체 조합 실행](README.md#전체-조합-검사)으로 새 결과를 모았다면 `--input`은 실행 시 출력된 `build/verification/run-…/` **한 곳**이다. 기본 실행은 `matrix.md`를, `--integrations`와 CI는 공통 시험에 Tomcat·DB·예제·SBOM 검증을 더한 [통합 보고서](summary.md)를 만든다. 서로 다른 실행의 결과를 합치지 않는다. `tools.matrix`는 각 조합 아래의 `TEST-*.xml`만 읽는다. [의존성 일치 검사](parity.md)는 별도다.
 
 - **종료 코드 0**: 기준 2개와 탐색 5개가 모두 통과했다. `line51`의 JDK 8은 컴파일 목표 17보다 낮아 제외하며, 미실행이나 통과로 세지 않는다.
 - **종료 코드 1**: 미통과 조합이 있으면 보고서를 남긴다. `미통과 사유`에서 조합별로 누락·불일치와 실패한 시험을 찾는다. 입출력 자체가 실패했다면 표준 오류를 확인한다. 오래된 XML로 빈칸을 채우지 말고 해당 빌드의 의존성 해석·컴파일·시험 로그를 순서대로 확인한다.

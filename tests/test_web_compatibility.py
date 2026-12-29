@@ -101,6 +101,18 @@ class WebCompatibilityTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, jar):
                     compat.check_war(self.project)
 
+    def test_center_run_rejects_a_different_runtime_jar_even_with_the_expected_filename(self):
+        mvc = 'egovframe-rte-ptl-mvc-5.1.0.jar'
+        self.package()
+        with self.assertRaisesRegex(ValueError, mvc):
+            compat.check_war(self.project, {mvc: (self.root / mvc, hashlib.sha256(b'other build').hexdigest())})
+
+    def test_center_run_rejects_a_test_dependency_from_another_cache(self):
+        mvc = 'egovframe-rte-ptl-mvc-5.1.0.jar'
+        self.reports_for(compat.TEST_PATH)
+        with self.assertRaisesRegex(ValueError, '캐시 경로'):
+            compat.check_classpath(self.project, {mvc: (self.root / mvc, 'unused')})
+
     def test_wrong_pom_in_otherwise_matching_war_is_rejected(self):
         self.package(pom=b'<project><skipTests>true</skipTests></project>')
         with self.assertRaisesRegex(ValueError, 'POM'):

@@ -15,6 +15,27 @@
 | 이전 권고가 다른 계열에서만 조치됐나? | [이전 권고 재검토](advisories/prior.csv) | 별도로 선별한 28건입니다. 공식 목록에 없다는 이유만으로 미조치로 판정하지 않습니다. |
 | 어떤 버전과 모듈을 비교했나? | [실행환경 기준](compatibility/runtime.csv) · [BOM 모듈](compatibility/bom.csv) | 릴리스 태그의 관리 버전과 실제 애플리케이션에 포함된 라이브러리는 다를 수 있습니다. |
 
+## Phase 6 · 배포 파일 대조와 기여 검토
+
+**검토할 자료부터 선택하세요.** 배포 파일을 사용한 시험, 소스에서 재빌드한 시험, 공급자가 발표한 지원 범위는 서로 다른 근거입니다.
+
+| 목적 | 시작점 |
+|---|---|
+| 공식 프로젝트의 최신 상태 확인 | [실행환경 기준과 변경 감지](upstream/runtime.md) · [PR #497](contribution/review-497.md) · [PR #508](contribution/review-508.md) |
+| 문의 한 건 검토 | [#503 소스 위치](contribution/source-review.md) · [#505 Boot 지원](contribution/boot-review.md) · [README 적용 확인](contribution/readme-change.md) · [센터 문의 절차](contribution/proposal.md) |
+| 센터 수정본의 출처 확인 | [제품별 공개 소스](upstream/README.md) · [빌드 입력](artifacts/build-environment.md) · [라이선스·재배포](upstream/rights.md) · [공급자 확인 사항](contribution/supplier.md) |
+| 웹 예제 실행 | [4.3.0 예제와 4.3.2 조합](verification/web-sample/line43.md) · [5.1.0 개발본 정기 검증](verification/web-sample/weekly.md) · [게시판 화면 보고서](verification/web-sample/report.md) |
+| Java 호환성 비교 | [Tomcat](verification/tomcat/README.md) · [H2·HSQLDB](verification/database/README.md) · [Maven·Gradle 대조](verification/parity.md) · [주간 실행 확인](verification/weekly.md) |
+| 검토 대상과 변경 이력 확인 | [공지·FAQ](history/reconciliation.md) · [권고별 검토 범위](reviews/README.md) · [현황판](reports/README.md) · [Boot 전환 조건](reviews/boot.md) · [SBOM 이력](sbom/history.md) |
+| 내부 검토 인계 | [종합 기술보고서와 내부 묶음](contribution/packet.md) · [문서별 결정](contribution/reviews.md) · [대상별 최종 승인](contribution/approval.md) |
+
+공개 권고 **38건**을 계열별로 나누면 `4.3.2` 31건과 `5.1.0-Beta-2` 38건, 총 **69건**입니다. 두 계열의 근거를 별도로 검토합니다. 검토용 파일을 생성해도 담당자 배정·승인·전송은 일어나지 않습니다.
+
+```sh
+python3 -m tools.review_queue --output build/phase4/review-queue.csv --scope-output build/phase6/review-scope.csv
+python3 -m tools.report --output build/reports/index.html --summary
+```
+
 ## Phase 5 · 공식 예제 실행과 기여 준비
 
 [공식 소스 기준](upstream/runtime.md)에서 실행환경 `main`과 `v5.1.0-Beta-2`의 파일 트리는 같지만, **웹 예제 `5.1.0`은 별도 저장소의 개발 커밋**입니다. 정식 릴리스 또는 센터가 인증한 조합으로 해석하지 않습니다.

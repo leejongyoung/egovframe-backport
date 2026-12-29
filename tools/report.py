@@ -8,7 +8,7 @@ from collections import Counter
 from html import escape
 from pathlib import Path
 
-from tools import catalog, reviews
+from tools import catalog, review_queue, reviews
 
 
 SCOPES = {"all": "전체", "core": "핵심 후보", "other": "그 외 신규", "prior": "이전 재검토"}
@@ -33,17 +33,24 @@ def classify(current, previous, line=None):
 
 
 def review_counts(current, notes, decisions):
-    counts = {}
-    for line in catalog.LINES:
-        totals = Counter()
-        for row in catalog.select(current, "core", line):
+    counts = {line: Counter() for line in catalog.LINES}
+    products = {name: Counter() for name in reviews.PRODUCTS}
+    for row in catalog.select(current, "core"):
+        product = products[row["project"]]
+        product["unique"] += 1
+        for line, suffix in catalog.LINES.items():
+            if row[f"decision_{suffix}"] != catalog.CANDIDATE:
+                continue
             key = row["cve"], line
-            totals["total"] += 1
-            totals["evidence"] += key in notes
-            totals[decisions[key]["state"] if key in decisions else "pending"] += 1
-        counts[line] = totals
+            state = decisions[key]["state"] if key in decisions else "pending"
+            product[line] += 1
+            for totals in (counts[line], product):
+                totals["total"] += 1
+                totals[state] += 1
+            counts[line]["evidence"] += key in notes
     counts[None] = sum(counts.values(), Counter())
-    return counts
+    counts[None]["unique"] = sum(product["unique"] for product in products.values())
+    return counts, {name: product for name, product in products.items() if product}
 
 
 def markdown(current, previous, notes, decisions):
@@ -64,11 +71,21 @@ def markdown(current, previous, notes, decisions):
     yield ""
     yield "| 실행환경 | 대상 | 조건·확인 사항 정리 | " + " | ".join(STATUSES.values()) + " |"
     yield "| --- | ---: | ---: |" + " ---: |" * len(STATUSES)
-    for line, counts in review_counts(current, notes, decisions).items():
+    by_line, products = review_counts(current, notes, decisions)
+    for line, counts in by_line.items():
         values = " | ".join(str(counts[key]) for key in ("total", "evidence", *STATUSES))
         yield f"| {line or '합계'} | {values} |"
     yield ""
-    yield "상태 기록이 없으면 대기입니다. 조건 정리와 담당자의 문서 검토 완료는 별개입니다."
+    total = by_line[None]
+    yield f"**고유 CVE {total['unique']}개 · 계열별 검토 {total['total']}건** 중 대기 {total['pending']}건입니다."
+    yield ""
+    yield "| 제품 | 고유 CVE | " + " | ".join((*catalog.LINES, "계열 합계", *STATUSES.values())) + " |"
+    yield "| --- |" + " ---: |" * (2 + len(catalog.LINES) + len(STATUSES))
+    for name, product in products.items():
+        values = " | ".join(str(product[key]) for key in ("unique", *catalog.LINES, "total", *STATUSES))
+        yield f"| {name} | {values} |"
+    yield ""
+    yield "상태는 계열별로 셉니다. 기록이 없으면 대기입니다. 조건 정리와 담당자의 문서 검토 완료는 별개입니다."
 
 
 STYLE = """
@@ -76,7 +93,7 @@ STYLE = """
 :root {--ink:#182e42; --muted:#54677a; --rule:#dce4eb; --accent:#006c65;
   font:15px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
   background:#f3f6f9; color:var(--ink); font-variant-numeric:tabular-nums; word-break:keep-all; overflow-wrap:anywhere}
-body,h1,h2,p,dl,dd {margin:0}
+body,h1,h2,h3,p,dl,dd {margin:0}
 [hidden] {display:none!important}
 a {color:var(--accent); text-underline-offset:4px}
 a:hover {text-decoration-thickness:2px}
@@ -85,7 +102,7 @@ button,input,select {font:inherit; color:inherit; background:white; min-width:0}
 button,select,summary {cursor:pointer}
 .wrap {width:min(1160px,92%); margin:auto}
 header {background:linear-gradient(110deg,#101f37,#12374a); color:#fff; padding:22px 0 64px}
-nav,.hero,.stats,.legend,.toolbar,.tabs,.results,.brand,footer {display:flex; align-items:center; gap:20px}
+nav,.hero,.stats,.legend,.tabs,.results,.brand,footer {display:flex; align-items:center; gap:20px}
 nav {font-size:.9rem; color:#d0e1ea}
 nav a {color:inherit; text-decoration:none}
 nav a:hover {text-decoration:underline}
@@ -110,9 +127,20 @@ h1 {font-size:clamp(1.67rem,3vw,2.48rem); letter-spacing:-.045em; line-height:1.
 .legend b {color:white; font-size:.93rem; margin-left:4px}
 main.wrap {margin-top:-32px}
 .panel,.list {background:white; border:1px solid var(--rule); border-radius:14px; box-shadow:0 4px 15px #16314508}
-#progress {display:grid; grid-template-columns:.8fr 1fr 1fr; gap:32px; align-items:center;
-  padding:20px 24px; margin-bottom:16px}
+#progress {padding:20px 24px; margin-bottom:16px}
+.overview {display:grid; grid-template-columns:.8fr 1fr 1fr; gap:32px; align-items:center}
 #progress p {font-size:.86rem; color:var(--muted); margin-top:4px}
+.products {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:16px}
+.products article {padding:12px 14px; background:#f6f9fb; border:1px solid var(--rule); border-radius:9px}
+.products h3 {font-size:1rem; line-height:1.3}
+.product-head,.products p {display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px 8px}
+.products b {color:var(--ink)}
+#progress .states {border-top:1px solid var(--rule); margin-top:8px; padding-top:8px; font-size:.82rem}
+[data-pending] {padding:5px 9px; border-radius:6px; color:var(--accent); background:#def3ef; font-size:.85rem}
+[data-pending]:enabled:after {content:' →'}
+[data-pending]:enabled:hover {color:white; background:var(--accent)}
+[data-pending]:disabled {cursor:default; color:var(--muted); background:transparent; padding:0}
+#pending {margin-left:6px}
 .metric {--fill:var(--accent); min-width:0}
 .metric:last-child {--fill:#3464a7}
 .metric div,.metric p {display:flex; justify-content:space-between; align-items:baseline; gap:4px; flex-wrap:wrap}
@@ -128,9 +156,9 @@ button {border:none; font-weight:600}
 .tabs span {display:inline-block; padding:1px 8px; font-size:.85rem; margin-left:6px; border-radius:12px; background:#edf1f5}
 .tabs [aria-pressed=true] {color:var(--accent); border-color:var(--accent)}
 .tabs [aria-pressed=true] span {color:white; background:var(--accent)}
-.toolbar {padding:18px 24px 21px; align-items:end; gap:16px}
-label {display:grid; gap:5px; color:var(--muted); font-size:.85rem; font-weight:600; min-width:0; flex:1}
-label:first-child {flex:2.4}
+.toolbar {padding:18px 24px 21px; align-items:end; gap:12px; display:grid;
+  grid-template-columns:1.55fr 1.5fr 1fr .95fr 1.05fr auto}
+label {display:grid; gap:5px; color:var(--muted); font-size:.85rem; font-weight:600; min-width:0}
 input,select,#reset {height:43px; padding:0 12px; border-radius:8px; border:1px solid #c8d3dd; width:100%;
   color:var(--ink); font-size:.96rem; font-weight:400}
 input::placeholder {color:#607285}
@@ -179,6 +207,8 @@ small,.title {display:block; margin-top:4px; font-size:.84rem; color:var(--muted
 .review {border-top:1px solid var(--rule); padding-top:12px}
 .review dt {color:var(--accent); font-weight:600}
 .review a {display:block; margin-top:4px}
+.handoff {color:var(--muted); font-size:.87rem}
+.pair-label {display:block; color:var(--accent); font-weight:600; font-size:.85rem}
 dl {display:grid; grid-template-columns:5.3em 1fr; gap:6px; margin-top:10px; font-size:.88rem}
 dt,footer {color:var(--muted)}
 #empty {text-align:center; padding:40px 12px}
@@ -186,18 +216,21 @@ footer {padding:24px 0 40px; align-items:start; font-size:.86rem}
 footer a {flex-shrink:0}
 @media screen and (max-width:1050px) {
   .columns,summary {grid-template-columns:78px 145px 1fr repeat(2,128px) 12px; gap:12px; padding-inline:16px}
-  .toolbar {gap:10px}
-  label:first-child {flex:1.7}
+  .toolbar {grid-template-columns:repeat(3,minmax(0,1fr)) auto; gap:10px}
+  label:nth-child(-n+2) {grid-column:span 2}
+  .products {grid-template-columns:1fr; gap:8px}
+  .products article {display:grid; grid-template-columns:1fr 1fr; gap:0 24px; padding:10px 12px}
+  .product-head {grid-row:span 2}
+  #progress .states {margin-top:4px; padding-top:4px}
   .chart {width:46%}
 }
 @media screen and (max-width:900px) {
   .hero {display:block; margin-top:24px}
   .chart {width:auto; margin-top:22px}
   .tabs {justify-content:space-around; gap:4px; padding:0 8px}
-  #progress {grid-template-columns:1fr 1fr; gap:16px; padding:16px}
-  #progress > div:first-child {grid-column:1/-1}
-  .toolbar {display:grid; grid-template-columns:repeat(3,1fr) auto; padding:16px}
-  label:first-child {grid-column:1/-1}
+  #progress,.toolbar {padding:16px}
+  .overview {grid-template-columns:1fr 1fr; gap:16px}
+  .overview > div:first-child {grid-column:1/-1}
   .columns {display:none}
   .list {overflow:clip}
   .record {border-top:none; border-bottom:1px solid var(--rule)}
@@ -224,7 +257,8 @@ footer a {flex-shrink:0}
   .tabs button {padding:10px 0 8px}
   .toolbar {grid-template-columns:1fr 1fr; padding:12px}
   input,select {padding-inline:6px; font-size:16px}
-  #progress {grid-template-columns:1fr; gap:12px}
+  .overview {grid-template-columns:1fr; gap:12px}
+  .products article {display:block}
   footer,.results {display:grid; gap:6px}
   .compare section {padding:10px}
 }
@@ -270,11 +304,13 @@ footer a {flex-shrink:0}
 
 SCRIPT = """
 const byId = id => document.getElementById(id);
-const search = byId('search'), line = byId('line'), severity = byId('severity'), statusFilter = byId('status');
+const search = byId('search'), product = byId('product'), line = byId('line');
+const severity = byId('severity'), statusFilter = byId('status');
 const tabs = document.querySelectorAll('.tabs button');
 const rows = Array.from(document.querySelectorAll('.record'), row => ({
   row, scope: row.dataset.scope, lines: row.dataset.lines.split(' '), text: row.textContent.toLowerCase(),
-  reviews: Array.from(row.querySelectorAll('.decision[data-status]'), item => item.dataset)
+  reviews: Array.from(row.querySelectorAll('.decision[data-status]'), item => item.dataset),
+  labels: row.querySelectorAll('.pair-label')
 }));
 const grades = document.querySelectorAll('#distribution b');
 const states = Array.from(statusFilter.options).slice(1);
@@ -282,6 +318,7 @@ let scope = document.querySelector('.tabs [aria-pressed=true]').dataset.scope;
 function filter(all = false) {
   const selected = all ? 'all' : scope;
   const runtime = all ? '' : line.value, state = all ? '' : statusFilter.value;
+  const project = all ? '' : product.value;
   const level = all ? '' : severity.value, term = all ? '' : search.value.trim();
   const query = term.toLowerCase();
   const counts = {all: 0, core: 0, other: 0, prior: 0};
@@ -290,7 +327,8 @@ function filter(all = false) {
   const matchesReview = review => (!runtime || review.line === runtime) && (!state || review.status === state);
   for (const item of rows) {
     const grade = item.row.dataset.severity;
-    const match = (!runtime || item.lines.includes(runtime)) && (!level || grade === level) &&
+    const match = (!project || item.row.dataset.product === project) &&
+      (!runtime || item.lines.includes(runtime)) && (!level || grade === level) &&
       (!state || item.reviews.some(matchesReview)) && item.text.includes(query);
     if (match) {
       counts.all++;
@@ -299,6 +337,11 @@ function filter(all = false) {
     item.row.hidden = !match || (selected !== 'all' && selected !== item.scope);
     if (item.row.hidden) continue;
     distribution[grade] = (distribution[grade] || 0) + 1;
+    for (const label of item.labels) {
+      const target = item.reviews.some(r => r.line === label.parentElement.dataset.line && matchesReview(r));
+      const text = target ? '검토 대상' : '비교용';
+      if (label.textContent !== text) label.textContent = text;
+    }
     for (const review of item.reviews) {
       if (!matchesReview(review)) continue;
       pairs++;
@@ -314,19 +357,31 @@ function filter(all = false) {
   byId('matched').textContent = '핵심 후보 · 계열별 ' + pairs + '건' +
     (pairs ? ' (' + breakdown.join(' · ') + ')' : '');
   const category = document.querySelector('.tabs [aria-pressed=true]').dataset.label;
-  byId('criteria').textContent = '구분 ' + category + ' · 실행환경 ' + (runtime || '전체') +
+  byId('criteria').textContent = '구분 ' + category + ' · 제품 ' + (project || '전체') +
+    ' · 실행환경 ' + (runtime || '전체') +
     ' · 등급 ' + (level || '전체') + ' · 검토 상태 ' + (state ? statusFilter.selectedOptions[0].label : '전체') +
     (term ? ' · 검색 “' + term + '”' : '');
   byId('count').textContent = counts[selected] + '건';
   byId('empty').hidden = counts[selected] !== 0;
-  byId('print-all').hidden = selected === 'all' && !runtime && !state && !level && !term;
+  byId('print-all').hidden = selected === 'all' && !project && !runtime && !state && !level && !term;
 }
 for (const tab of tabs) tab.addEventListener('click', () => { scope = tab.dataset.scope; filter(); });
-byId('reset').addEventListener('click', () => {
-  scope = 'all';
-  search.value = line.value = severity.value = statusFilter.value = '';
+function reset(pendingProduct) {
+  const pending = pendingProduct !== undefined;
+  scope = pending ? 'core' : 'all';
+  product.value = pendingProduct || '';
+  statusFilter.value = pending ? 'pending' : '';
+  search.value = line.value = severity.value = '';
   filter();
-});
+}
+byId('reset').addEventListener('click', () => reset());
+for (const button of document.querySelectorAll('[data-pending]')) {
+  button.disabled = false;
+  button.addEventListener('click', () => {
+    reset(button.dataset.pending);
+    product.focus();
+  });
+}
 byId('filters').addEventListener('input', () => filter());
 let printAll = false;
 const expanded = [];
@@ -357,7 +412,30 @@ def link(url, label):
     return f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{escape(label)} ↗</a>'
 
 
-def progress_panel(counts, unique):
+def pending_button(count, product=""):
+    if not count:
+        return '<span>대기 0건</span>'
+    attrs = 'id="pending" ' if not product else ''
+    label = f"{product or '전체 핵심 후보'} 대기 {count}건 보기 · 다른 조건 초기화"
+    return (f'<button {attrs}data-pending="{escape(product)}" disabled aria-controls="filters" '
+            f'aria-label="{escape(label)}" title="{escape(label)}">대기 {count}건</button>')
+
+
+def product_card(product, counts):
+    lines = ''.join(f'<span>{line} <b>{counts[line]}건</b></span>' for line in catalog.LINES)
+    states = ''.join(f'<span>{label} <b>{counts[key]}</b></span>'
+                     for key, label in STATUSES.items() if key != "pending")
+    return f'''<article data-product="{escape(product)}">
+        <div class="product-head">
+          <div><h3>{escape(product)}</h3><p>고유 CVE {counts["unique"]}개 · 계열별 {counts["total"]}건</p></div>
+          {pending_button(counts["pending"], product)}
+        </div>
+        <p>{lines}</p>
+        <p class="states">{states}</p>
+      </article>'''
+
+
+def progress_panel(counts, products):
     totals = counts[None]
     total = totals["total"]
     if not total:
@@ -372,17 +450,21 @@ def progress_panel(counts, unique):
       <p>{split}</p>
     </div>''')
     return f'''<section class="panel" id="progress" aria-labelledby="progress-title">
-    <div><h2 id="progress-title">핵심 후보 검토 현황</h2>
-      <p>전체 {unique}개 CVE · 계열별 합계 {total}건</p>
-      <p>상태 기록 {total - totals["pending"]}건 · 대기 {totals["pending"]}건</p></div>
-    {''.join(metrics)}
+    <div class="overview">
+      <div><h2 id="progress-title">핵심 후보 검토 현황</h2>
+        <p>전체 {totals["unique"]}개 CVE · 계열별 합계 {total}건</p>
+        <p>상태 기록 {total - totals["pending"]}건 {pending_button(totals["pending"])}</p></div>
+      {''.join(metrics)}
+    </div>
+    <div class="products">{''.join(product_card(name, product) for name, product in products.items())}</div>
   </section>'''
 
 
 def review_detail(note, decision):
-    reason = ""
+    reason = '<dt>검토 상태</dt><dd>대기 · 담당자 상태 기록 없음</dd>'
     if decision:
-        reason = f'''<dt>상태 사유</dt><dd>{escape(decision["reason"])}
+        reason = f'''<dt>검토 상태</dt><dd>{STATUSES[decision["state"]]}</dd>
+            <dt>상태 사유</dt><dd>{escape(decision["reason"])}
             {link(decision["source"], "검토 근거")}</dd>'''
     return f'''<dl class="review">
             <dt>사용 조건</dt><dd>{escape(note["condition"])}</dd>
@@ -392,6 +474,12 @@ def review_detail(note, decision):
 
 def record(row, scope, lines, notes, decisions):
     summaries, evidence = [], []
+    product = row["project"]
+    handoff = pair_label = ""
+    if scope == "core":
+        handoff = (f'<p class="handoff">추천 역할 · {escape(review_queue.ROLES[product])} · '
+                   f'조건표 reviews/{reviews.PRODUCTS[product]}.csv · 상태 reviews/decisions.csv</p>')
+        pair_label = '<span class="pair-label"></span>'
     for line, suffix in catalog.LINES.items():
         decision, version, modules, interval, fixes, source = (row[f"{key}_{suffix}"] for key in catalog.LINE_FIELDS)
         status_attr = badge = detail = ""
@@ -406,16 +494,16 @@ def record(row, scope, lines, notes, decisions):
           <strong>{line}</strong> <b>{escape(decision)}</b>
           <small>{escape(version) or '기준 버전 미기록'}</small>{badge}</span>''')
         fields = (("대조 모듈", modules), ("권고 범위", interval), ("계열 수정판", fixes))
-        evidence.append(f'''<section data-line="{line}">{link(source, '버전 근거')}<b>{line} · {escape(version) or '기준 버전 미기록'}</b>
+        evidence.append(f'''<section data-line="{line}">{link(source, '버전 근거')}{pair_label}<b>{line} · {escape(version) or '기준 버전 미기록'}</b>
           <dl>{''.join(f'<dt>{name}</dt><dd>{escape(value) or "미기록"}</dd>' for name, value in fields)}</dl>
           {detail}</section>''')
     severity = escape(row["severity"])
     context = f'<p>확인 조건 · {escape(row["notes"])}</p>' if row["notes"] else ''
-    return f'''<details class="record" data-scope="{scope}" data-severity="{severity}" data-lines="{escape(' '.join(lines))}">
+    return f'''<details class="record" data-scope="{scope}" data-product="{escape(product)}" data-severity="{severity}" data-lines="{escape(' '.join(lines))}">
       <summary>
         <span class="category"><span class="grade {severity}">{severity}</span> <small>{SCOPES[scope]}</small></span>
         <span class="id"><b class="cve">{escape(row['cve'])}</b> <small>{escape(row['published'])}</small></span>
-        <span class="subject"><b>{escape(row['project'])}</b> <span class="title" lang="en">{escape(row['title'])}</span></span>
+        <span class="subject"><b>{escape(product)}</b> <span class="title" lang="en">{escape(row['title'])}</span></span>
         {''.join(summaries)}
       </summary>
       <div class="evidence">
@@ -423,17 +511,18 @@ def record(row, scope, lines, notes, decisions):
         {context}
         <p>대표 좌표 · {escape(row['artifacts'])}</p>
         <p>공개 수정판 참고 (다른 계열 포함) · {escape(row['oss_fixes']) or '미기록'}</p>
+        {handoff}
         <div class="compare">{''.join(evidence)}</div>
       </div>
     </details>'''
 
 
 def options(labels, selected):
-    return ''.join(f'<option value="{value}"{" selected" if value == selected else ""}>{label}</option>'
+    return ''.join(f'<option value="{escape(value)}"{" selected" if value == selected else ""}>{escape(label)}</option>'
                    for value, label in labels.items())
 
 
-def dashboard(current, previous, notes, decisions, *, scope="all", line="", severity="", status="", search=""):
+def dashboard(current, previous, notes, decisions, *, scope="all", product="", line="", severity="", status="", search=""):
     groups = classify(current, previous)
     by_line = {line: classify(current, previous, line) for line in catalog.LINES}
     grades = Counter(r["severity"] for r in current)
@@ -442,6 +531,8 @@ def dashboard(current, previous, notes, decisions, *, scope="all", line="", seve
     legend = ''.join(f'<span class="{s}">{s} <b>{grades[s]}</b></span>' for s in catalog.SEVERITIES)
     tabs = ''.join(f'<button data-scope="{key}" data-label="{label}" aria-pressed="{str(key == scope).lower()}">'
                    f'{label} <span></span></button>' for key, label in SCOPES.items())
+    projects = sorted({row["project"] for rows in (current, previous) for row in rows})
+    products = options({name: name for name in projects}, product)
     lines = options({key: key for key in catalog.LINES}, line)
     levels = options({key: key for key in catalog.SEVERITIES}, severity)
     statuses = options(STATUSES, status)
@@ -475,11 +566,12 @@ def dashboard(current, previous, notes, decisions, *, scope="all", line="", seve
   </div>
 </div></header>
 <main class="wrap" id="top">
-  {progress_panel(review_counts(current, notes, decisions), sum(scope == 'core' for scope in groups.values()))}
+  {progress_panel(*review_counts(current, notes, decisions))}
   <div class="panel" id="filters" hidden>
     <div class="tabs" role="group" aria-label="검토 구분">{tabs}</div>
     <div class="toolbar">
       <label>검색<input type="search" id="search" value="{escape(search)}" placeholder="CVE 번호, 제품, 제목, 모듈" autocomplete="off"></label>
+      <label>제품<select id="product"><option value="">전체</option>{products}</select></label>
       <label>실행환경<select id="line"><option value="">전체</option>{lines}</select></label>
       <label>Spring 등급<select id="severity"><option value="">전체</option>{levels}</select></label>
       <label>검토 상태 · 핵심 후보<select id="status"><option value="">전체</option>{statuses}</select></label>
@@ -489,9 +581,9 @@ def dashboard(current, previous, notes, decisions, *, scope="all", line="", seve
   <noscript>검색과 필터는 자바스크립트를 켜면 사용할 수 있습니다.</noscript>
   <div class="results">
     <div>
-      <h2>검토 목록 <span id="count" role="status">{len(groups)}건</span></h2>
+      <h2>검토 목록 · 고유 CVE <span id="count" role="status">{len(groups)}건</span></h2>
       <span id="distribution" hidden>{distribution}</span>
-      <p id="matched"></p>
+      <p id="matched" role="status"></p>
       <p id="criteria"></p>
       <p class="print-note">핵심 후보는 기존 BOM과 대조한 권고입니다. 검토 완료는 문서 검토를 뜻하며 패치 적용을 의미하지 않습니다.
       미기록은 안전 판정이 아닙니다. 이전 재검토는 {catalog.NOTICE} 공지일까지 공개된 권고 중 일부입니다.</p>

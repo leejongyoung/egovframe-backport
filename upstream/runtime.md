@@ -1,6 +1,6 @@
 # 공식 실행환경 소스와 배포 기준 구분하기
 
-2026-12-29에 [공식 실행환경 저장소](https://github.com/eGovFramework/egovframe-runtime)의 기본 브랜치 `main`을 조회했습니다. [README 변경안](../contribution/readme-change.md)은 **`main`의 원문**과 대조하고, 배포 버전을 재현할 때는 해당 **Final 태그가 가리킨 커밋**을 사용합니다. 아래 버전은 각 커밋의 루트 `pom.xml`에 적힌 프로젝트 버전과 `spring.framework.version`입니다. 개별 애플리케이션이 실제로 선택한 의존성 버전은 아닙니다.
+2026-12-29 KST에 [공식 저장소의 기본 브랜치](https://api.github.com/repos/eGovFramework/egovframe-runtime)와 [브랜치 목록](https://api.github.com/repos/eGovFramework/egovframe-runtime/branches?per_page=100)을 조회했습니다. [README 변경안](../contribution/readme-change.md)은 **`main`의 고정 원문**과 대조하고, 정식 배포 버전을 재현할 때는 해당 **Final 태그가 가리킨 커밋**을 사용합니다. 아래 버전은 각 커밋의 루트 `pom.xml`에 적힌 프로젝트 버전과 `spring.framework.version`입니다. 개별 애플리케이션이 실제로 선택한 의존성 버전은 아닙니다.
 
 | 기준 | 커밋 | 프로젝트 | Spring Framework |
 |---|---|---|---|
@@ -10,7 +10,28 @@
 | `v5.0.2-Final` | [8f47a567ec4a8d3969f423c195115648cf562ae0](https://github.com/eGovFramework/egovframe-runtime/blob/8f47a567ec4a8d3969f423c195115648cf562ae0/pom.xml) | 5.0.2 | 6.2.11 |
 | `4.3.x` = `v4.3.2-Final` | [34c80d0f2c1dd6aaa491481e27a9961fa7222fb9](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/pom.xml) | 4.3.2 | 5.3.39-egov.2 |
 
-`main`과 `5.1.x`는 커밋이 다르지만 전체 파일 트리 ID가 `e243504ce9e6cde056ee5866a3275cf84ab685c1`로 같습니다. `5.1.0`이라는 POM 값만으로 정식 배포를 뜻하지 않습니다. 반대로 `5.0.x`와 `v5.0.2-Final`은 240개 파일이 다릅니다. 실행환경 태그를 웹 예제의 릴리스나 [센터 빌드의 개별 소스 JAR](pairing.md)과 같은 기준으로 간주하지 마세요.
+## 기본 브랜치에 새로 반영된 내용
+
+- [현재 `main` HEAD](https://api.github.com/repos/eGovFramework/egovframe-runtime/branches/main)는 [기록한 `89b47b26`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/commits/89b47b26edfc57d2033fe04412ddd9e45960fd31)과 같은 커밋입니다. [Beta-2 `617153f5`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/commits/617153f5854ed707b93a3783f2b95743035460b1)와는 커밋이 다르지만 [전체 트리 `e243504ce9e6cde056ee5866a3275cf84ab685c1`](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/trees/e243504ce9e6cde056ee5866a3275cf84ab685c1?recursive=1)가 같습니다. **두 기준 모두 변경 파일 0개, 변경 모듈 0개**입니다. 루트와 하위 모듈 33곳의 POM·README, `LICENSE`, 이슈·PR 양식도 그대로입니다.
+- [Beta-2에서 `main`까지의 이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/compare/617153f5854ed707b93a3783f2b95743035460b1...89b47b26edfc57d2033fe04412ddd9e45960fd31)은 `diverged`입니다. `main`에만 1개, Beta-2에만 3개 커밋이 있습니다. [세 점 비교](https://docs.github.com/en/pull-requests/reference/branches#three-dot-and-two-dot-git-diff-comparisons)의 파일 목록은 공통 조상 `b7272f25`부터의 차이입니다. 여기에 나온 AI·Batch·Boot 등을 Beta-2 이후 변경으로 세지 않습니다.
+- [태그 13개](https://api.github.com/repos/eGovFramework/egovframe-runtime/tags?per_page=100)와 [공개 릴리스 13건](https://api.github.com/repos/eGovFramework/egovframe-runtime/releases?per_page=100)의 태그명이 일치합니다. 5.1 계열은 Beta와 Beta-2뿐이며 후속 태그나 Final은 없었습니다. [GitHub 최신 릴리스](https://api.github.com/repos/eGovFramework/egovframe-runtime/releases/latest)는 [v5.1.0 Beta 2](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)(2026-11-17 UTC)입니다. `prerelease: false`나 POM의 `5.1.0`만으로 정식 배포로 판단하지 않습니다.
+
+반대로 [5.0.x](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/trees/b7272f25550c9f4836ed901241ac72eec7b0cab1?recursive=1)와 [v5.0.2-Final](https://api.github.com/repos/eGovFramework/egovframe-runtime/git/trees/8f47a567ec4a8d3969f423c195115648cf562ae0?recursive=1)은 240개 파일이 다릅니다. 실행환경 태그를 웹 예제의 릴리스나 [센터 빌드의 개별 소스 JAR](pairing.md)과 같은 기준으로 간주하지 마세요.
+
+## 공개 API로 다시 대조하기
+
+저장소 루트에서 Python 3.12 이상으로 실행합니다. 매번 새 경로에 JSON을 보관합니다.
+
+```sh
+mkdir -p build/phase6/01
+dir=$(mktemp -d build/phase6/01/run-XXXXXXXX)
+python3 -m tools.runtime_watch --online > "$dir/runtime.json" && cat "$dir/runtime.json"
+```
+
+- `head`는 조회한 기본 브랜치·커밋·트리입니다. `drift`는 위 관측일과 비교한 기본 브랜치명·커밋·트리 변경, Beta-2 태그 이동, 태그와 공개 릴리스 각각의 추가·누락입니다. `tags`에는 커밋을, `releases`에는 공개 시각을 태그별로 기록합니다. 제목·게시일 이력은 [릴리스 관측](releases.md)에서 따로 비교합니다.
+- `changes`는 고정한 두 커밋의 공통 트리와 현재 트리가 다를 때만 양쪽 경로·객체 ID·파일 모드를 대조합니다. 경로 이동은 삭제와 추가로 표시합니다. `modules`는 변경 경로에서 가장 가까운 하위 `pom.xml`의 디렉터리이며 루트 POM 변경이 미치는 영향까지 추정하지 않습니다. `poms`와 `documents`(Markdown·AsciiDoc·reStructuredText, LICENSE·NOTICE, `docs/`와 이슈 양식)는 별도로 확인합니다.
+- `--online`은 인증 없이 GitHub 공개 API에 GET만 보냅니다. 성공은 `0`, `--strict`를 덧붙이면 `drift`에 차이가 있을 때 `1`입니다. 조회 실패·응답당 4 MiB 초과·잘린 트리·태그 또는 릴리스 100건 이상은 `2`로 중단합니다. 빈 출력은 변경 없음이 아닙니다.
+- 관측 결과로 기준 커밋·[배포 원장](../artifacts/releases.csv)·패치 원문 해시를 바꾸지 않습니다. 트리가 같아도 커밋이나 대상 브랜치가 바뀌면 원문과 제출 대상을 다시 확인하세요.
 
 ## 별도 디렉터리에 원문 받기
 

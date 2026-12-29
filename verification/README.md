@@ -9,7 +9,8 @@ Maven과 Gradle이 같은 [회귀 시험](regression.md)을 JUnit 4.13.2로 실�
 실행할 때마다 `build/verification/run-…/`을 새로 만들어 조합별 시험 XML과 로컬 클래스 경로를 분리한다. Maven은 빈 설정과 기본 `~/.m2/repository`를, Gradle은 프로젝트의 `build/verification/gradle` 캐시를 사용한다. 의존성이 없으면 공식 저장소에 접속한다. 첫 실패에서 중단하므로 이전 실행의 통과 결과가 새 보고서에 섞이지 않는다. 실행 중 같은 프로젝트에서 다른 `clean` 작업을 하지 않는다.
 
 - 기본 실행: 공통 시험의 결과와 실제 JVM을 [조합 보고서](matrix.md) `matrix.md`로 확인한다. 기준 JVM의 클래스 경로 SBOM과 [빌드 영수증](../artifacts/integrity.md)은 `sbom/`에 저장한다. 절대 경로가 포함된 자료는 공유하지 않는다.
-- `python3 -m tools.run_matrix --integrations`: 기준 JVM에서 [Tomcat 9·10.1](tomcat/README.md)과 [공식 예제의 렌더러](sample/README.md)도 실행한다. 이 모드의 결과는 [통합 보고서](summary.md) `summary.md`다. Tomcat은 루프백에 임시 포트를 열며, 렌더러 시험은 고정된 예제 파일을 GitHub에서 받는다.
+- `python3 -m tools.run_matrix --integrations`: 기준 JVM에서 [Tomcat 9·10.1](tomcat/README.md), [메모리 DB H2·HSQLDB](database/README.md)와 [공식 예제의 렌더러](sample/README.md)도 실행한다. 이 모드의 결과는 [통합 보고서](summary.md) `summary.md`다. Tomcat은 루프백에 임시 포트를 열며, 렌더러 시험은 고정된 예제 파일을 GitHub에서 받는다.
+- 두 모드 모두 공통 시험의 [Maven·Gradle 의존성 일치 여부](parity.md)를 마지막에 별도 확인한다. JUnit 보고서가 통과여도 이 대조가 실패하면 실행은 실패다.
 - [공식 웹 예제 전체 WAR 빌드](web-sample/README.md)는 예제 원본의 별도 의존성과 빌드 설정을 사용한다. 두 모드에 자동으로 포함되지 않는다.
 
 ## 실행

@@ -17,15 +17,16 @@
 
 | 작업 | 산출물 이름과 내용 |
 | --- | --- |
-| [Release evidence](../.github/workflows/evidence.yml) | `release-evidence` — 원본 대응·고지·빌드 정보 CSV, 소스·라이선스 근거 HTML |
-| [Upstream observations](../.github/workflows/upstream.yml) | `upstream-observations` — 릴리스·공지 목록, Maven 관측 ID와 영수증, 비교 자료 (30일) |
+| [Release evidence](../.github/workflows/evidence.yml) | `release-evidence` — 원본 대응·고지·빌드 정보와 재배포 검토표 CSV, 소스·라이선스 근거 HTML |
+| [Upstream observations](../.github/workflows/upstream.yml) | `upstream-observations` — 실행환경 트리·태그 대조, 릴리스·공지 목록, Maven 관측 ID와 영수증, 비교 자료 (30일) |
 | [정기 Java 검증](../verification/retention.md) | 성공한 예약 실행의 요약과 검증 SBOM·영수증, 출처와 SHA-256 (90일) |
-| [Java verification](../.github/workflows/verification.yml) | `line*-jdk*-*`, `tomcat-line*`, `sample-line*` — JUnit XML / `classpath-line*` — 검증 SBOM·영수증 / `verification-reports` — 요약·비교·[시점 ID](../sbom/history.md) Markdown |
-| [Catalog](../.github/workflows/catalog.yml) | `catalog-review` — 대시보드·담당자 검토 대기열·관리 SBOM·계열 비교. 검토용 ZIP은 대조 후 업로드하지 않는다. |
+| [Java verification](../.github/workflows/verification.yml) | `line*-jdk*-*` — JUnit 집계 필드와 의존성 대조용 `parity.json` / `tomcat-line*`, `database-line*`, `sample-line*` — JUnit 집계 필드 / `classpath-line*` — 검증 SBOM·영수증 / `verification-reports` — 요약·비교·[시점 ID](../sbom/history.md) Markdown |
+| [웹 예제 검증](../.github/workflows/web-sample.yml) | 임시 DB를 이용한 게시판 시험에 성공한 경우에만 화면을 담은 HTML. WAR·로그·캐시는 제외한다. |
+| [Catalog](../.github/workflows/catalog.yml) | `catalog-review` — 대시보드·계열별 검토 대기열·권고별 검토 범위·관리 SBOM·계열 비교. 검토용 ZIP은 대조 후 업로드하지 않는다. |
 | [Spring disclosure review](../.github/workflows/advisories.yml) | `spring-disclosure-review` — 검토 대기열 CSV |
 
 ## 외부에 무엇을 전달할 수 있나?
 
 [기여 절차](../CONTRIBUTING.md)에 따라 공개 원문 링크·좌표와 검토한 문서 제안, 비공식 시험의 범위·결과·한계만 선별한다. 원본은 다시 첨부하지 않고 제공처로 연결한다. CI 묶음, 원시 XML, 로그, 절대 경로 목록, 캐시, 소스·바이너리와 인증 정보는 전달하지 않는다. 해시 일치나 [고지 확인](../upstream/notices.md)은 재배포 허가가 아니다.
 
-세 회귀 시험 POM의 `maven.install.skip`·`maven.deploy.skip`은 `true`로 유지한다. [Gradle](../verification/build.gradle)에도 게시 플러그인이나 배포 자격 증명을 추가하지 않는다. [웹 예제 개발본](../verification/web-sample/README.md#개발본-510)의 실행환경 의존성만 별도 로컬 Maven 캐시에 설치하고 예제 WAR는 로컬 Tomcat에서만 실행한다. GitHub Releases·Packages나 공유 Maven 저장소에 올리지 않는다.
+회귀 시험 POM의 `maven.install.skip`·`maven.deploy.skip`은 `true`로 유지한다. [Gradle](../verification/build.gradle)에도 게시 플러그인이나 배포 자격 증명을 추가하지 않는다. [웹 예제 개발본](../verification/web-sample/README.md#개발본-510)의 실행환경 의존성은 센터에서 받은 파일과 로컬에서 만든 파일의 캐시를 분리한다. WAR는 해당 검증 환경의 루프백 Tomcat에서만 실행한다. GitHub Releases·Packages나 공유 Maven 저장소에 올리지 않는다.

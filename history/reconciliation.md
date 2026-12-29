@@ -28,3 +28,20 @@ python3 -m tools.reconcile --input build/faq.txt --emit-csv > build/faq.csv
 ```
 
 명령은 파일을 수정하지 않는다. `--emit-csv`는 대조 대신 실행환경·차수·제품·CVE·등급만 표준 출력으로 보낸다. 새 자료는 먼저 대조하고 근거와 차이를 검토한 뒤 반영한다. `--check`는 위 차이가 그대로면 성공하고, 차이가 사라지거나 새 불일치가 생기거나 건수가 맞지 않으면 1로 종료한다. 중복 키나 입력 형식 오류는 일반 대조에서도 실패한다.
+
+## 센터 본문이 바뀌었는지 확인하기
+
+2026-12-29 KST에 [공지 1972](https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1972)와 [FAQ 0944](https://www.egovframe.go.kr/home/faqinfo/faqinfoRead.do?menuNo=68&faqId=FAQ_0000000000000944)의 상세 목록을 각각 원장과 대조했다. 공지 97행(이전 조치 포함)과 FAQ 75행이 각 CSV와 일치했고, 위 Micrometer 차이는 그대로였다.
+
+```sh
+python3 -m tools.notice_drift --online
+python3 -m tools.notice_drift --html build/notice.html build/faq.html --strict
+```
+
+`--online`만 센터에 접속한다. `--html`은 공지와 FAQ 순으로 저장한 UTF-8 HTML 두 개를 읽는다. 두 방식 모두 원문이나 원장을 쓰지 않고 JSON을 표준 출력으로 보낸다. 문서 제목·조회수·설명 문구가 아니라 실행환경별 CVE의 추가·삭제와 차수·제품·등급 변경을 찾는다. 두 문서가 똑같이 바뀌어도 각 원장과의 차이가 남는다.
+
+- `notice.status`와 `faq.status`가 `unchanged`면 해당 원장과 일치한다. `changed`면 `changes`에서 원장(`ledger`)과 본문(`observed`)을 대조한다. `null`은 그쪽에 해당 행이 없다는 뜻이다.
+- 접속 차단, 본문 잘림, 목록 누락, 중복 키, 표기 건수와 상세 행 수 불일치 등은 `unknown`이다. 삭제로 세지 않고 해당 문서의 `error`를 남긴다.
+- `reviewed.status`는 5.1.0-Beta-2의 Micrometer 단독 행만 따로 본다. 기존 차이 유지 시 `retained`, 해소되거나 내용이 달라지면 `changed`, 한쪽이라도 확인하지 못하면 `unknown`이다.
+
+주간 관측은 변경·미확인도 결과로 남긴다. `--strict`를 붙이면 둘 중 하나라도 있으면 종료 코드 1을 반환한다. 정정 여부는 해당 원문에서 확인하고 원장은 자동 갱신하지 않는다.
