@@ -82,6 +82,50 @@ class RepeatBuildTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '재사용'):
             self.compare()
 
+    def compilation(self, source):
+        jar = self.jar(source, 'base')
+        module = jar.parent.parent
+        java = module / 'src/main/java/sample.java'
+        java.parent.mkdir(parents=True)
+        java.write_text('class sample {}')
+        classes = jar.parent / 'classes'
+        classes.mkdir()
+        (classes / 'sample.class').write_bytes(b'x')
+        status = jar.parent / 'maven-status/maven-compiler-plugin/compile/default-compile'
+        status.mkdir(parents=True)
+        (status / 'inputFiles.lst').write_text(f'{java}\n')
+        (status / 'createdFiles.lst').write_text('sample.class\n')
+        row, = repeat_build.selected(repeat_build.projects(source, repeat_build.sha256(source / 'pom.xml')), 'base')
+        return row, repeat_build.observe(source, row, set()), status
+
+    def test_copied_compiler_record_detected_even_for_byte_identical_jars(self):
+        _, _, first = self.compilation(self.left)
+        row, jar, second = self.compilation(self.right)
+        (second / 'inputFiles.lst').write_bytes((first / 'inputFiles.lst').read_bytes())
+        with self.assertRaisesRegex(ValueError, '컴파일 입력'):
+            repeat_build._compiler_outputs(self.right, row, jar)
+
+    def test_detects_shared_or_stale_classes_behind_distinct_jars(self):
+        self.compilation(self.left)
+        row, jar, _ = self.compilation(self.right)
+        name = 'base/target/classes/sample.class'
+        output = self.right / name
+        output.write_bytes(b'stale')
+        with self.assertRaisesRegex(ValueError, '기본 JAR 내용'):
+            repeat_build._compiler_outputs(self.right, row, jar)
+        output.unlink()
+        output.hardlink_to(self.left / name)
+        with self.assertRaisesRegex(ValueError, '독립 사본'):
+            repeat_build._compiler_outputs(self.right, row, jar)
+
+    def test_reactor_dependency_must_belong_to_same_run(self):
+        self.compilation(self.left)
+        row, _, status = self.compilation(self.right)
+        other = self.left / 'base/target/base-1.jar'
+        (status / 'dependencies.lst').write_text(f'classpath:{other}\t{other.stat().st_size}:1\n')
+        with self.assertRaisesRegex(ValueError, '다른 빌드'):
+            repeat_build._dependencies(self.right, [row])
+
     def test_mismatched_module_or_embedded_pom_is_not_comparable(self):
         self.jar(self.left, 'mvc', pom=b'<project/>')
         with self.assertRaisesRegex(ValueError, '내장 POM'):

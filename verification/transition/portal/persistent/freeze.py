@@ -1,23 +1,21 @@
 """백업 직후 또는 조회 전용 전환 뒤에 쓰기를 재개하고, 같은 WAR·DB 복원 근거를 재검사한다."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPException
 from itertools import product
 from pathlib import Path
 import re
 import secrets
 from subprocess import SubprocessError
-from tempfile import mkdtemp
 from time import monotonic_ns
 
-from tools import jdks, phase2, provenance
+from tools import phase2, provenance
 from tools.repeat_build import sha256
-from . import backup, engine, flow, outage, pause, resume, war
-from .run import ENGINES, binding, digest, read
+from . import backup, engine, flow, matrix, outage, pause, resume, war
+from .matrix import JDKS
+from .run import ENGINES, digest, read
 
 BASE = phase2.ROOT / 'build/phase15/freeze'
-JDKS = (21, 25)
 CUTS = ('backup', 'switch')
 MATRIX = tuple(product(JDKS, ENGINES, CUTS))
 
@@ -109,40 +107,12 @@ def collect(path, root, hashes):
 
 
 def verify(path, run):
-    try:
-        root = run.resolve(strict=True)
-        result = collect(path, root, binding(root))
-        if provenance.encode(read(path / 'receipt.json')) != provenance.encode(result):
-            raise ValueError('쓰기 중지·복귀 영수증과 재집계 불일치')
-        return result
-    except (OSError, KeyError, TypeError, IndexError) as exc:
-        raise ValueError(f'복귀 근거 누락 또는 형식 오류: {exc}') from exc
+    return matrix.verify(path, run, collect)
 
 
 def exercise(root, majors, names, cuts):
-    root = root.resolve(strict=True)
-    hashes = binding(root)
-    homes = {}
-    for major, _, jdk in jdks.discover(majors):
-        homes.setdefault(major, jdk)
-        if len(homes) == len(majors):
-            break
-    if missing := set(majors) - homes.keys():
-        raise ValueError(f'필요한 JDK 미확인: {sorted(missing)}')
-    BASE.mkdir(parents=True, exist_ok=True)
-    work = Path(mkdtemp(prefix='run-', dir=BASE))
-    print(work, flush=True)
-    # 각 DB에는 별도 네트워크·컨테이너를 쓴다. 동일 DB와 JVM을 공유하지 않는다.
-    with ThreadPoolExecutor(max_workers=len(names)) as pool:
-        for major in majors:
-            launches = war.prepare(root, work / str(major), homes[major], hashes)
-            for cut in cuts:
-                tasks = [pool.submit(trial, work, (major, name, cut), homes[major], launches, hashes) for name in names]
-                for task in tasks:
-                    task.result()
-    result = collect(work, root, hashes)
-    (work / 'receipt.json').write_bytes(provenance.encode(result))
-    return result
+    return matrix.exercise(root, majors, names, base=BASE, trial=trial, collect=collect,
+                           variants=tuple((cut,) for cut in cuts))
 
 
 def main(argv=None):

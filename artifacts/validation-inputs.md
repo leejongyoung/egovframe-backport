@@ -42,6 +42,35 @@
 
 센터 소스 JAR의 첫 줄에는 `ValidWhenLexer`, `ValidWhenParser`, `ValidWhenParserTokenTypes` 3개에 `ANTLR 2.7.5 (20050128)` 표시가 있다. `ValangParser`·상수·토큰 관리자 등 8개에는 JavaCC 생성 표시가 있고 보조 파일에 `Version 3.0`과 `Version 4.0`이 섞여 있다. 문법 파일이 Git에 있어도 POM에는 생성 실행이 없다. `FieldChecks.java` 자체도 Commons Logging·Validator, Spring `Errors`, `ValidWhenLexer`·`ValidWhenParser`를 가져온다. `import`만으로 의존성 버전과 실제 클래스패스를 정할 수 없다.
 
+## 같은 소스를 가리키는 클래스가 모두 일치하는가
+
+**센터와 `javac -g` 조립본의 `SourceFile` 대응은 같지만, Java 314개 중 연결된 클래스가 모두 일치한 것은 178개다.** 한 클래스도 일치하지 않은 Java는 132개, 일부만 일치한 Java는 4개다. [보관 조립본](../verification/runtime/validation/options.md)은 센터 소스 JAR의 생성 Java도 그대로 썼다. 문법에서 파서를 새로 생성한 결과가 아니다.
+
+| [소스 첫 줄](validation-sources.md) | Java별 클래스 일치 (전부 / 일부 / 없음) | 클래스 바이트 일치 / 불일치 |
+| --- | ---: | ---: |
+| ANTLR | 1 / 0 / 2 | 1 / 2 |
+| JavaCC | 3 / 1 / 4 | 4 / 7 |
+| 두 표시 없음 | 174 / 3 / 126 | 204 / 200 |
+| 합계 | 178 / 4 / 132 | 209 / 209 |
+
+센터와 PavLab은 클래스 418개가 경로·바이트까지 같다. 두 대조 후보 중 **209개는 PavLab과 조립본 모두**, 나머지 **209개는 PavLab만** 센터와 같다. 그러나 같은 Java에 연결된 클래스 전부를 한 묶음으로 보면 조립본만으로 일치하는 것은 **203개**다. 부분 일치 4개 묶음에 속한 클래스 43개 중 6개가 같고 37개가 다르기 때문이다. 클래스별 선별 복사나 서로 다른 소스·생성물의 혼합을 증명하지 않는다. 센터가 사용한 원본 개정판과 명령은 여전히 미확인(**HOLD**)이다.
+
+먼저 확인할 차이는 다음과 같다. 방향은 센터 → 조립본이다.
+
+- **MVC에서 쓰는 `FieldChecks`**: [지역변수 관련 상수 풀 항목 차이](../verification/runtime/validation/options.md)가 있다. 실제 소스 변경분과 컴파일러·디버그 옵션을 확인한다. 이 차이만으로 로직 변경을 단정하지 않는다.
+- **ANTLR**: `ValidWhenLexer`는 상수 풀 배치, `ValidWhenParser`는 지역변수 관련 항목이 다르고 `ValidWhenParserTokenTypes`는 같다. `ValidWhenParser.g`의 개정판과 헤더의 2.7.5에 해당하는 실제 도구·옵션 및 생성 후 수정 여부가 필요하다.
+- **JavaCC**: `ValangParser.java`를 가리키는 4개 중 `$JJCalls`만 같다. 본체는 `InnerClasses` 순서, `$1`·`$LookaheadSuccess`는 상수 풀 항목이 다르다. `JavaCharStream`은 디버그 표가 다르다. `valang.jj`의 생성 명령과 보조 파일 재사용 내역을 별도로 확인한다. 같은 패키지(`same-package`)라는 단서나 보조 파일의 버전으로 파서 생성기를 확정하지 않는다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m tools.validation_inputs \
+  --source build/phase9/05/original/source43 --repository build/phase7/center \
+  --historical build/phase9/01 --assembly build/phase9/03 --entries |
+  jq '.class_input_gaps | {by_header, by_source_match, first_differences,
+       partial: [.by_source | to_entries[] | select(.value.javac_match == "partial") | .key]}'
+```
+
+`--assembly`는 `--historical`과 함께 사용한다. [복원 기록](../verification/runtime/recovery/module-results.json)에 고정한 조립 JAR과 `receipt.json`, 영수증의 입력 및 클래스 경로·major, [공개 트리와 센터 소스](validation-sources.md)를 대조한다. 양쪽 클래스의 패키지와 `SourceFile` 대응이 다르면 합산하지 않고 실패한다. `first_differences`는 각 표시별·부분 일치별 첫 차이와 MVC 소비 지점을 보여 준다. `--entries`를 붙이면 `by_source`에 클래스별 센터 `sha256`, `javac_sha256` 및 [대표 차이](../verification/runtime/validation/options.md)(`difference`, 동일하면 `null`)도 나온다. 별도 빌드나 다운로드를 하지 않는다.
+
 ## 마지막에 어느 리소스를 덮어썼는가
 
 **네 후보 중 Git을 마지막에 적용한 16가지 순서만 센터 기본 JAR과 10/10 일치한다.** Git 단독도 포함되므로 먼저 다른 파일을 복사했는지, 복사했다면 어느 순서였는지는 알 수 없다. 기본 JAR은 정답 대조에만 쓰고 입력 후보에서 제외했다.

@@ -1,3 +1,4 @@
+import os
 import unittest
 from pathlib import Path
 from struct import pack
@@ -10,6 +11,49 @@ from tools import mvc_delta as mvc, validation_delta as delta
 def java8(**options):
     raw = fixture(**options)
     return raw[:6] + pack('>H', 52) + raw[8:]
+
+
+class FieldChecksTrialTest(unittest.TestCase):
+    def test_fallback_requires_empty_first_jar_and_actual_second_load_for_this_output(self):
+        git = '/git/validation.jar'
+        center = '/center/validation.jar'
+        options = ['-classpath', os.pathsep.join((git, center)), '-d', '/fallback/classes', '/mvc/RteFieldChecks.java']
+        loaded = f'[loading ZipFileIndexFileObject[{center}({mvc.priority.MEMBER})]]'
+        log = (f'[search path for class files: /jdk/rt.jar,{git},{center}]\n'
+               '[parsing started RegularFileObject[/mvc/RteFieldChecks.java]]\n'
+               f'{loaded}\n[wrote RegularFileObject[{Path("/fallback/classes/RteFieldChecks.class")}]]\n')
+
+        def selection(text):
+            return mvc.trial_trace(text, options, ['RteFieldChecks.class'], git_first=True)
+
+        self.assertEqual(loaded, selection(log))
+        for stale in (log.replace(git + ',', ''), log.replace(loaded, loaded.replace(center, git)),
+                      log.replace(loaded, loaded.replace('/center/', '/subset/')),
+                      log.replace('fallback', 'center'), log.replace('/mvc/', '/other-mvc/')):
+            with self.subTest(stale=stale), self.assertRaises(ValueError):
+                selection(stale)
+        with self.assertRaises(ValueError):
+            mvc.trial_trace(log.partition('[wrote')[0], options, [], git_first=True)
+
+    def test_failed_reactor_with_a_supplement_or_stale_mvc_is_not_the_original(self):
+        original = {'build': 'FAILURE', 'exit': 1, 'mvc': None, 'selection': ['-pl', ':' + mvc.MVC, '-am'],
+                    'validation': {'kind': 'git', 'classes': 0}}
+        receipt = {'commit': mvc.recovery43.COMMIT, 'mvc_main_sha256': mvc.mvc43.MAIN_SHA256,
+                   'decision': 'HOLD', 'runs': {'original': original}}
+        with TemporaryDirectory() as directory:
+            work = Path(directory)
+            for changed in ({'validation': {'kind': 'git', 'classes': 5}},
+                            {'validation': {'kind': 'center', 'classes': 0}},
+                            {'selection': ['-pl', ':' + mvc.MVC]}):
+                receipt['runs']['original'] = original | changed
+                with self.subTest(changed=changed), self.assertRaises(ValueError):
+                    list(mvc.read_run(work, None, {}, receipt))
+            receipt['runs']['original'] = original
+            jar = work / 'original/source43' / mvc.mvc43.MODULE / 'target' / mvc.mvc43.JAR
+            jar.parent.mkdir(parents=True)
+            jar.touch()
+            with self.assertRaises(ValueError):
+                list(mvc.read_run(work, None, {}, receipt))
 
 
 class MvcDeltaTest(unittest.TestCase):

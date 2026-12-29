@@ -10,11 +10,11 @@ from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 from verification.transition.portal import rollback, run as portal_run
-from verification.transition.portal.persistent import freeze
+from verification.transition.portal.persistent import freeze, live
 from verification.transition.starters import run as starter_run
 
-from . import (candidate, catalog, native_compare, phase2, phase9_report, reactor43, report,
-               review_packet, runtime43_tests)
+from . import (candidate, catalog, compatibility_matrix, native_compare, phase2, phase9_report, quality_panel,
+               reactor43, recovery_view, report, reproduction_view, review_packet, runtime43_tests)
 
 
 STYLE = '''
@@ -437,38 +437,24 @@ def persistence_comparison(proof):
 이 조건을 충족해도 두 계열과 egov.3의 후보 진입은 보류입니다.</p>'''
 
 
-CUT_LABELS = {'backup': '백업 직후', 'switch': '조회 전용 전환 후'}
-
-
 def seconds(ns):
     whole, fraction = divmod(ns, 1_000_000_000)
     return f'{whole}.{fraction:09d}'.rstrip('0').rstrip('.') + '초'
 
 
-def freeze_comparison(proof):
+def freeze_comparison(assessment):
+    proof = assessment.freeze
     if proof is None:
         return '''<p class="guide"><span class="badge neutral">미대조</span>
 <code>--freeze-run</code> 입력 없음 · 기존 DB 전환·복원만으로는 쓰기 중지 중의 복귀를 확인할 수 없습니다.</p>'''
-    trials = {(row['jdk'], row['engine'], row['cut']): row for row in proof['trials']}
-    cards = []
-    for jdk in freeze.JDKS:
-        groups = []
-        for engine in freeze.ENGINES:
-            rows = []
-            for cut in freeze.CUTS:
-                trial = trials.get((jdk, engine, cut))
-                result = ('<span class="badge hold">미대조</span>' if trial is None else
-                          f'복귀 확인 · {seconds(trial["recovery_ns"])}')
-                rows.append(metric(CUT_LABELS[cut], result))
-            groups.append(f'<h4>{candidate.DB_LABELS[engine]}</h4><dl>{"".join(rows)}</dl>')
-        cards.append(f'<article><h3>JDK {jdk}</h3>{"".join(groups)}</article>')
+    trials = proof['trials']
 
     def span(field):
-        times = [row[field] for row in trials.values()]
+        times = [row[field] for row in trials]
         return f'{seconds(min(times))} ~ {seconds(max(times))}'
 
-    lost = sum(row['lost'] for row in trials.values())
-    duplicates = sum(row['duplicates'] for row in trials.values())
+    lost = sum(row['lost'] for row in trials)
+    duplicates = sum(row['duplicates'] for row in trials)
     missing = len(freeze.MATRIX) - len(trials)
     state = '전체 대조' if proof['complete'] else f'일부만 대조 · 미대조 {missing}개'
     return f'''<p><span class="badge hold">후보 보류 · HOLD</span>
@@ -478,9 +464,35 @@ Beta-2 · 복귀 확인 {len(trials)}/{len(freeze.MATRIX)}조합 · {state}</p>
 <p class="guide">확인한 조합의 복구 시간 {span('recovery_ns')} · 쓰기 중지 시간 {span('window_ns')}<br>
 복원 직후 손실 {lost}건 · 중복 {duplicates}건 (신청·첨부·감사 기록)</p>
 <p class="guide">아래 시간은 복원 시작부터 기준 WAR 준비까지입니다. 쓰기 중지 시간은 백업 전 중지부터 같은 시점까지입니다.</p>
-<div class="grid">{''.join(cards)}</div>
+{recovery_view.render(assessment)}
 <p class="guide">미대조는 성공도 실패도 아닙니다. 다른 시험의 실패·건너뜀이나 승인 보류는 해소되지 않습니다.
 <a href="#holds">남은 사유</a> · <a href="#native">OS별 실패</a> · <a href="#tests">4.3.2 별도 시험</a></p>'''
+
+
+def live_comparison(proof):
+    if proof is None:
+        return '''<p class="guide"><span class="badge neutral">미대조</span>
+<code>--live-run</code> 입력 없음 · 백업 복원 시험으로 이행판에서 승인한 업무의 보존을 판단하지 않습니다.</p>'''
+    trials = proof['trials']
+    cards = []
+    for row in trials:
+        items = []
+        for name, label in (('blue', '기준판'), ('green', '이행판')):
+            stats = row['resources'][name]
+            items.append(f'<h4>{label}</h4><dl>'
+                         + metric('누적 CPU 증가', seconds(stats['cpu_ns']))
+                         + metric('표본 중 최대 RSS', f'{stats["rss_bytes"] / 2**20:.1f} MiB')
+                         + metric('응답 중앙값', f'{stats["median_ns"] / 1e6:.3f} ms') + '</dl>')
+        cards.append(f'''<article><h3>JDK {row['jdk']} · {candidate.DB_LABELS[row['engine']]}</h3>
+<dl>{metric('예열한 조회판 첫 읽기', seconds(row['read_ns']))}
+{metric('이행판 중단 → 기준판 조회', seconds(row['recovery_ns']))}
+{metric('손실 / 중복 / 변경', f"{row['lost']} / {row['duplicates']} / {row['changed']}")}</dl>
+<details><summary>두 JVM의 요청 표본 비교</summary>{''.join(items)}</details></article>''')
+    return f'''<p><span class="badge hold">배포 보류</span> 공유 DB 복귀 {len(trials)}/{len(live.MATRIX)}조합</p>
+<p class="guide">같은 DB에 연결한 두 WAR에서 동시 신청과 승인을 대조합니다. 이행판이 승인한 뒤 해당 JVM을
+강제 종료하고 기준판에서 다시 로그인해 조회합니다. 이미 확정된 업무만 비교하며 쓰기를 자동 재전송하지 않습니다.</p>
+<div class="grid">{''.join(cards)}</div>
+<p class="guide">DB가 살아 있는 로컬 시험입니다. DB 복원 시간, 실서비스 장애 대응 시간이나 용량 보장이 아닙니다.</p>'''
 
 
 def dashboard(assessment, *, original=None, derived=None, services=None, native=None):
@@ -502,7 +514,11 @@ def dashboard(assessment, *, original=None, derived=None, services=None, native=
     parity = '일치' if assessment.parity_ok else '미통과'
     return f'''<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>릴리스 후보 현황 · 비공개</title><style>{STYLE}</style></head>
+<title>릴리스 후보 현황 · 비공개</title><style>{STYLE}
+{quality_panel.CSS}
+{compatibility_matrix.CSS}
+{reproduction_view.CSS}
+{recovery_view.CSS}</style></head>
 <body id="top"><header><div class="wrap"><div><b>egov.3 · 비공개 검토용 · 배포 금지</b>
 <div class="bar"><h1>릴리스 후보 현황</h1>{status}</div>
 <p>시험 통과가 패치·후보 채택이나 배포 승인을 뜻하지 않습니다.</p></div>
@@ -515,8 +531,10 @@ def dashboard(assessment, *, original=None, derived=None, services=None, native=
 <a href="#portal">업무 포털 비교</a>
 <a href="#persistence">영속 DB 전환·복원</a>
 <a href="#freeze">쓰기 중지·복귀</a>
+<a href="#live">공유 DB 장애 복귀</a>
 <a href="#native">OS별 원본·대조군</a>
 <a href="#tests">4.3.2 원본·파생 시험</a><a href="#evidence">계열별 후보 근거</a></nav>
+{quality_panel.render(assessment)}
 <section id="holds" tabindex="-1" aria-labelledby="actions"><div class="bar">
 <h2 id="actions">먼저 할 일 <span id="count" role="status" aria-atomic="true">{len(reasons)}건</span></h2>
 <button hidden id="toggle" aria-controls="filters" aria-expanded="false">필터</button></div>
@@ -536,7 +554,9 @@ def dashboard(assessment, *, original=None, derived=None, services=None, native=
 <section id="persistence" tabindex="-1" aria-labelledby="persistence-title"><div class="bar"><h2 id="persistence-title">영속 DB 전환·복원</h2>
 <a href="#top">맨 위로</a></div>{persistence_comparison(assessment.persistence)}</section>
 <section id="freeze" tabindex="-1" aria-labelledby="freeze-title"><div class="bar"><h2 id="freeze-title">쓰기 중지·복귀</h2>
-<a href="#top">맨 위로</a></div>{freeze_comparison(assessment.freeze)}</section>
+<a href="#top">맨 위로</a></div>{freeze_comparison(assessment)}</section>
+<section id="live" tabindex="-1" aria-labelledby="live-title"><div class="bar"><h2 id="live-title">공유 DB에서 이행판 중단 후 복귀</h2>
+<a href="#top">맨 위로</a></div>{live_comparison(assessment.live)}</section>
 <section id="native" tabindex="-1" aria-labelledby="comparison"><div class="bar"><h2 id="comparison">OS별 원본·대조군</h2>
 <a href="#top">맨 위로</a></div>{native_comparison(native)}</section>
 <section id="tests" tabindex="-1" aria-labelledby="runtime"><div class="bar"><h2 id="runtime">4.3.2 원본·파생 시험</h2>
@@ -546,6 +566,8 @@ def dashboard(assessment, *, original=None, derived=None, services=None, native=
 <p class="guide">건너뜀은 사례에 포함하고 미실행 메서드는 별도로 셉니다. Maven 종료 코드가 0이어도 건너뜀이나 누락이 있으면 시험 미통과입니다.</p></section>
 <section id="evidence" tabindex="-1" aria-labelledby="lines"><div class="bar"><h2 id="lines">계열별 후보 근거</h2>
 <a href="#top">맨 위로</a></div><p>지정 실행 · JUnit·검증 SBOM·영수증 {junit} / Maven·Gradle 시험 JAR {parity}</p>
+{compatibility_matrix.render(assessment)}
+{reproduction_view.render(assessment)}
 <div class="grid">{''.join(panels)}</div>
 <p class="guide">Linux·Windows·macOS 공통 시험 보관본은 지정 실행과 별도입니다. Windows 전용 원본 시험과 서버 시험은 공통 시험에 더하지 않습니다.</p>
 <p class="guide">관리 모듈은 POM 전용 BOM을 제외합니다. 캐시 일치만으로 소스 대응·라이선스·재배포 권리를 인정하지 않습니다.
@@ -573,6 +595,7 @@ def main(argv=None):
     parser.add_argument('--portal', type=Path, help='업무 포털의 기준·이행 후 WAR 시험 실행 폴더')
     parser.add_argument('--persistence', type=Path, help='같은 --portal의 영속 DB 전환·복원 실행 폴더')
     parser.add_argument('--freeze-run', type=Path, help='같은 --portal의 쓰기 중지·복귀 실행 폴더')
+    parser.add_argument('--live-run', type=Path, help='같은 두 WAR의 공유 DB·장애 복귀 실행 폴더')
     for kind, (label, _) in TRIALS.items():
         parser.add_argument('--' + kind, type=Path, help=f'4.3.2 {label} 시험 폴더')
     parser.add_argument('--native-original', type=Path, help='OS별 원본 시험 실행 폴더 (대조군과 함께 지정)')
@@ -586,7 +609,7 @@ def main(argv=None):
         target = review_packet.local_file(catalog.ROOT, args.output, '.html')
         inputs = (args.input, args.repository, args.reviews, args.rebuild, args.original, args.derived, args.services,
                   args.native_original, args.native_control, args.transition, args.starters, args.portal, args.persistence,
-                  args.freeze_run)
+                  args.freeze_run, args.live_run)
         if args.transition is not None:
             inputs += (args.transition.parent / 'public/repository',)
         if args.portal is not None:
@@ -599,7 +622,8 @@ def main(argv=None):
         native = native_compare.compare(args.native_original, args.native_control) if args.native_original else None
         assessment = candidate.assess(args.input, repository=args.repository, reviews_file=args.reviews,
                                       rebuild=args.rebuild, transition=args.transition, starters=args.starters,
-                                      portal=args.portal, persistence=args.persistence, freeze_run=args.freeze_run)
+                                      portal=args.portal, persistence=args.persistence, freeze_run=args.freeze_run,
+                                      live_run=args.live_run)
         page = dashboard(assessment, native=native,
                          original=phase9_report.replay(args.original, 'original') if args.original else None,
                          derived=phase9_report.replay(args.derived, 'derived') if args.derived else None,

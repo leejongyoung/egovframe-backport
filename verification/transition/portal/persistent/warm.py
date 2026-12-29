@@ -1,0 +1,39 @@
+"""조회 전용으로 겹쳐 기동한 이행판에서 전환 직전 신청을 읽어 처리 시간을 기록한다."""
+
+from time import monotonic_ns
+
+from . import flow
+from .flow import require
+
+
+def _read(session, number):
+    require(session.request('api/me') == {'username': session.user, 'role': session.user.upper(),
+                                          'boot': flow.BOOTS['switch']}, '조회 계정·Boot 불일치')
+    started = monotonic_ns()
+    rows = session.request('api/requests')
+    require(rows == [flow.item(number, flow.TITLE)] + flow.SEED, '전환 직전 신청 목록 불일치')
+    require(session.request(f'api/requests/{number}/attachment') == before['attachment_sha256'], '첨부 바이트 불일치')
+    return {'me': session.request('api/me'), 'rows': rows, 'read_ns': monotonic_ns() - started}
+
+
+def exercise(blue, reader, demo, before):
+    flow.check_stage('before', before, {})
+    approver = flow.Session(reader, demo, 'approver', flow.BOOTS['switch'])
+    result = {'read_ns': 0, 'reads': {}}
+    for user in flow.USERS:
+        session = flow.Session(reader, demo, user, flow.BOOTS['switch'])
+        result['reads'][user] = _read(session, before['id'])
+    result['read_ns'] = max(read['read_ns'] for read in result['reads'].values())
+    require(type(result['read_ns']) is int and result['read_ns'] >= 0, '조회 시간 기록 오류')
+    check(result, before)
+    return result
+
+
+def check(result, before):
+    require(isinstance(result, dict) and set(result) == {'read_ns', 'reads'}, '조회 기록 필드 오류')
+    require(type(result['read_ns']) is int and result['read_ns'] >= 0, '조회 시간 기록 오류')
+    require(isinstance(result['reads'], dict) and set(result['reads']) == set(flow.USERS), '조회 기록 역할 불일치')
+    for user, record in result['reads'].items():
+        require(record['me'] == {'username': user, 'role': user.upper(), 'boot': flow.BOOTS['switch']}
+                and record['rows'] == [flow.item(before['id'], flow.TITLE), *flow.SEED]
+                and type(result['read_ns']) is int and record['read_ns'] >= 0, f'{user}: 전환 중 조회 기록 불일치')

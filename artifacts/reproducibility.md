@@ -2,6 +2,49 @@
 
 **네 태그의 관리 포크는 공개 파일을 대조했지만, 같은 바이트를 다시 만들 수 있는지는 미확인입니다.** 아래 반복 빌드는 포크를 내려받아 쓰는 **실행환경 자체**가 대상입니다. 실행환경 태그의 커밋을 Spring 등 포크의 수정 커밋으로 쓰지 않습니다.
 
+## Phase 16 · 06 — 원본 A와 B가 서로의 빌드 파일을 썼는가
+
+**보관한 macOS arm64 원본 네 실행에서 상대편의 입력·출력 재사용 흔적은 발견하지 못했습니다.** 4.3.2는 두 번 모두 MVC JAR을 만들지 못해 로컬 반복 조건을 충족하지 못했습니다. Beta-2는 로컬 반복만 통과했습니다. 아래 15차의 Linux Beta-2와 다른 실행이며, 센터 재현이나 배포 승인으로 보지 않습니다. 두 계열과 `egov.3`은 **HOLD**입니다.
+
+| 원본 `clean package` | 실행당 Git 원본 파일 / Maven 캐시 파일 | 실행당 `clean` 프로젝트 | Maven 종료 A / B | 기본 JAR 원시 SHA-256 일치 / 대상 |
+|---|---:|---:|---:|---:|
+| 4.3.2 | 1,416 / 3,140 | 31 | 1 / 1 | 27/28 |
+| 5.1.0-Beta-2 | 1,655 / 3,147 | 34 | 0 / 0 | 31/31 |
+
+[반복 실행기](../tools/repeat_build.py)의 `--verify-existing`으로 **빌드하지 않고** 각 원본 트리·실행 비트를 고정 Git 아카이브와, 두 캐시를 초기 지문과 다시 대조했습니다. 로그의 홈·임시 경로, JaCoCo가 사용한 캐시·출력 경로, `clean`·컴파일·JAR 생성 경로를 해당 실행에 대조합니다. Java 입력 목록의 절대 경로가 다른 트리를 가리키거나, 기본 JAR 프로젝트의 `target`에서 링크가 나오거나, 생성 클래스 목록·`target/classes`의 클래스와 자원·기본 JAR 내용이 어긋나면 중단합니다. Beta-2는 `dependencies.lst`에 기록된 의존성 경로와 크기도 해당 실행의 캐시·기본 JAR에 대조합니다. 4.3.2에는 이 목록이 없습니다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m tools.repeat_build --line line43 \
+  --verify-existing build/phase14/14/run-aO1KCGvR/original
+mise exec python@3.12.16 -- python -B -m tools.repeat_build --line line51 \
+  --verify-existing build/phase9/11/full51
+```
+
+종료 `0`은 양쪽 빌드 성공과 전 좌표 일치, `1`은 빌드 실패 또는 JAR 누락·차이, `2`는 입력·기록·격리 검사 오류입니다. `unmatched`에서 4.3.2 MVC의 `missing-both`처럼 양쪽 누락도 확인합니다. 원래 절대 경로에서 검사해야 하며, 별도 호스트의 실행이나 같은 바이트만 사후 복사하지 않았다는 사실까지 증명하지는 않습니다.
+
+### 새 작업 경로에서 같은 절차 실행
+
+저장소 루트에서 [Git 객체·전용 캐시](../verification/runtime/repeat.md), Maven 3.9.16, Azul 8u514와 Adoptium 17.0.21.1을 준비합니다. 아래 `PATH`는 보관 중인 Maven을 사용합니다. 시험은 생략하며 Validation 보충본이나 센터 JAR을 넣지 않습니다. 4.3.2의 예상 종료 `1`만 허용하고 비교 오류는 그대로 반환합니다.
+
+```sh
+(
+  set -e
+  mkdir -p build/phase16/06
+  out=$(mktemp -d build/phase16/06/run-XXXXXXXX)
+  export PATH="$PWD/build/phase10/maven-integration-fc6Lh3v5/maven/bin:$PATH"
+  py() { mise exec python@3.12.16 -- python -B -m "$@"; }
+  for n in 43 51; do
+    case "$n" in 43) jdk=8 ;; 51) jdk=17 ;; esac
+    JAVA_HOME=$(py tools.jdks --home "$jdk")
+    export JAVA_HOME
+    py tools.repeat_build --line "line$n" --repository "build/phase7/maven$n" \
+      --work "$out/line$n" || { rc=$?; test "$n:$rc" = 43:1 || exit "$rc"; }
+    py tools.repeat_build --line "line$n" --verify-existing "$out/line$n" \
+      || { rc=$?; test "$n:$rc" = 43:1 || exit "$rc"; }
+  done
+)
+```
+
 ## Phase 15 · 14 — 원본 두 벌과 센터 기본 JAR 59개 대조
 
 **두 벌 모두 센터와 전체 SHA-256이 같은 좌표는 0/59개입니다.** 기존 전체 빌드의 영수증·로그·POM·JAR을 다시 읽어 [후보 검토서](../contribution/candidate.md)용 대조표를 새로 만들었습니다. 이번에 Maven을 실행한 것은 아닙니다. 두 계열과 `egov.3`은 **HOLD**입니다.

@@ -22,6 +22,7 @@ ROOT = phase2.ROOT
 SETTINGS = ROOT / 'verification/web-sample/settings.xml'
 TAGS = {'line43': 'v4.3.2-Final', 'line51': 'v5.1.0-Beta-2'}
 TIMESTAMP = '2026-01-01T00:00:00Z'
+COMPILER_STATUS = Path('target/maven-status/maven-compiler-plugin/compile/default-compile')
 
 
 def projects(source, digest):
@@ -64,12 +65,19 @@ def compare(line, left, right, module=None, *, root=ROOT):
         raise ValueError('서로 독립된 두 소스 경로를 지정하세요.')
     digest = phase2.releases(root / 'artifacts/releases.csv')[TAGS[line]]
     a, b = projects(left, digest), projects(right, digest)
+    return _compare(left, right, a, b, module)
+
+
+def _compare(left, right, a, b, module=None, *, verify_outputs=None):
     if [(r.path, r.gav, r.pom_sha256) for r in a] != [(r.path, r.gav, r.pom_sha256) for r in b]:
         raise ValueError('두 빌드의 모듈 목록 또는 POM 해시 불일치')
     jars = []
     seen = set()
     for first, second in zip(selected(a, module), selected(b, module), strict=True):
         x, y = observe(left, first, seen), observe(right, second, seen)
+        if verify_outputs:
+            verify_outputs(left, first, x)
+            verify_outputs(right, second, y)
         row = {'gav': first.gav, 'pom_sha256': first.pom_sha256,
                'left': x.summary if x else None, 'right': y.summary if y else None}
         if x is None or y is None:
@@ -239,6 +247,103 @@ def rebuild_validation(directory, center, dependencies):
     return evidence
 
 
+def _compiler_outputs(source, row, jar):
+    """Maven이 사용한 절대 입력 경로와 target/classes의 실제 바이트를 확인한다."""
+    from .artifact_pairs import separate_file
+
+    module = source / row.path
+    target = module / 'target'
+    classes = target / 'classes'
+    payloads = {}
+    for directory, _, names in target.walk():
+        for name in names:
+            path = directory / name
+            separate_file(path)
+            if path.is_relative_to(classes):
+                payloads[path.relative_to(classes).as_posix()] = sha256(path)
+    java = sorted(str(path) for path in (module / 'src/main/java').rglob('*.java'))
+    status = module / COMPILER_STATUS
+    created = []
+    if java:
+        if sorted((status / 'inputFiles.lst').read_text('utf-8').splitlines()) != java:
+            raise ValueError(f'{row.gav}: 다른 트리의 컴파일 입력 또는 원본 Java 누락')
+        created = (status / 'createdFiles.lst').read_text('utf-8').splitlines()
+    elif status.exists():
+        raise ValueError(f'{row.gav}: Java 원본 없는 모듈의 컴파일 기록')
+    # Beta-2의 주석 처리기가 만든 메타데이터도 createdFiles에 들어간다.
+    if (sorted(n for n in created if n.endswith('.class')) != sorted(n for n in payloads if n.endswith('.class'))
+            or any(n not in payloads for n in created)):
+        raise ValueError(f'{row.gav}: 컴파일 생성 목록과 target/classes 불일치')
+    if jar and payloads != jar.files['classes'] | jar.files['resources']:
+        raise ValueError(f'{row.gav}: target/classes와 기본 JAR 내용 불일치')
+
+
+def _dependencies(source, rows):
+    # compiler 3.16.0이 보관한 클래스 경로는 같은 실행의 캐시 또는 reactor 기본 JAR이어야 한다.
+    repository = source.parent / 'repository'
+    targets = {source / row.path / row.target['path'] for row in rows if row.target}
+    for row in rows:
+        status = source / row.path / COMPILER_STATUS
+        entries = (status / 'dependencies.lst').read_text('utf-8').splitlines()
+        for entry in entries:
+            match = re.fullmatch(r'classpath:(.+\.jar)\t(\d+):\d+', entry)
+            if not match:
+                raise ValueError(f'{row.gav}: 컴파일 의존성 기록 오류')
+            path = Path(match[1])
+            if ('..' in path.parts or not (path.is_relative_to(repository) or path in targets)
+                    or not path.is_file() or path.stat().st_size != int(match[2])):
+                raise ValueError(f'{row.gav}: 다른 빌드의 컴파일 의존성 또는 파일 불일치')
+        if not entries:
+            raise ValueError(f'{row.gav}: 컴파일 의존성 누락')
+
+
+def verify_existing(line, work):
+    """두 macOS 원본 전체 빌드의 보관본만 읽는다. 파생본이나 단일 모듈은 받지 않는다."""
+    from . import artifact_pairs, jar_metadata, repro_profile
+
+    work = work.resolve(strict=True)
+    receipt = work / 'result.json'
+    artifact_pairs.separate_file(receipt)
+    record = jar_metadata.record(receipt)
+    settings = repro_profile.settings(line, work, record)
+    files = artifact_pairs.source_inventory(line, work, record)
+    sources = [work / arm / 'source' for arm in artifact_pairs.ARMS]
+    reactors = []
+    builds = []
+    for source, saved in zip(sources, record['builds'], strict=True):
+        run = source.parent
+        rows = projects(source, settings['root_pom_sha256'])
+        reactors.append(rows)
+        count = artifact_pairs.extraction(source, files, rows)
+        repository = run / 'repository'
+        artifact_pairs.repository_copy(repository, record['seed'])
+        if check_seed(repository, rows, source) != record['seed']['pinned_jars']:
+            raise ValueError(f'{line}: 원장 대조 캐시 수 불일치')
+        log = run / 'package.log'
+        artifact_pairs.separate_file(log)
+        text = log.read_bytes().decode()
+        options = f'Picked up JAVA_TOOL_OPTIONS: "-Duser.home={run}/home" "-Djava.io.tmpdir={run}/tmp"'
+        agents = re.findall(r'^\[INFO\] argLine set to -javaagent:([^=]+)=destfile=(.+)$', text, re.M)
+        if (not text.startswith(options + '\n') or not agents
+                or any(not agent.startswith(f'{repository}/') or not dest.startswith(f'{source}/')
+                       for agent, dest in agents)
+                or any(not (run / d).is_dir() or (run / d).is_symlink() for d in ('home', 'tmp'))):
+            raise ValueError(f'{line}: 실행별 홈·임시 경로 또는 캐시·출력 경로 불일치')
+        jars = selected(rows, None)
+        build = repro_profile.toolchain(line, text, saved, jars)
+        build.update(artifact_pairs.executions(line, text, rows, source), source_files=count)
+        if line == 'line51':
+            _dependencies(source, jars)
+        builds.append(build)
+    result = _compare(*sources, *reactors, verify_outputs=_compiler_outputs)
+    passed = all(build['exit'] == 0 for build in builds) and result['expected'] == result['identical']
+    if record['passed'] is not passed or any(record[k] != v for k, v in result.items()):
+        raise ValueError(f'{line}: 보관한 반복 판정·JAR과 실물 불일치')
+    unmatched = {r['gav']: r['status'] for r in result['jars'] if r['status'] != 'identical'}
+    return {'line': line, 'comparison': record['comparison'], 'source': record['source'], 'seed': record['seed'],
+            'builds': builds, 'passed': passed, 'unmatched': unmatched, **result}
+
+
 def run(args):
     work = args.work.resolve()
     objects = args.objects.resolve(strict=True)
@@ -284,20 +389,26 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--line', choices=TAGS, required=True)
     parser.add_argument('--objects', type=Path, default=ROOT / 'build/phase5/runtime/objects.git')
-    parser.add_argument('--repository', type=Path, required=True, help='복사할 오프라인 Maven 캐시')
-    parser.add_argument('--work', type=Path, required=True, help='build/ 아래 새 작업 경로')
+    parser.add_argument('--repository', type=Path, help='복사할 오프라인 Maven 캐시')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--work', type=Path, help='build/ 아래 새 작업 경로')
+    mode.add_argument('--verify-existing', type=Path, help='macOS 전체 원본 반복 빌드 경로(읽기 전용)')
     parser.add_argument('--module', help='단일 기본 JAR의 artifactId (생략 시 전체)')
     parser.add_argument('--rebuild-validation', type=Path, metavar='DEPS',
                         help='4.3.2 파생 실험: 두 트리에서 각각 0.9 Java를 다시 컴파일할 의존성 캐시')
     parser.add_argument('--center', type=Path, default=ROOT / 'build/phase7/center',
                         help='파생 실험용 0.9 소스와 대조용 센터 원본')
     args = parser.parse_args(argv)
+    if args.verify_existing and (args.module or args.rebuild_validation or args.repository):
+        parser.error('--verify-existing에는 모듈·파생본·입력 캐시를 지정할 수 없습니다.')
+    if args.work and not args.repository:
+        parser.error('--work에는 --repository가 필요합니다.')
     if args.rebuild_validation and (args.line != 'line43' or args.module is not None):
         parser.error('validation 재컴파일은 4.3.2 전체 파생 빌드 전용입니다.')
     try:
-        receipt = run(args)
-    except (OSError, ValueError, csv.Error, ET.ParseError, tarfile.TarError, subprocess.SubprocessError,
-            BadZipFile, zlib.error) as exc:
+        receipt = verify_existing(args.line, args.verify_existing) if args.verify_existing else run(args)
+    except (OSError, ValueError, KeyError, TypeError, csv.Error, ET.ParseError, tarfile.TarError,
+            subprocess.SubprocessError, BadZipFile, zlib.error) as exc:
         parser.error(str(exc))
     print(json.dumps({key: value for key, value in receipt.items() if key != 'jars'}, indent=2))
     return int(not receipt['passed'])

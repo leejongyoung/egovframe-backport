@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import time
 
@@ -50,6 +51,36 @@ def prepare(root, work, jdk, hashes):
                             '-d', classes, SOURCE], check=True, env=env, cwd=classes, timeout=30)
         prepared[phase] = (war, hashes[phase], os.pathsep.join((str(classes), classpath)), phase, major)
     return prepared
+
+
+class Control:
+    """배포된 JVM에 실행 중 강제 중단을 지시한다. 종료 코드는 시작 전까지 None이다."""
+
+    def __init__(self):
+        self.process = None
+
+    @property
+    def pid(self) -> int:
+        """실행 중인 JVM의 프로세스 식별자를 돌려준다."""
+        process = self.process
+        if process is None:
+            raise ValueError('실행 중인 포털 JVM이 없습니다.')
+        return process.pid
+
+    def crash(self) -> int:
+        """강제 중단한 JVM의 종료 코드를 돌려준다."""
+        process = self.process
+        if process is None or process.poll() is not None:
+            raise ValueError('중단할 포털 JVM이 실행 중이 아닙니다.')
+        process.kill()
+        return process.wait()
+
+    def stop(self) -> int | None:
+        """실행 중이면 종료 코드를 돌려주고 참조를 비운다."""
+        process, self.process = self.process, None
+        if process is None:
+            return None
+        return process.poll() if process.poll() is not None else process.wait()
 
 
 def check_log(log: Path, major: int, phase: str, paused: bool):
@@ -105,6 +136,8 @@ def deploy(launch, work, jdk, url, password, demo, *, paused=False):
         log = work / 'server.log'
         with log.open('xb') as out, subprocess.Popen(command, cwd=home, env=env, stdin=subprocess.PIPE,
                                                     stdout=out, stderr=subprocess.STDOUT) as server:
+            if control is not None:
+                control.process = server
             try:
                 await_port(server, log)
                 yield check_log(log, major, phase, paused)

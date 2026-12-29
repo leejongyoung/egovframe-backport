@@ -10,6 +10,35 @@
 | [v5.1.0-Beta-2 · MVC](https://github.com/eGovFramework/egovframe-runtime/tree/617153f5854ed707b93a3783f2b95743035460b1/Presentation/org.egovframe.rte.ptl.mvc/src/main) | [5.1.0](https://maven.egovframe.go.kr/maven/org/egovframe/rte/egovframe-rte-ptl-mvc/5.1.0/egovframe-rte-ptl-mvc-5.1.0-sources.jar) | 37 | 0 | 0 | 0 |
 | [v4.3.2-Final · spring-modules-validation](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/spring-modules-validation/src/main) | [0.9](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9-sources.jar) | 2 | 8 | 0 | 314 |
 
+## 같은 `5.1.0` 주소에 남은 두 Beta의 단서
+
+**공통 34좌표 중 30개는 보관한 파일에서 Beta-2에만 있는 내용이 확인되고, 4개는 두 태그를 구별할 수 없다.** 원장에 고정한 두 Git 커밋과 센터 보관본 한 묶음의 대조다. 두 차례 게시를 관측한 것이 아니다. 첫 Beta 시점의 원본·미게시 여부, 파일별 교체 또는 유지 이력, 실제 조립 커밋은 [공급자 기록](../contribution/supplier.md)이 필요하다. **HOLD**를 유지한다.
+
+| 소스 JAR의 전체 소스 트리 | 소스·기본 JAR에 각각 내장된 POM 원문 | JAR 좌표 | 예시 |
+| --- | --- | ---: | --- |
+| Beta-2만 | 양쪽 JAR 모두 Beta-2만 | 10 | MVC, Batch |
+| Beta-2만 | 두 태그 공통 | 14 | `egovframe-rte-fdl-access`, `egovframe-rte-fdl-excel` |
+| 두 태그 공통 | 양쪽 JAR 모두 Beta-2만 | 3 | Boot Logging, Spring AI, JPA |
+| 두 태그 공통 | 두 태그 공통 | 4 | Data MongoDB, Reactive MongoDB·R2DBC·Redis |
+
+- JAR 31좌표 중 **27개**에서 차수를 구별하는 단서가 있다. 단, 기본 JAR 자체에서 구별되는 것은 내장 POM 13개다. 소스만 구별되는 14개에 그 결과를 옮겨 기본 JAR의 빌드 커밋을 추정하지 않는다. 바이트코드 및 JAR 전체 일치는 [재빌드 대조](jar-comparison.md)의 별도 기준이다.
+- POM 전용인 루트·Boot 부모·웹 부모 3개는 별도 게시 POM 원문이 Beta-2에만 일치한다. 별도 POM은 이 셋과 JAR 좌표 10개에서 관측했고 **21개는 미관측**이다. 내장 POM을 별도 게시 건으로 세지 않는다. POM은 주석·공백을 포함한 원문 기준이며 [XML 선언 차이](build-environment.md)와 다르다.
+- 역할이 반대 태그를 가리키거나 POM 원문끼리 다른 `contradictory`, 두 태그 모두와 불일치한 `neither`, 필수 근거가 없는 `missing`은 이번 좌표별 종합 판정에서 각각 0개다. 셋이 겹치면 앞선 판정을 우선하고 각 역할의 결과는 남긴다. JAR 좌표는 전체 소스와 두 내장 POM이 필수이고, 별도 POM은 있을 때만 종합에 반영한다. POM 전용은 별도 POM만 본다. `both`는 관측했으나 구별할 수 없는 경우다.
+
+```sh
+mkdir -p build/phase16/04
+out=$(mktemp -d build/phase16/04/run-XXXXXXXX)/publications.json
+mise exec python@3.12.16 -- python -B -m tools.source_compare \
+  --beta-objects build/phase5/runtime/objects.git --sources build/phase7/center \
+  --beta-publications --beta-poms build/phase5/web/run-nny7_fmv/maven \
+  --beta-poms build/phase9/26/repo --output "$out"
+jq '.publications.counts' "$out"
+jq -r '.publications.coordinates | to_entries[] | .key as $gav | .value |
+  [$gav,.roles.source_tree,.roles.source_pom,.roles.binary_pom,.roles.pom,.joint] | @tsv' "$out"
+```
+
+`--beta-publications`는 누락 좌표도 출력한다. `files`에 원장 없음(`unpinned`), 원장 파일 없음(`cache-missing`), 원장 대조 완료(`verified`), 추가 Maven 캐시(`maven-cache`)를 구분한다. 추가 캐시의 별도 POM은 `_remote.repositories`에 `>egovframe=`가 있는 것만 쓴다. 이 표시는 출처 인증이 아니다. 원장과 크기·해시가 다르거나 별도 POM 보관본끼리 다르면 입력 오류로 중단한다. 종료 0은 대조 완료이지 배포 승인이나 게시 이력 확정이 아니다.
+
 ## 5.1.0 소스 JAR로 두 Beta를 구별할 수 있는가
 
 **보관한 한 묶음 31개 중 24개는 Beta-2에만 일치하고, 7개는 두 태그 모두와 일치한다.** 각 게시 시점의 소스 JAR을 따로 확보한 것이 아니다. 첫 Beta 당시 파일과 Maven 게시·교체 시점, 실제 빌드 커밋, 정식 출시 여부는 미확인이다. [기본 JAR](jar-comparison.md) 판정이나 배포 보류를 바꾸지 않는다.

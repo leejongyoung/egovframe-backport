@@ -1,7 +1,11 @@
+import json
+import tempfile
 import unittest
 from collections import Counter
+from pathlib import Path
+from shutil import copyfile
 
-from tools import briefs, catalog, letter_review, review_packet
+from tools import briefs, catalog, letter_review, maven_changes, provenance, review_packet, supplier_reply
 from tools.document_reviews import LETTER
 
 
@@ -106,3 +110,79 @@ class LetterReviewTests(unittest.TestCase):
                         wrapped.replace(b'/S /URI', b'/S /GoTo')):
             with self.subTest(pdf=changed), self.assertRaisesRegex(ValueError, 'PDF 링크'):
                 letter_review.check_uris(changed, expected)
+
+
+class DispatchTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.history = self.root / 'history'
+        self.history.mkdir()
+        self.target = self.root / 'build/packet'
+        for name in (letter_review.SUPPLIER, 'artifacts/build-inputs.json'):
+            (self.root / name).parent.mkdir()
+            copyfile(catalog.ROOT / name, self.root / name)
+        self.lock, pins = maven_changes.supplier_scope(self.root)
+        self.rows = {url: {'sha256': pin.sha256, 'bytes': pin.size} for url, pin in pins.items()}
+        self.cached = self.store('cache')
+        self.online = self.store('online')
+
+    def store(self, source):
+        raw = provenance.encode({'version': 1, 'source': source, 'lock': self.lock, 'receipts': self.rows})
+        digest = provenance.fingerprint(raw)['sha256']
+        (self.history / f'{digest}.json').write_bytes(raw)
+        return digest
+
+    def test_reply_slots_use_observed_file_roles_without_treating_a_root_as_a_reply(self):
+        letter_review.dispatch(self.root, self.target, self.history, self.cached, self.online)
+        inventory = json.loads((self.target / 'inventory.json').read_bytes())
+        letter = inventory['letter']
+        raw = (self.target / letter['path']).read_bytes()
+        self.assertEqual(provenance.fingerprint(raw)['sha256'], letter['sha256'])
+        self.assertNotIn('내부용'.encode(), raw)
+        questions = inventory['questions']
+        self.assertEqual([[r['id'] for r in item['requests']] for item in questions], [['V43', 'M43'], ['M51']])
+        slots = {}
+        references = []
+        for question in questions:
+            root, = question['reference']['files']
+            self.assertNotIn('reply_slots', root)
+            references.append(root['url'])
+            for request in question['requests']:
+                self.assertIn(request['gav'].encode(), raw)
+                for item in request['files']:
+                    slots[item['url']] = (item['bytes'], item['sha256'], item['reply_slots'])
+        self.assertEqual(slots, {url: (pin.size, pin.sha256, list(supplier_reply.ROUNDS[pin.gav[1:]]))
+                                 for url, pin in supplier_reply.scope().items()})
+        self.assertEqual(set(references), self.rows.keys() - slots.keys())
+
+    def test_mutually_stale_observations_and_wrong_sources_cannot_publish_drafts(self):
+        source = next(url for url in self.rows if url.endswith('-sources.jar'))
+        binary = source.removesuffix('-sources.jar') + '.jar'
+        self.rows[source], self.rows[binary] = self.rows[binary], self.rows[source]
+        for cached, online in ((self.online, self.cached), (self.store('cache'), self.store('online'))):
+            with self.subTest(cached=cached), self.assertRaisesRegex(ValueError, '관측'):
+                letter_review.dispatch(self.root, self.target, self.history, cached, online)
+            self.assertFalse(self.target.exists())
+
+    def test_unchanged_tables_cannot_back_questions_with_exchanged_coordinates(self):
+        supplier = self.root / letter_review.SUPPLIER
+        text = supplier.read_text(encoding='utf-8')
+        first, second = 'org.egovframe.rte.ptl.mvc:4.3.2', 'egovframe-rte-ptl-mvc:5.1.0'
+        supplier.write_text(text.replace(first, 'TEMP', 1).replace(second, first, 1).replace('TEMP', second, 1),
+                            encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, '질문과 요청 파일'):
+            letter_review.dispatch(self.root, self.target, self.history, self.cached, self.online)
+
+    def test_recheck_detects_changed_prose_even_if_old_letter_and_inventory_still_agree(self):
+        args = self.root, self.target, self.history, self.cached, self.online
+        letter_review.dispatch(*args)
+        letter_review.dispatch(*args, verify=True)
+        letter = self.target / 'inquiry.md'
+        old = letter.read_bytes()
+        supplier = self.root / letter_review.SUPPLIER
+        supplier.write_bytes(supplier.read_bytes().replace(old, old + '추가 질문입니다.\n'.encode(), 1))
+        with self.assertRaisesRegex(ValueError, 'inquiry.md'):
+            letter_review.dispatch(*args, verify=True)
+        self.assertEqual(letter.read_bytes(), old)

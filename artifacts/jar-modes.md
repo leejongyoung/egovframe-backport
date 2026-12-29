@@ -1,5 +1,26 @@
 # 센터와 재빌드 JAR의 ZIP 권한·경로·순서
 
+## 16차 · 원시 바이트가 다른 이유
+
+**센터와 macOS 원본 빌드를 비교할 수 있는 58쌍 모두 ZIP 안의 파일이 다르다.** 4.3.2의 MVC는 생성되지 않아 59개 대상 중 1개는 비교할 수 없다. 반대로 macOS와 Linux `pinned` 사이는 58쌍 모두 ZIP 포장만 다르다. 권한을 사후 통일한 결과나 같은 환경에서 반복 생성한 결과를 센터 원본 재현으로 세지 않는다. **HOLD**다.
+
+아래 표는 두 계열을 합산했다. 별도 표시가 없으면 각 빌드의 a 회차다. 마지막 두 열은 해당 분류에 속한 JAR 쌍에서 **원시 바이트가 다른 위치 수**를 합한 값이다.
+
+| 비교 | 원시 일치 | 포장만 다름 | 파일 차이 있음 | 포장만 다른 쌍의 위치 수 | 파일 차이 있는 쌍의 위치 수 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 센터 ↔ macOS | 0 | 0 | 58 | 0 | 2,489,335 |
+| 센터 ↔ Linux `pinned` | 0 | 0 | 58 | 0 | 2,489,333 |
+| 센터 ↔ Linux `normalized` | 0 | 0 | 58 | 0 | 2,489,335 |
+| macOS ↔ Linux `pinned` | 0 | 58 | 0 | 166 | 0 |
+| macOS ↔ Linux `normalized` | 58 | 0 | 0 | 0 | 0 |
+| 각 환경 안에서 a ↔ b (환경별) | 58 | 0 | 0 | 0 | 0 |
+| 센터 ↔ 아래 JDK 17 대조군 (별도 구성) | 0 | 55 | 3 | 14,395 | 103,509 |
+
+- 센터 ↔ macOS의 4.3.2는 클래스·메타데이터 차이 22쌍, 여기에 리소스 차이도 있는 3쌍, 메타데이터만 다른 2쌍이다. Beta-2는 31쌍 모두 메타데이터만 다르다. 매니페스트도 파일이므로 포장 차이로 빼지 않았다.
+- 4.3.2 `fdl.logging`에서 센터 ↔ macOS는 **7,170곳**이 다르다. 첫 차이는 `META-INF/` 로컬 헤더의 오프셋 `10`이지만 `org/egovframe/rte/fdl/logging/util/EgovRequestIds.class` 내용도 다르다. macOS ↔ Linux `pinned`는 같은 모듈에서 내장 `pom.xml` 중앙 헤더의 오프셋 `7501` 한 곳만 다르다.
+- `summary.comparisons.<비교>.partition`(대조군은 `summary.partition`)은 `identical`·`archive_only`·`content`로 쌍을 한 번씩만 센다. 세 `pairs`의 합은 비교한 수다. 미생성은 `missing`에 따로 센다. `different_positions`는 같은 오프셋에서 다른 바이트와 긴 쪽 꼬리의 합이다. 삽입으로 뒤가 밀릴 수 있어 수정한 파일 크기나 원인별 변경량이 아니다.
+- 각 쌍의 `bytes_delta.first_difference`는 0부터 센 첫 원시 오프셋과 양쪽의 위치다. 로컬 헤더·압축 데이터·중앙 헤더 외에는 `other`, 끝난 쪽은 `eof`다. `payload_example`은 첫 위치와 별개로 파일 경로나 비압축 SHA-256이 다른 예를 하나 보인다. 원시 일치라면 둘 다 `null`이다.
+
 ## 원본 전체 빌드에서 권한만 또는 순서만 맞추면 일치하는가
 
 [macOS·Linux arm64 보관본](jar-comparison.md)의 같은 회차끼리 비교했다. **이전 Linux 입력(`pinned`)과 macOS 사이에서는 권한만 통일해도 생성된 58쌍 모두 일치했다. 순서만 통일하면 0쌍이다.** 센터와는 어느 경우에도 일치하지 않았다. 다음 표는 전체 ZIP 바이트의 SHA-256 일치 수다. a ↔ a와 b ↔ b의 결과가 같아 한 회차만 표시한다.
@@ -18,14 +39,16 @@
 - 4.3.2는 validation을 포함하고 MVC는 미생성(`null`)이다. 센터 파일이나 다른 조합으로 채우지 않는다. `modules`의 좌표별 `sha256`은 원본(`raw`)과 세 계산값이며 `comparisons`의 `equal`은 각 조건의 일치 여부다. `identical`은 원본만 판정한다. 사후 일치는 센터 재현이나 배포 근거가 아니다. **HOLD**를 유지한다.
 
 ```sh
-mkdir -p build/phase15/13
-out=$(mktemp -d build/phase15/13/run-XXXXXXXX)
+mkdir -p build/phase16/07
+out=$(mktemp -d build/phase16/07/run-XXXXXXXX)
 for mode in pinned normalized; do
   mise exec python@3.12.16 -- python -B -m tools.jar_modes \
     --mac43 build/phase14/14/run-aO1KCGvR/original --linux43 "build/phase9/12/line43-$mode" \
     --mac51 build/phase9/11/full51 --linux51 "build/phase9/12/line51-$mode" \
     --repository build/phase7/center --output "$out/$mode.json" || exit 2
   jq '.[] | {tag,summary}' "$out/$mode.json"
+  jq '.line43.modules["org.egovframe.rte:org.egovframe.rte.fdl.logging:4.3.2"].comparisons
+    | .center_vs_mac_a.bytes_delta, .mac_a_vs_linux_a.bytes_delta' "$out/$mode.json"
 done
 ```
 
@@ -68,18 +91,24 @@ done
 
 ## 재측정
 
-저장소 루트에서 Python 3.12로 실행한다. [재빌드 기록](rebuild-report.md)의 `--json-output`을 위 대조군 두 루트로 생성해 둔 경우 `--matched`에 그 파일을 지정한다. 없으면 먼저 다음 첫 명령으로 만든다.
+저장소 루트에서 Python 3.12로 실행한다. [재빌드 기록](rebuild-report.md)의 `--json-output`을 위 대조군 두 루트로 생성해 둔 경우 `--matched`에 그 파일을 지정한다. 아래는 보관 기록이 없을 때만 새 기록을 만든다.
 
 ```sh
-python3 -m tools.rebuild_report \
+mkdir -p build/phase16/07
+out=$(mktemp -d build/phase16/07/run-XXXXXXXX)
+matched=build/phase8/12/matched.json
+if [ ! -f "$matched" ]; then
+  matched="$out/matched.json"
+  mise exec python@3.12.16 -- python -B -m tools.rebuild_report \
+    --line43 build/phase7/jdk17-43 --line51 build/phase7/jdk17-51 \
+    --repository build/phase7/center --output "$out/matched.md" --json-output "$matched" || exit 2
+fi
+mise exec python@3.12.16 -- python -B -m tools.jar_modes \
+  --matched "$matched" --repository build/phase7/center \
   --line43 build/phase7/jdk17-43 --line51 build/phase7/jdk17-51 \
-  --repository build/phase7/center --output build/phase9/08/matched.md \
-  --json-output build/phase9/08/matched.json
-python3 -m tools.jar_modes \
-  --matched build/phase9/08/matched.json --repository build/phase7/center \
-  --line43 build/phase7/jdk17-43 --line51 build/phase7/jdk17-51 \
-  --output build/phase9/08/modes.json
-python3 -m unittest discover -s tests -p 'test_jar_modes.py'
+  --output "$out/control.json"
+jq '.[] | .summary.partition' "$out/control.json"
+mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_jar_modes.py'
 ```
 
 `tools.jar_modes`는 [센터 원장](build-inputs.json)의 4.3.2·5.1.0 기본 JAR 좌표와 크기·SHA-256, 대조군 양쪽의 기록된 크기·SHA-256을 확인한다. 누락·중복·불일치 시 종료값 2로 중단한다. 성공 시 태그별 `summary`와 `pairs`를 쓴다. `attributes`는 공통 경로를 종류·양쪽 속성별로 묶으며, Unix가 아니면 권한을 추정하지 않는다. `official_only`·`rebuilt_only`는 단독 경로와 속성이다. `content`는 [네 파일 종류](jar-comparison.md)의 경로·비압축 SHA-256 차이다. 서명 파일이나 매니페스트 차이도 `content`로 분류하며, 파일 차이 없이 전체 해시만 다르면 `archive_only`, 전체 해시까지 같으면 `identical`이다. 입력 JAR은 읽기만 한다.

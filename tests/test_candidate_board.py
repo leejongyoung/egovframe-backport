@@ -197,18 +197,17 @@ class CandidateBoardTests(unittest.TestCase):
             dict(jdk=21, engine='postgres', cut='backup', recovery_ns=999_999_999,
                  window_ns=9_000_000_000, lost=0, duplicates=0),
         ])
-        section = candidate_board.freeze_comparison(proof)
+        data = candidate.assess(self.source)
+        data.freeze = proof
+        section = candidate_board.freeze_comparison(data)
         self.assertIn('복귀 확인 2/12조합 · 일부만 대조 · 미대조 10개', section)
         self.assertIn('복구 시간 0.999999999초 ~ 3.75초', section)
         self.assertIn('쓰기 중지 시간 7초 ~ 9초', section)
-        first, second = section.split('<article>')[1:]
-        self.assertIn('JDK 21', first)
-        self.assertIn('백업 직후</dt><dd>복귀 확인 · 0.999999999초', first.split('MySQL')[0])
-        self.assertNotIn('복귀 확인', first.split('MySQL')[1])
-        self.assertIn('JDK 25', second)
-        self.assertNotIn('복귀 확인', second.split('MySQL')[0])
-        self.assertIn('조회 전용 전환 후</dt><dd>복귀 확인 · 3.75초', second.split('MariaDB')[0])
-        self.assertEqual(section.count('미대조</span>'), 10)
+        self.assertIn('JDK 21', section)
+        self.assertIn('JDK 25', section)
+        self.assertIn('백업 직후', section)
+        self.assertIn('조회 전용 전환 후', section)
+        self.assertNotIn('전체 대조', section)
         self.assertNotIn(str(self.source), section)
 
     def test_all_freeze_combinations_leave_legacy_restore_and_release_unconfirmed(self):

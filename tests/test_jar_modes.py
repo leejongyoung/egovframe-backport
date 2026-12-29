@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZipInfo
 
 from tools.jar_compare import inventory
-from tools.jar_modes import classify, counterfactuals, summarize
+from tools.jar_modes import byte_delta, classify, compare_variants, counterfactuals, partition, summarize
 
 
 class JarModeTests(unittest.TestCase):
@@ -59,6 +59,49 @@ class JarModeTests(unittest.TestCase):
             counterfactuals(self.path, unknown)
         with self.assertRaises(ValueError):
             counterfactuals(self.path, changed)
+
+    def test_raw_partition_keeps_normalized_match_separate_and_missing_out(self):
+        entry = ('A.class', b'code', 0o100644, 0, 3)
+        left = self.archive(entry)
+        original = self.path.rename(self.path.with_name('original.jar'))
+        a = counterfactuals(original, left)
+
+        def compare(*entries):
+            right = self.archive(*entries)
+            return compare_variants(original, self.path, left, right, a, counterfactuals(self.path, right))
+
+        same = compare(entry)
+        mode = compare(('A.class', b'code', 0o100600, 0, 3))
+        added = compare(entry, ('extra.xsd', b'xml', 0o100644, 0, 3))
+        self.assertTrue(mode['equal']['mode_only'])
+        self.assertFalse(mode['identical'])
+        self.assertEqual(mode['bytes_delta']['first_difference'], {
+            'offset': 30 + len('A.class') + len(b'code') + 40,
+            'left': {'region': 'central_header', 'entry': 'A.class'},
+            'right': {'region': 'central_header', 'entry': 'A.class'}})
+        self.assertEqual(added['bytes_delta']['payload_example'],
+                         {'kind': 'resources', 'change': 'right_only', 'entry': 'extra.xsd'})
+        first = added['bytes_delta']['first_difference']
+        self.assertEqual(first['left'], {'region': 'central_header', 'entry': 'A.class'})
+        self.assertEqual(first['right'], {'region': 'local_header', 'entry': 'extra.xsd'})
+        self.assertIsNone(same['bytes_delta']['first_difference'])
+        totals = partition([None, same, mode, added])
+        self.assertEqual(totals['identical'], {'pairs': 1, 'different_positions': 0})
+        self.assertEqual(totals['archive_only'], {'pairs': 1, 'different_positions': 1})
+        self.assertEqual(totals['content']['pairs'], 1)
+        self.assertGreater(totals['content']['different_positions'],
+                           self.path.stat().st_size - original.stat().st_size)
+
+    def test_archive_tail_counts_every_extra_byte_without_inventing_an_entry(self):
+        left = self.archive(('x', b'x', 0o100644, 0, 3))
+        original = self.path.rename(self.path.with_name('original.jar'))
+        self.path.write_bytes(original.read_bytes() + b'xyz')
+        right = inventory(self.path)
+        delta = byte_delta(original, self.path, left, right, classify(left, right)['content'])
+        self.assertEqual(delta['different_positions'], 3)
+        self.assertEqual(delta['first_difference'], {'offset': original.stat().st_size,
+                                                    'left': {'region': 'eof'}, 'right': {'region': 'other'}})
+        self.assertIsNone(delta['payload_example'])
 
     def test_non_unix_upper_word_is_not_a_permission_and_low_word_is_independent(self):
         left = self.archive(('A.class', b'code', 0o100644, 0, 3), ('x', b'x', 0o100644, 0, 3))

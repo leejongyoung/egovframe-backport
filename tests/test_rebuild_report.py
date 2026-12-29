@@ -125,6 +125,55 @@ class RebuildReportTest(unittest.TestCase):
         self.assertEqual(rebuild_report.payloads(rows)['missing_targets'], [rows[1].gav])
         self.assertEqual(rebuild_report.summary(rows)['jar_projects'], 1)
 
+    def test_same_zip_payload_is_not_raw_reproduction_and_failed_exit_cannot_pass(self):
+        _, work, release, repo, pins, _ = self.linux_pair()
+        pin = next(iter(pins.values()))
+        target = Path('source/Boot/starter/target') / pin.relative.name
+        for arm in ('a', 'b'):
+            shutil.copyfile(repo / pin.relative, work / arm / target)
+
+        def verdict(code):
+            comparison = repeat_build.compare('line51', work / 'a/source', work / 'b/source', root=self.root)
+            rows = repeat_build.projects(work / 'a/source', release['sha256'])
+            modules = rebuild_report.pair_rows(work, rows, comparison, repo, pins)
+            pair = {'modules': modules, 'summary': comparison, 'exit': {'a': 0, 'b': code},
+                    'platform': 'linux/arm64', 'goals': 'clean verify', 'receipt_sha256': '1' * 64}
+            record = {'tag': release['tag'], 'modules': [vars(row) for row in rows], 'original_pair': pair}
+            result = rebuild_report.raw_verdict(record)
+            return result[0], rebuild_report.verdict_markdown([record], [result])
+
+        self.assertTrue(verdict(0)[0])
+        self.assertFalse(verdict(1)[0])
+        for arm in ('a', 'b'):
+            with ZipFile(work / arm / target, 'a') as archive:
+                archive.comment = b'local'
+        passed, text = verdict(0)
+        self.assertFalse(passed)
+        self.assertIn('원본 전체 반복 충족', text)
+        self.assertIn('두 벌 모두 센터 일치 0/1', text)
+        self.assertIn('| 일치 | 다름 | 다름 | 비압축 파일 일치: ZIP', text)
+        (work / 'b' / target).unlink()
+        passed, text = verdict(0)
+        self.assertFalse(passed)
+        self.assertIn('센터 일치/생성 A 0/1 · B 0/0', text)
+        self.assertIn('| 비교 불가 | 다름 | 미생성 | B 미생성', text)
+
+    def test_supplemented_validation_rejected_even_when_other_arm_is_missing(self):
+        gav = (GROUP, 'spring-modules-validation', '0.9')
+        self.project(self.mvc, f'<groupId>{GROUP}</groupId><artifactId>{gav[1]}</artifactId><version>0.9</version>')
+        files = {'FieldChecks.class': b'added', f'META-INF/maven/{GROUP}/{gav[1]}/pom.xml':
+                 (self.mvc / 'pom.xml').read_bytes()}
+        official = self.pin(files, gav)
+        self.ledgers()
+        work = self.root / 'pair'
+        for arm in ('a', 'b'):
+            shutil.copytree(self.line43, work / arm / 'source')
+        jar(work / 'b/source/Presentation/mvc/target' / official.name, files)
+        comparison = repeat_build.compare('line43', work / 'a/source', work / 'b/source', root=self.root)
+        rows = repeat_build.projects(work / 'a/source', self.digests['v4.3.2-Final'])
+        with self.assertRaisesRegex(ValueError, 'b 원본 validation에 클래스 보충'):
+            rebuild_report.pair_rows(work, rows, comparison, self.repo, {':'.join(gav): cache.runtime_pins(self.root)[0]})
+
     def test_shared_output_or_log_is_not_a_second_build(self):
         args = self.linux_pair()
         work = args[1]
