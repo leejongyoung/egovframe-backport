@@ -1,0 +1,337 @@
+"""검증된 공개 권고 CSV를 오프라인 HTML과 작업 요약으로 변환한다."""
+
+import argparse
+import base64
+import csv
+import hashlib
+from collections import Counter
+from html import escape
+from pathlib import Path
+
+from tools import catalog
+
+
+SCOPES = {"all": "전체", "core": "핵심 후보", "other": "그 외 신규", "prior": "이전 재검토"}
+NOTICE_URL = ("https://egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue="
+              "&menuNo=74&bbsId=6&nttId=1972")
+SOURCE_PREFIXES = tuple(f"https://{host}/" for host in (
+    "spring.io", "github.com", "maven.egovframe.go.kr", "repo.maven.apache.org", "www.egovframe.go.kr",
+))
+
+
+def classify(current, previous, line=None):
+    core = {r["cve"] for r in catalog.select(current, "core", line)}
+    groups = {r["cve"]: "core" if r["cve"] in core else "other"
+              for r in catalog.select(current, "current", line)}
+    groups.update((r["cve"], "prior") for r in catalog.select(previous, "prior", line))
+    return groups
+
+
+def markdown(current, previous):
+    yield "## Spring 공개 권고 검토 · egov.3 (비공식)"
+    yield ""
+    yield f"신규 권고 **{len(current)}건** · 이전 권고 별도 표본 **{len(previous)}건**"
+    yield ""
+    yield "| 실행환경 | 핵심 후보 | 그 외 신규 | 이전 재검토 |"
+    yield "| --- | ---: | ---: | ---: |"
+    for line in (None, *catalog.LINES):
+        counts = Counter(classify(current, previous, line).values())
+        yield f"| {line or '전체 (고유 CVE)'} | {counts['core']} | {counts['other']} | {counts['prior']} |"
+    yield ""
+    yield "전체는 두 계열 모두 범위 밖이거나 기준 버전을 모르는 신규 권고도 포함합니다. 계열별 수는 합산하지 않습니다."
+    yield "실행환경별 검토 건수이며 실제 노출이나 패치 효과를 판정하지 않습니다."
+
+
+STYLE = """
+* {box-sizing:border-box}
+:root {--ink:#182e42; --muted:#54677a; --rule:#dce4eb; --accent:#006c65;
+  font:15px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+  background:#f3f6f9; color:var(--ink); font-variant-numeric:tabular-nums; word-break:keep-all; overflow-wrap:anywhere}
+body,h1,h2,p,dl,dd {margin:0}
+[hidden] {display:none!important}
+a {color:var(--accent); text-underline-offset:4px}
+a:hover {text-decoration-thickness:2px}
+:focus-visible {outline:3px solid #2885dd; outline-offset:2px}
+button,input,select {font:inherit; color:inherit; background:white; min-width:0}
+button,select,summary {cursor:pointer}
+.wrap {width:min(1160px,92%); margin:auto}
+header {background:linear-gradient(110deg,#101f37,#12374a); color:#fff; padding:22px 0 64px}
+nav,.hero,.stats,.legend,.toolbar,.tabs,.results,.brand,footer {display:flex; align-items:center; gap:20px}
+nav {font-size:.9rem; color:#d0e1ea}
+nav a {color:inherit; text-decoration:none}
+nav a:hover {text-decoration:underline}
+.brand {margin-right:auto; gap:10px; font-size:1.07rem; color:white; font-weight:650}
+.brand svg {color:#62e3cc}
+.hero,.stats,.legend,.results,footer {justify-content:space-between}
+.hero {margin-top:34px; gap:36px}
+h1 {font-size:clamp(1.67rem,3vw,2.48rem); letter-spacing:-.045em; line-height:1.3}
+.edition {display:inline-block; vertical-align:middle; font-size:.85rem; color:#82efdd; letter-spacing:0;
+  border:1px solid #39746f; border-radius:6px; padding:4px 9px; margin-left:4px}
+.hero p {margin-top:10px; color:#ccdae7; font-size:.94rem}
+.chart {width:43%; max-width:460px; font-size:.83rem; color:#d2e0e9}
+.stats strong {color:white; font-size:1.08rem}
+.bar {display:flex; height:9px; gap:3px; border-radius:5px; overflow:hidden; margin:13px 0 10px}
+.CRITICAL {--color:#a81f39; --bg:#ffebef; --key:#ff8394}
+.HIGH {--color:#9c4000; --bg:#ffefdf; --key:#ffbf74}
+.MEDIUM {--color:#1e539f; --bg:#e9f1ff; --key:#71b1ff}
+.LOW {--color:#456071; --bg:#eaf0f3; --key:#9eafc2}
+.bar span,.legend span:before {background:var(--key)}
+.legend {gap:8px; font-size:.77rem}
+.legend span:before {content:''; display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px}
+.legend b {color:white; font-size:.93rem; margin-left:4px}
+main.wrap {margin-top:-32px}
+.panel,.list {background:white; border:1px solid var(--rule); border-radius:14px; box-shadow:0 4px 15px #16314508}
+.tabs {padding:0 24px; gap:28px; border-bottom:1px solid var(--rule)}
+button {border:none; font-weight:600}
+.tabs button {padding:18px 2px 15px; color:var(--muted); border-bottom:3px solid transparent}
+.tabs span {display:inline-block; padding:1px 8px; font-size:.85rem; margin-left:6px; border-radius:12px; background:#edf1f5}
+.tabs [aria-pressed=true] {color:var(--accent); border-color:var(--accent)}
+.tabs [aria-pressed=true] span {color:white; background:var(--accent)}
+.toolbar {padding:18px 24px 21px; align-items:end; gap:16px}
+label {display:grid; gap:5px; color:var(--muted); font-size:.85rem; font-weight:600; min-width:0; flex:1}
+label:first-child {flex:2.4}
+input,select,#reset {height:43px; padding:0 12px; border-radius:8px; border:1px solid #c8d3dd; width:100%;
+  color:var(--ink); font-size:.96rem; font-weight:400}
+input::placeholder {color:#607285}
+#reset {width:auto; background:#f7f9fb; font-weight:600}
+#reset:hover,summary:hover,.tabs button:hover {background:#edf8f7}
+.results {margin:26px 2px 12px; color:var(--muted); font-size:.87rem}
+h2 {font-size:1.18rem; color:var(--ink)}
+#count {color:var(--accent); margin-left:6px}
+.columns,summary {display:grid; grid-template-columns:88px 157px minmax(0,1fr) repeat(2,160px) 12px; align-items:center;
+  padding:17px 22px; gap:16px; font-size:.91rem}
+.columns {border-radius:14px 14px 0 0; padding-block:12px; background:#f7f9fb; color:var(--muted); font-size:.82rem; font-weight:600}
+.record {border-top:1px solid var(--rule)}
+summary::-webkit-details-marker {display:none}
+summary:after {content:''; border:solid #5a7082; border-width:0 2px 2px 0; width:7px; height:7px; transform:rotate(45deg)}
+[open] summary:after {transform:rotate(225deg)}
+[open] summary {background:#ecf8f6}
+.grade {display:inline-block; color:var(--color); background:var(--bg); font-size:.74rem; padding:3px 8px;
+  border-radius:5px; letter-spacing:.03em; font-weight:750}
+small,.title {display:block; margin-top:4px; font-size:.84rem; color:var(--muted)}
+.cve {font-size:.95rem; color:#105d65}
+.title {font-size:.91rem; word-break:normal}
+.decision {font-size:.85rem}
+.decision b {display:block; font-weight:600}
+.decision strong {position:absolute; clip-path:inset(50%)}
+.evidence {padding:20px 24px; font-size:.92rem; background:#f8fbfc}
+.evidence p {margin:6px 0}
+.compare {display:grid; grid-template-columns:1fr 1fr; margin-top:12px; gap:14px}
+.compare section {padding:16px; background:white; border:1px solid var(--rule); border-radius:9px}
+.compare a {float:right}
+dl {display:grid; grid-template-columns:5.3em 1fr; gap:6px; margin-top:10px; font-size:.88rem}
+dt,footer {color:var(--muted)}
+#empty {text-align:center; padding:40px 12px}
+footer {padding:24px 0 40px; align-items:start; font-size:.86rem}
+footer a {flex-shrink:0}
+@media (max-width:1050px) {
+  .columns,summary {grid-template-columns:78px 145px 1fr repeat(2,128px) 12px; gap:12px; padding-inline:16px}
+  .toolbar {gap:10px}
+  label:first-child {flex:1.7}
+  .chart {width:46%}
+}
+@media (max-width:900px) {
+  .hero {display:block; margin-top:24px}
+  .chart {width:auto; margin-top:22px}
+  .tabs {justify-content:space-around; gap:4px; padding:0 8px}
+  .toolbar {display:grid; grid-template-columns:1fr 1fr auto; padding:16px}
+  label:first-child {grid-column:1/-1}
+  .columns {display:none}
+  .list {overflow:clip}
+  .record {border-top:none; border-bottom:1px solid var(--rule)}
+  summary {grid-template-columns:1fr 1fr 14px; grid-template-areas:'id grade arrow' 'title title title' 'a b b'; gap:12px 6px}
+  summary:focus-visible {outline-offset:-3px}
+  summary:after {grid-area:arrow}
+  .id {grid-area:id}
+  .category {grid-area:grade; text-align:right; margin-right:8px}
+  .subject {grid-area:title}
+  .decision {grid-area:a; align-self:start; padding-top:10px; border-top:1px solid var(--rule)}
+  .decision + .decision {grid-area:b}
+  .decision strong {position:static; clip-path:none; color:var(--muted); font-size:.8rem}
+  .compare {grid-template-columns:1fr}
+  .evidence {padding:16px}
+}
+@media (max-width:620px) {
+  :root {font-size:14px}
+  nav {flex-wrap:wrap; gap:10px 18px}
+  .brand {width:100%}
+  .legend {flex-wrap:wrap; gap:4px; font-size:.71rem}
+  .legend b {margin-left:1px}
+  .stats {flex-wrap:wrap; gap:2px 8px}
+  .tabs {display:grid; grid-template-columns:1fr 1fr; gap:0 10px}
+  .tabs button {padding:10px 0 8px}
+  .toolbar {grid-template-columns:1fr 1fr; padding:12px}
+  input,select {padding-inline:6px; font-size:16px}
+  #reset {grid-column:1/-1}
+  footer,.results {display:grid; gap:6px}
+  .compare section {padding:10px}
+}
+"""
+
+
+SCRIPT = """
+const byId = id => document.getElementById(id);
+const search = byId('search'), line = byId('line'), severity = byId('severity');
+const tabs = document.querySelectorAll('.tabs button');
+const rows = Array.from(document.querySelectorAll('.record'), row => ({
+  row, scope: row.dataset.scope, lines: row.dataset.lines.split(' '), text: row.textContent.toLowerCase()
+}));
+let scope = 'all';
+function filter() {
+  const query = search.value.trim().toLowerCase();
+  const counts = {all: 0, core: 0, other: 0, prior: 0};
+  for (const item of rows) {
+    const match = (!line.value || item.lines.includes(line.value)) &&
+      (!severity.value || item.row.dataset.severity === severity.value) && item.text.includes(query);
+    if (match) {
+      counts.all++;
+      counts[item.scope]++;
+    }
+    item.row.hidden = !match || (scope !== 'all' && scope !== item.scope);
+  }
+  for (const tab of tabs) {
+    tab.setAttribute('aria-pressed', String(scope === tab.dataset.scope));
+    tab.querySelector('span').textContent = counts[tab.dataset.scope];
+  }
+  byId('count').textContent = counts[scope] + '건';
+  byId('empty').hidden = counts[scope] !== 0;
+}
+for (const tab of tabs) tab.addEventListener('click', () => { scope = tab.dataset.scope; filter(); });
+byId('reset').addEventListener('click', () => {
+  scope = 'all';
+  search.value = line.value = severity.value = '';
+  filter();
+});
+byId('filters').addEventListener('input', filter);
+filter();
+byId('filters').hidden = false;
+"""
+
+
+def link(url, label):
+    if not url.startswith(SOURCE_PREFIXES):
+        raise ValueError("허용된 공개 근거 주소가 아닙니다")
+    return f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{label} ↗</a>'
+
+
+def record(row, scope, lines):
+    decisions, evidence = [], []
+    for line, suffix in catalog.LINES.items():
+        decision, version, modules, interval, fixes, source = (row[f"{key}_{suffix}"] for key in catalog.LINE_FIELDS)
+        decisions.append(f'''<span class="decision"><strong>{line}</strong> <b>{escape(decision)}</b>
+          <small>{escape(version) or '기준 버전 미기록'}</small></span>''')
+        fields = (("대조 모듈", modules), ("권고 범위", interval), ("계열 수정판", fixes))
+        evidence.append(f'''<section>{link(source, '버전 근거')}<b>{line} · {escape(version) or '기준 버전 미기록'}</b>
+          <dl>{''.join(f'<dt>{key}</dt><dd>{escape(value) or "미기록"}</dd>' for key, value in fields)}</dl></section>''')
+    severity = escape(row["severity"])
+    notes = f'<p>확인 조건 · {escape(row["notes"])}</p>' if row["notes"] else ''
+    return f'''<details class="record" data-scope="{scope}" data-severity="{severity}" data-lines="{' '.join(lines)}">
+      <summary>
+        <span class="category"><span class="grade {severity}">{severity}</span> <small>{SCOPES[scope]}</small></span>
+        <span class="id"><b class="cve">{escape(row['cve'])}</b> <small>{escape(row['published'])}</small></span>
+        <span class="subject"><b>{escape(row['project'])}</b> <span class="title" lang="en">{escape(row['title'])}</span></span>
+        {''.join(decisions)}
+      </summary>
+      <div class="evidence">
+        {link(row['advisory'], 'Spring 권고 원문')}
+        {notes}
+        <p>대표 좌표 · {escape(row['artifacts'])}</p>
+        <p>공개 수정판 참고 (다른 계열 포함) · {escape(row['oss_fixes']) or '미기록'}</p>
+        <div class="compare">{''.join(evidence)}</div>
+      </div>
+    </details>'''
+
+
+def dashboard(current, previous):
+    groups = classify(current, previous)
+    by_line = {line: classify(current, previous, line) for line in catalog.LINES}
+    grades = Counter(r["severity"] for r in current)
+    dates = ' · '.join(sorted({r['published'] for r in current}))
+    bars = ''.join(f'<span class="{s}" style="flex:{grades[s]}"></span>' for s in catalog.SEVERITIES if grades[s])
+    legend = ''.join(f'<span class="{s}">{s} <b>{grades[s]}</b></span>' for s in catalog.SEVERITIES)
+    tabs = ''.join(f'<button data-scope="{key}">{label} <span></span></button>' for key, label in SCOPES.items())
+    lines = ''.join(f'<option>{line}</option>' for line in catalog.LINES)
+    levels = ''.join(f'<option>{s}</option>' for s in catalog.SEVERITIES)
+    columns = ''.join(f'<span>{line}</span>' for line in catalog.LINES)
+    digest = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
+    yield f'''<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{digest}'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Spring 공개 권고 검토 · egovframe-backport</title>
+<style>{STYLE}</style>
+</head>
+<body>
+<header><div class="wrap">
+  <nav aria-label="공개 자료">
+    <span class="brand"><svg aria-hidden="true" width="27" height="27" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2 8l12-6 12 6-12 6zM2 14l12 6 12-6M2 20l12 6 12-6"/></svg>egovframe-backport</span>
+    <a href="{escape(NOTICE_URL)}" target="_blank" rel="noopener noreferrer">센터 배포 공지 ↗</a>
+    {link('https://spring.io/security/', 'Spring 권고 목록')}
+  </nav>
+  <div class="hero">
+    <div><h1>Spring 공개 권고 검토 <span class="edition">egov.3</span></h1>
+      <p>비공식 검토 차수입니다. 실제 노출 여부나 패치 효과를 판정하지 않습니다.</p></div>
+    <div class="chart">
+      <div class="stats"><strong>신규 권고 전체 {len(current)}건</strong><span>{dates} 공개</span></div>
+      <div class="bar" aria-hidden="true">{bars}</div><div class="legend">{legend}</div>
+    </div>
+  </div>
+</div></header>
+<main class="wrap" id="top">
+  <div class="panel" id="filters" hidden>
+    <div class="tabs" role="group" aria-label="검토 구분">{tabs}</div>
+    <div class="toolbar">
+      <label>검색<input type="search" id="search" placeholder="CVE 번호, 제품, 제목, 모듈" autocomplete="off"></label>
+      <label>실행환경<select id="line"><option value="">전체</option>{lines}</select></label>
+      <label>Spring 등급<select id="severity"><option value="">전체</option>{levels}</select></label>
+      <button id="reset">초기화</button>
+    </div>
+  </div>
+  <noscript>검색과 필터는 자바스크립트를 켜면 사용할 수 있습니다.</noscript>
+  <div class="results"><h2>검토 목록 <span id="count" role="status">{len(groups)}건</span></h2>
+    <span>CVE별 1건 · 항목을 열어 계열별 근거 확인</span></div>
+  <div class="list">
+    <div class="columns" aria-hidden="true"><span>등급 / 구분</span><span>CVE / 공개일</span><span>제품 / 권고 제목</span>{columns}</div>
+    <p id="empty" hidden>조건에 맞는 권고가 없습니다. 검색어나 필터를 변경해 보세요.</p>'''
+    for scope, rows in (("core", current), ("other", current), ("prior", previous)):
+        for row in rows:
+            cve = row["cve"]
+            if groups[cve] == scope:
+                yield record(row, scope, (line for line, matches in by_line.items() if cve in matches))
+    yield f'''  </div>
+  <footer>
+    <p>핵심 후보는 Framework·Security·Integration 기존 BOM 대조 대상입니다. 그 외 신규에는 버전 범위 밖과 기준 버전 미확인도 포함합니다.
+    이전 재검토는 {catalog.NOTICE} 공지일까지 공개된 권고의 별도 표본입니다. 실행환경 선택 시 해당 계열의 검토 대상만 남습니다.
+    미기록은 안전하거나 수정판이 없다는 뜻이 아닙니다. 외부 근거는 새 탭에서 열립니다.</p>
+    <a href="#top">목록 위로 ↑</a>
+  </footer>
+</main>
+<script>{SCRIPT}</script>
+</body></html>'''
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, help="단일 HTML 파일 경로")
+    parser.add_argument("--summary", action="store_true", help="표준 출력으로 Markdown 요약 표시")
+    args = parser.parse_args()
+    if not args.output and not args.summary:
+        parser.error("--output 또는 --summary를 지정하세요")
+    try:
+        _, current, previous = catalog.load()
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            with args.output.open("w", encoding="utf-8", newline="\n") as stream:
+                for section in dashboard(current, previous):
+                    print(section, file=stream)
+        if args.summary:
+            print('\n'.join(markdown(current, previous)))
+    except (OSError, ValueError, csv.Error) as exc:
+        parser.exit(1, f"검토 보고서 생성 실패: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

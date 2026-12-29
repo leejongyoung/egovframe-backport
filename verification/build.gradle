@@ -1,0 +1,109 @@
+import groovy.xml.XmlSlurper
+
+plugins {
+    id 'java'
+}
+
+// 버전은 두 빌드에서 한 번만 관리한다. Maven 실행이나 유효 POM 생성은 필요 없다.
+def line = providers.gradleProperty('line').orNull
+def profile = new XmlSlurper().parse(file('pom.xml')).profiles.profile.find { it.id.text() == line }
+if (profile.isEmpty()) {
+    throw new GradleException('프로필 하나를 지정하세요: -Pline=line43 또는 -Pline=line51')
+}
+def pins = profile.properties.children().collectEntries { [(it.name()): it.text()] }
+def release = pins['maven.compiler.release'].toInteger()
+
+repositories {
+    if (providers.gradleProperty('useMavenLocal').isPresent()) {
+        mavenLocal {
+            metadataSources { mavenPom(); ignoreGradleMetadataRedirection() }
+        }
+    }
+    mavenCentral {
+        content { excludeVersionByRegex('.*', '.*', /.*-egov\.2/) }
+        metadataSources { mavenPom(); ignoreGradleMetadataRedirection() }
+    }
+    maven {
+        name = 'egovframe'
+        url = uri('https://maven.egovframe.go.kr/maven/')
+        content { includeVersionByRegex('.*', '.*', /.*-egov\.2/) }
+        metadataSources { mavenPom(); ignoreGradleMetadataRedirection() }
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.toVersion(release)
+    targetCompatibility = JavaVersion.toVersion(release)
+}
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release.set(release)
+}
+
+configurations.configureEach {
+    resolutionStrategy.force "io.projectreactor:reactor-core:${pins['egov.reactor']}",
+                             "io.micrometer:micrometer-core:${pins['egov.micrometer']}"
+    if (line == 'line51') {
+        resolutionStrategy.force "io.micrometer:micrometer-commons:${pins['egov.micrometer']}",
+                                 "io.micrometer:micrometer-observation:${pins['egov.micrometer']}"
+    }
+}
+
+dependencies {
+    testImplementation enforcedPlatform("org.springframework:spring-framework-bom:${pins['egov.framework']}")
+    testImplementation enforcedPlatform("org.springframework.security:spring-security-bom:${pins['egov.security']}")
+    testImplementation enforcedPlatform("org.springframework.integration:spring-integration-bom:${pins['egov.integration']}")
+
+    testImplementation 'org.springframework:spring-core'
+    testImplementation 'org.springframework:spring-context'
+    testImplementation 'org.springframework:spring-webmvc'
+    testImplementation 'org.springframework:spring-messaging'
+    testImplementation 'org.springframework.security:spring-security-core'
+    testImplementation 'org.springframework.security:spring-security-web'
+    testImplementation 'org.springframework.integration:spring-integration-core'
+    testImplementation "${pins['servlet.group']}:${pins['servlet.group']}-api:${pins['servlet.version']}"
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// 소스가 전혀 없으면 Test 작업 자체가 NO-SOURCE로 끝나므로 별도로 확인한다.
+def requiredSources = ['FrameworkTest', 'SecurityTest', 'IntegrationTest'].collect {
+    file("src/test/java/org/egovframe/backport/${it}.java")
+}
+tasks.register('requireTestSources') {
+    inputs.files(requiredSources)
+    doLast {
+        requiredSources.each {
+            if (!it.isFile()) {
+                throw new GradleException("시험 소스 누락: ${it.name}")
+            }
+        }
+    }
+}
+
+tasks.named('test') {
+    dependsOn 'requireTestSources'
+    useJUnit()
+    filter {
+        includeTestsMatching 'org.egovframe.backport.*Test'
+        failOnNoMatchingTests = true
+    }
+    ['egov.line', 'egov.framework', 'egov.security', 'egov.integration'].each { key ->
+        systemProperty key, pins[key]
+    }
+    def testJdk = providers.gradleProperty('testJdk')
+    if (testJdk.isPresent()) {
+        javaLauncher = javaToolchains.launcherFor {
+            languageVersion = JavaLanguageVersion.of(testJdk.get())
+        }
+    }
+}
+
+tasks.register('exportClasspath') {
+    def jars = configurations.testRuntimeClasspath
+    def output = layout.buildDirectory.file('test-classpath.txt')
+    inputs.files(jars)
+    outputs.file(output)
+    doLast {
+        output.get().asFile.setText(jars.asPath, 'UTF-8')
+    }
+}
