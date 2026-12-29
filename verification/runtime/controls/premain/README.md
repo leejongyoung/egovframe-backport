@@ -1,4 +1,4 @@
-# 17 · macOS Intel의 Mockito 시작 계측
+# macOS Intel의 Mockito 시작 계측 · 12단계 17 / 13단계 16
 
 **HOLD.** macOS 15 Intel에서 보관한 Beta-2 시도 1의 통과/전체다. 새 실행이 아니다.
 
@@ -8,17 +8,36 @@
 | Boot Logging | 12/17 | 12/17 | 17/17 |
 | Excel | reactor 미실행 | 64/65 | 65/65 |
 
-원본에는 사례별 기록이 없다. `passed_delta`는 **대조 → 진단** 차이다. 두 실행의 XML 수와 시험 수는 모듈별로 같다. 대조군의 오류 1·5·1건은 진단에 없었다. 통과한 메서드 목록은 보관되지 않아 사례별 동일성까지 입증하지 않는다. 세 모듈을 함께 바꿨으므로 단독 효과나 동적 부착 실패를 단정하지 않는다. 세 실행 모두 전체 Maven 종료는 1이다.
+원본에서 파일 처리 시험에 오류가 있었고 Excel은 실행되지 않았다. 원본에는 사례별 기록이 없다. `passed_delta`는 **대조 → 진단** 차이다. 대조와 진단 모두 XML 4·5·15개, 시험 16·17·65건이다. 대조의 `IllegalStateException` 1·5·1건은 진단에서 관측되지 않았다. 보관본에 통과 메서드 목록이 없고 세 모듈을 함께 바꿨으므로 사례별 동일성·단독 효과·동적 부착 실패를 단정하지 않는다.
+
+전체 Maven 종료는 **각각 1**(2,697/2,710 · 3,092/3,104 · 2,981/2,987)이다. 진단에서 [AI core 시간 초과](../macos-ai.md)가 남았다. **이번 확인은 ZIP 재판독이며 Intel 재실행은 미확인**이다. arm64 시험을 Intel 결과에 넣지 않는다.
 
 ## 오프라인 재판독
 
-저장소 루트에서 각 환경 변수에 해당 실행의 원본 ZIP이 있는 폴더를 지정한다. 기본 Git DB는 `build/phase5/runtime/objects.git`이다.
+저장소 루트에서 아래 예시의 폴더를 각 실행의 `*-macos-line51-1.zip` 보관 위치에 맞춘다. 기본 Git DB는 `build/phase5/runtime/objects.git`이다.
 
 ```bash
-mise exec python@3.12.16 -- python -m verification.runtime.controls.premain.run \
-  --original "$ORIGINAL" --control "$CONTROL" --diagnostic "$DIAGNOSTIC"
+premain() {
+  mise exec python@3.12.16 -- python -B -m verification.runtime.controls.premain.run \
+    --original build/phase10/hosted-M3p5dBem/52468091367 \
+    --control build/phase11/hosted-NO5kPZz7/52474598740 \
+    --diagnostic build/phase11/hosted-NO5kPZz7/52477356831 "$@"
+}
+premain
 ```
 
-[원장](../../native/runs.csv)의 ZIP 해시·러너·원본 커밋·집계를 확인한다. [Beta-2](https://github.com/eGovFramework/egovframe-runtime/tree/617153f5854ed707b93a3783f2b95743035460b1)의 POM과 파일 처리 시험만 `build/phase12/17` 아래 임시 폴더로 읽어 [기존 실행기](../../native/run.py)의 진단 패치를 적용한다. 루트 JaCoCo `prepare-agent`를 `@{argLine}`으로 유지하고 해당 Surefire JVM에만 원본 Mockito 5.24.0을 `-javaagent`로 추가하는 설정을 검사한다. 동적 부착 허용 옵션을 추가하거나 [네트워크 격리](../../native/macos.py)를 바꾸지 않는다. 별도 Linux 시험의 `-XX:+DisableAttachMechanism`을 호스팅 JVM 옵션으로 간주하지 않는다. 설정 대조이며 실제 JVM 인수나 JaCoCo 실행 파일 검증은 아니다.
+[원장](../../native/runs.csv)의 ZIP SHA-256, 시도별 워크플로 커밋, macOS X64, [Beta-2 원본](https://github.com/eGovFramework/egovframe-runtime/tree/617153f5854ed707b93a3783f2b95743035460b1), 집계와 대조·진단 패치를 확인한다. `runs`에 실행·산출물 ID, 해시, 파일 처리 및 전체 결과를 남긴다. `build/phase13/16`의 임시 사본에 [진단 패치](../../native/run.py)를 적용해 JaCoCo `prepare-agent`를 `@{argLine}`으로 유지하고 해당 Surefire JVM에만 Mockito 5.24.0을 추가하는 설정을 검사한다. 보관 ZIP은 실제 포크 인수·JaCoCo 실행 자료의 증거가 아니다.
 
-종료 0은 진단의 세 모듈 전부 통과, 1은 해당 모듈에 미통과 존재, 2는 입력·근거·설정 불일치다. 전체 reactor 승인과 구분한다.
+## 같은 환경에서 두 시험군 비교
+
+**로컬 macOS 15 Intel 전용**이다. 위 세 ZIP과 Git DB, Intel용 JDK 17(`JAVA_HOME`), Maven 3.9.16의 `bin/mvn`(`MVN`), [JUnit Platform 제공자 포함](../../native/README.md) 전용 캐시를 미리 준비한다. 위 함수를 정의한 셸에서 실행한다.
+
+```bash
+premain --rerun --repo build/phase7/maven51
+```
+
+- CPU·Rosetta 여부와 JDK를 먼저 확인한다. arm64·다른 OS·GitHub Actions에서는 실행하지 않는다. 다운로드나 원격 작업을 요청하지 않는다.
+- [macOS 격리](../../native/macos.py)로 통신을 차단하고 캐시는 읽기만 한다. 매번 원본을 새로 풀어 세 모듈과 선행 모듈만 `-o -fae -pl … -am clean test`로 실행한다. 두 사본에 동일한 파일 처리 대조를 적용하고 두 번째에만 세 POM의 시작 계측을 추가한다. Linux 대조의 `-XX:+DisableAttachMechanism`이나 부착 허용 옵션을 넣지 않는다.
+- `local`에 두 번의 결과를 구분한다. 각 대상의 Surefire 포크 명령·JaCoCo 자료, XML의 Intel macOS·JDK·원본 메서드 목록을 검사하고, `matches_archive`는 **미통과** 메서드·상태·예외 형식·행·원인 형식까지 같은지를 나타낸다. 원문 로그·XML은 임시 사본과 함께 삭제한다.
+
+기본 종료 0은 보관 진단 세 모듈 통과, 1은 미통과다. `--rerun`의 0은 **대조 오류까지 재현**되고 진단의 선별 Maven이 성공한 경우다. 양쪽 모두 통과해도 대조 오류가 재현되지 않으면 1이다. 두 모드 모두 입력·환경·증거 불일치나 시간 초과는 2이며, 전체 reactor 승인과 구분한다.

@@ -16,7 +16,8 @@ from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 from . import briefs, catalog, phase2, publication, submission
-from .document_reviews import regular_file
+from .document_reviews import PR, regular_file
+from .review_packet import PR_SHA256
 from .runtime_watch import BETA, BETA_COMMIT, MAIN, TREE
 from .sync import NoRedirect
 
@@ -172,6 +173,18 @@ def expected_example(readme, patch):
     return result
 
 
+def pr_fields(data):
+    # 검토용 ZIP에 들어 있지 않은 별도 문안이다. 두 구분 제목만 빼고 본문의 끝 LF도 보존한다.
+    if hashlib.sha256(data).hexdigest() != PR_SHA256:
+        raise ValueError('README PR 문안이 인계 묶음의 SHA-256과 다릅니다. 제목·본문을 다시 검토하세요.')
+    text = data.decode()
+    publication.check_text(PR, text)
+    fields = re.fullmatch(r'# PR 제목\n\n(?P<title>[^\n]+)\n\n# PR 본문\n\n(?P<body>## .+)', text, re.DOTALL)
+    if not fields:
+        raise ValueError('README PR 문안의 제목·본문 구분을 확인하세요.')
+    return fields.groupdict()
+
+
 def check_anchors(pom):
     lines = pom.splitlines()
     root = f'{briefs.RUNTIME}/blob/{BETA_COMMIT}/pom.xml'
@@ -301,7 +314,9 @@ def trial(git_dir, *, render=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--git-dir', required=True, type=Path, help='공식 실행환경 Git 객체 보관본 경로')
-    parser.add_argument('--preview', action='store_true', help='요약 대신 변경본을 표준 출력에 기록')
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument('--preview', action='store_true', help='요약 대신 변경본을 표준 출력에 기록')
+    output.add_argument('--pr-field', choices=('title', 'body'), help='검토용 PR 제목 또는 본문만 표준 출력에 기록')
     parser.add_argument('--render', action='store_true', help='cmarkgfm으로 변경 전후 HTML과 예시 링크 대조')
     parser.add_argument('--maven-dir', type=Path, help='로컬 Maven 저장소에서 예시의 POM 두 개와 소스 JAR 대조')
     source = parser.add_mutually_exclusive_group()
@@ -319,6 +334,8 @@ def main():
         if args.remote_refs is not None:
             check_remote(args.remote_refs.read_text(encoding='ascii'))
         result, count, tree = trial(args.git_dir, render=render)
+        if args.preflight or args.pr_field:
+            fields = pr_fields(regular_file(catalog.ROOT, PR).read_bytes())
         if args.maven_dir:
             local_java = check_artifacts(lambda url: (args.maven_dir / url.removeprefix(phase2.MAVEN)).read_bytes())
         if folder:
@@ -329,9 +346,12 @@ def main():
         parser.exit(1, f'README 적용 시험 실패: {exc}\n')
     if args.preview:
         sys.stdout.buffer.write(result)
+    elif args.pr_field:
+        sys.stdout.buffer.write(fields[args.pr_field].encode())
     else:
         if args.preflight:
             print('공식 원격·main README 직접 조회 일치 · 제출 보류(HOLD) · 공개 승인 아님')
+            print(f'별도 PR 제목·본문 공개 범위 일치 · 문안 SHA-256: {PR_SHA256}')
             print('열린 PR head·diff 일치:', ', '.join(f'#{number}' for number in PULLS))
             print(f'공개 링크 HTTP 200 4건 · 센터 SHA-256 3건 일치 · Java 소스 {live_java}개')
             if folder:

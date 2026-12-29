@@ -6,7 +6,36 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.local_ci import Step, artifact, execute
+from tools.local_ci import CATALOG, ROOT, WORKFLOW, Step, artifact, catalog_parity, execute
+
+
+class CatalogParityTests(unittest.TestCase):
+    workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')
+
+    def test_checked_in_workflow_including_continuations_and_summary(self):
+        result = catalog_parity(self.workflow.replace('\n', '\r\n'), CATALOG)
+        self.assertEqual(result['commands'], len(CATALOG))
+        self.assertNotIn('build/phase5/submission.zip', result['upload_patterns'])
+
+    def test_local_reordering_missing_output_and_lost_summary_capture(self):
+        with self.assertRaisesRegex(ValueError, '명령 불일치'):
+            catalog_parity(self.workflow, (CATALOG[1], CATALOG[0], *CATALOG[2:]))
+        for step in CATALOG:
+            if step.outputs:
+                with self.subTest(step=step.command), self.assertRaisesRegex(ValueError, '산출물 불일치'):
+                    catalog_parity(self.workflow, tuple(s._replace(outputs=s.outputs[:-1]) if s == step else s
+                                                        for s in CATALOG))
+        with self.assertRaisesRegex(ValueError, '명령 불일치'):
+            catalog_parity(self.workflow, tuple(s._replace(summary=False) for s in CATALOG))
+
+    def test_hosted_drift_distinguishes_commands_uploads_and_runner_policy(self):
+        for old, new, error in (
+                ('verification.runtime.validation.test_options', '', '명령 불일치'),
+                ('build/sbom/managed-*.cdx.json', 'build/sbom/*', '업로드 경로 불일치'),
+                ('            build/reports/index.html', '            build/phase5/submission.zip', '업로드 경로 불일치'),
+                ('ubuntu-24.04', 'ubuntu-latest', '실행 환경')):
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, error):
+                catalog_parity(self.workflow.replace(old, new), CATALOG)
 
 
 class LocalCiTests(unittest.TestCase):

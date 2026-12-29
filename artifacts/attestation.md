@@ -1,6 +1,6 @@
-# 재빌드·스타터 시험 JAR의 출처 기록과 서명 검증
+# 재빌드·스타터 JAR과 포털 WAR의 출처 기록과 서명 검증
 
-**2026-12-29 KST · Phase 12 / 40 · 두 계열과 시험 산출물 미서명(UNSIGNED) · 배포 보류(HOLD)**
+**2026-12-29 KST · Phase 13 / 40 · 두 계열과 시험 산출물 미서명(UNSIGNED) · 배포 보류(HOLD)**
 
 지금 확인할 수 있는 것은 **지정한 모듈의 로컬 파일이 관측 당시와 같은가**이다. `check`가 성공해도 누가 어떤 소스로 빌드했는지는 인증하지 않는다. 현재 [검증 작업](../.github/workflows/verification.yml)에는 서명 단계를 넣지 않았다. 이 절차는 서명·업로드·게시를 실행하지 않는다.
 
@@ -10,6 +10,40 @@
 | 스타터 원본·시험 JAR·SBOM이 맞물리는가? | 같은 명령에 `--source-commit`, `--artifact`, `--sbom`을 함께 지정 | 선택 모듈의 입력·시험 기록·실제 파일을 대조한다. 원본 그대로의 배포물은 아니다. |
 | 승인한 자동화가 이 관측서를 만들었나? | 별도의 GitHub/Sigstore 서명 번들로 `verify` | 번들이 없으면 **실패**. 서명 대상은 관측서 파일이며 JAR 자체나 센터의 서명이 아니다. |
 | 공식 배포물과 같거나 배포해도 되는가? | [JAR 대조](rebuild-report.md)와 [배포 경계](boundary.md)를 별도 검토 | 어느 명령도 배포 승인, 라이선스 승인, 시험 통과나 SLSA 등급을 부여하지 않는다. |
+
+## Phase 13 · 포털 관측서의 미서명 차단
+
+[포털 관측서 대조](portal-observation.md)와 **서명 검증은 별개**다. `RUN`, `STARTERS`, `SBOM`, `OBS`는 각각 같은 포털 실행, 스타터 실행, 포털 SBOM 및 두 단계의 관측서가 든 디렉터리다. 먼저 39번에서 파일을 다시 대조한다. 이어지는 40번은 WAR를 빌드하거나 읽지 않고 단계별 관측서 한 건의 **바깥 서명**만 검사한다.
+
+```sh
+set -eu
+: "${RUN:?}" "${STARTERS:?}" "${SBOM:?}" "${OBS:?}"
+python3 -m verification.transition.portal.statement \
+  --run "$RUN" --starters "$STARTERS" --sbom "$SBOM" --verify "$OBS"
+for phase in baseline migrated; do
+  if reason=$(python3 -m verification.transition.portal.signature \
+    --statement "$OBS/$phase/statement.json" 2>&1); then
+    exit 1
+  else
+    test "$?" -eq 1
+    printf '%s: %s\n' "$phase" "$reason" | grep -F 'HOLD: 서명 번들 누락: UNSIGNED'
+  fi
+done
+```
+
+기대값은 **대조 0, 번들 없는 검사 각각 1**이다. 명령 사용 오류(2), 관측서 누락·형식 오류나 다른 실패는 미서명 차단을 확인한 것이 아니다. 빌드·시험 통과로 서명 검증을 건너뛰지 않는다. 내부 관측서는 `portal-observation:v1`, `UNSIGNED`, `HOLD`를 유지하고 단계·Boot 판·Beta-2 원본 커밋 및 해당 WAR 경로와 해시 형식을 확인한다. 파일을 `SIGNED`로 고쳐도 거부한다.
+
+**승인 후 이미 발급된 번들이 있는 경우에만** 아래 [서명 주체와 신뢰 기준](#서명-주체와-신뢰-기준) 및 [오프라인 검사](#이미-발급된-번들의-오프라인-검사)를 적용한다. 두 단계 모두 파일명이 `statement.json`이므로 검토자는 39번에서 대조한 해당 단계의 관측서 SHA-256을 별도 경로로 고정한다. `OBS_SHA256`에 받은 파일이나 번들에서 방금 읽은 값을 넣지 않는다. `COMMIT`은 서명 워크플로를 검토한 커밋이지 스타터 원본 커밋이 아니다.
+
+```sh
+python3 -m verification.transition.portal.signature \
+  --statement "$OBS/migrated/statement.json" --statement-sha256 "${OBS_SHA256:?}" \
+  --bundle "${BUNDLE:?}" --trusted-root "${TRUSTED_ROOT:?}" --root-sha256 "${ROOT_SHA256:?}" \
+  --repo leejongyoung/egovframe-backport --repo-id "${REPO_ID:?}" --commit "${COMMIT:?}" \
+  --run-id "${RUN_ID:?}" --attempt "${ATTEMPT:?}"
+```
+
+종료 0은 고정한 비공개 저장소의 지정 실행이 **그 관측서 한 건**에 발급한 GitHub 출처 서명 확인에만 해당한다. 다른 단계, WAR 자체의 서명, 센터 인증, 빌드 재현성이나 배포 승인을 뜻하지 않는다. 현재 포털 서명 검증 성공 근거는 없다. `egov.3`와 두 계열 모두 **HOLD**다.
 
 ## Phase 12 · 스타터 시험 산출물 대조
 

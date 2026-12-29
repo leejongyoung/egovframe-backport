@@ -76,17 +76,38 @@
 
 이 대조로 센터의 실제 컴파일러 버전·명령이나 동작 동등성이 확인되지는 않는다. 센터 빌드 기록과 대조하기 전까지 원본 재현·배포는 **보류(HOLD)**다.
 
+## 13차 07 · 불일치 209개를 어디서 확인할까
+
+11차의 경로별 결과와 12차의 `attribution`까지 다시 대조해 **변경 0건**을 확인했다. 12차 보관본 SHA-256은 `ce54df33ddd65654a30ad977989c83a6071401a14249eb5d532eb43e67f01c4a`다. 새 `review.by_path`는 불일치한 경로만 담는다. `cause`는 경로당 하나인 대표 차이(**16종**, `review.causes`), `methods`는 그 경로에서 함께 확인할 메서드별 차이다. **175개 경로에서 서로 다른 메서드 634개**를 찾았다. 나머지 34개(클래스 선언 24, 내부 클래스 표 2, 빈 `Utf8` 제거 8)는 메서드 차이를 관측하지 않아 빈 목록으로 둔다.
+
+| 대표 차이 | 경로 | 확인할 내용 |
+|---|---:|---|
+| 선언 | 25 + 1 | 클래스와 메서드의 플래그 방향은 같은 경로의 `attribution.access_flags`에서 확인한다. |
+| 명령 | 29 + 2 + 1 + 1 | 폭, 문자열 결합, 두 종류 공존, 감소 명령 순이다. `ValangParserTokenManager`는 아래 두 위치부터 대조한다. |
+| 기타 속성 | 4 + 1 | `InnerClasses_order` 4개는 내부 클래스 행의 값·중복 수가 같고 순서가 다르다. `Exceptions`는 `AbstractFunction$1`의 생성자다. |
+| 상수 풀 항목 | 51 + 34 + 1 + 5 + 2 | 빈 `Utf8` 제거 51, 센터 지역변수 표의 이름·서술자와 같은 `Utf8` 제거 34, 두 종류 모두 1, `Class`와 해당 이름 `Utf8` 쌍 추가 5, 쌍 추가와 지역변수 관련 제거 모두 2. 항목의 유일한 용도까지 밝힌 것은 아니다. |
+| 풀 배치 | 38 | 구성·중복 수가 같아도 번호가 달라진 메서드는 `pool_reindex`로 찾는다. |
+| 디버그만 | 8 + 6 | 줄 번호만, 줄 번호와 지역변수 모두. 행 수는 `attribution.tables`에 있다. |
+
+`review.signals`는 **중복 포함**이다. 상수 풀 번호를 참조값으로 바꿨을 때 명령이 같은 `pool_reindex`는 97개 클래스·443개 메서드다. 명령 차이가 남는 57개 메서드는 `ldc_width` 52, `string_join` 3, `decrement_to_iinc` 2다. 줄 번호 표 149, 지역변수 표 158, 지역변수 타입 표 5, 예외 처리 표 2, 선언 1, 선언된 예외 1개 메서드는 앞 항목과 겹칠 수 있다.
+
+`decrement_sites`에서 `jjMoveNfa_0(II)I`는 양쪽 PC 17245·슬롯 8, `ReInitRounds()V`는 양쪽 PC 11·슬롯 1이다. 첫 opcode 차이에서 같은 슬롯을 읽은 뒤 `dup; iconst_1; isub; istore` 계열이 같은 슬롯의 `iinc -1`로 바뀐 것을 확인했다. 해당 위치의 관측이지 전체 분기·예외 처리나 실행 결과의 동등성 판정은 아니다. 원 컴파일러와 옵션은 미확인으로 남기며 **HOLD**를 유지한다.
+
 ## 오프라인 재현
 
-저장소 루트에서 [조립](../recovery/README.md)한 `-g` JAR을 읽는다. 클래스 대조에는 JDK나 재컴파일이 필요 없다. `--baseline`은 11차 보관본을 읽기만 하며 불일치하면 종료 1이다. 보관본이 없으면 이 인자를 빼고 새 분석만 실행한다. 이때 `baseline_sha256`은 나오지 않는다.
+저장소 루트에서 [조립](../recovery/README.md)한 `-g` JAR을 읽는다. 클래스 대조에는 JDK나 재컴파일이 필요 없다. `--baseline`은 11차, `--previous`는 같은 `--baseline` 조건으로 만든 12차 보관본과 대조한다. 불일치하면 종료 1이다. 보관본 없이 새 분석만 할 때는 두 인자를 모두 뺀다. 이때 `baseline_sha256`과 `previous_sha256`은 나오지 않는다.
 
 ```bash
 set -euo pipefail
-mkdir -p build/phase12/08
+mkdir -p build/phase13/07
 mise exec python@3.12.16 -- python -B -m tools.validation_delta \
   --assembly build/phase10/integration/assembly \
   --baseline build/phase11/02/delta.json \
-  > build/phase12/08/delta.json
+  --previous build/phase12/08/delta.json \
+  > build/phase13/07/delta.json
+jq -e '(.review.by_path|keys)==(.paths|with_entries(select(.value.group!="identical"))|keys)
+  and (.review.causes|add)==209 and (.review.causes|length)==16
+  and (.review.by_path|map(.methods|length)|add)==634' build/phase13/07/delta.json
 ```
 
 세 컴파일 옵션과 `javap` 분류를 다시 구할 때는 Python 3.12와 JDK 8에서 [조립용 캐시 준비](../recovery/README.md) 후 실행한다. 이 단계에는 이전 조립 JAR이 필요 없다.

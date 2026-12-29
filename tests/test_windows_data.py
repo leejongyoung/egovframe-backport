@@ -16,7 +16,9 @@ NULLS = 'testParameterMapInsertWithNullValue'
 def suite(*rows):
     root = ET.Element('testsuite', name=data.SUITE, tests=str(len(rows)))
     props = ET.SubElement(root, 'properties')
-    for name, value in [('test', data.SUITE), ('java.version', '1.8.0_504'), ('os.name', 'Windows Server 2025')]:
+    for name, value in [('test', data.SUITE), ('java.version', '1.8.0_504'), ('os.name', 'Windows Server 2025'),
+                        ('os.arch', 'amd64'), ('file.encoding', 'UTF-8'), ('user.timezone', 'Asia/Seoul'),
+                        ('user.country', 'US'), ('user.language', 'en')]:
         ET.SubElement(props, 'property', name=name, value=value)
     for name, status, marker in rows:
         case = ET.SubElement(root, 'testcase', name=name, classname=data.SUITE)
@@ -53,6 +55,30 @@ class WindowsDataTest(unittest.TestCase):
         self.assertEqual(1, status)
         self.assertEqual({'sqlstate': None, 'vendor': None}, result['cases'][PLAIN]['insert'])
         self.assertIsNone(result['cases'][NULLS]['insert'])
+
+    def test_replay_requires_both_readbacks_not_just_successful_xml_counts(self):
+        plain = (PLAIN, 'passed', 'EGOV_READBACK ' + PLAIN)
+        for marker in ['', plain[-1], 'EGOV_READBACK ' + NULLS + '\nEGOV_READBACK ' + NULLS]:
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                data.sql_report(suite(plain, (NULLS, 'passed', marker)), 0, replay=True)
+        xml = suite(plain, (NULLS, 'passed', ''))
+        self.assertIsNone(data.sql_report(xml, 0)['cases'][NULLS]['readback'])
+
+    def test_replay_separates_nullable_assertion_failure_from_insert_error(self):
+        xml = suite((PLAIN, 'passed', 'EGOV_READBACK ' + PLAIN), (NULLS, 'failure', ''))
+        result = data.sql_report(xml, 1, replay=True)
+        self.assertEqual('8/8', result['cases'][PLAIN]['readback'])
+        self.assertEqual(dict(status='failure', readback=None, insert=None), result['cases'][NULLS])
+        self.assertEqual(1, data.report_status(result))
+
+    def test_cannot_pair_different_jdks_or_label_linux_as_native_windows(self):
+        xml = suite(*[(name, 'passed', 'EGOV_READBACK ' + name) for name in (PLAIN, NULLS)])
+        baseline = data.sql_report(xml, 0, replay=True)
+        for changed in (xml.replace(b'_504', b'_502'),
+                        xml.replace(b'Windows Server 2025', b'Linux').replace(b'amd64', b'aarch64')):
+            diagnostic = data.sql_report(changed, 0, replay=True)
+            with self.assertRaises(ValueError):
+                data.comparison(dict(baseline=baseline, diagnostic=diagnostic), 'Windows', False)
 
     def test_skipped_method_is_not_success_even_if_maven_succeeded(self):
         xml = suite((PLAIN, 'passed', ''), (NULLS, 'skipped', ''))

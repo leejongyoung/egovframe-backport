@@ -2,6 +2,32 @@
 
 2026-12-29 기준. **파일 전체가 같은지**, **같은 경로의 클래스·리소스 바이트가 같은지**, **빌드 정보·서명 파일·ZIP 포장이 어떻게 다른지**를 나누어 확인한다. 원본 JAR을 고치거나 풀어 쓰지 않는다. Maven·Java 실행, 디스어셈블, 네트워크 요청은 없다.
 
+## 원본 빌드 58쌍 · 센터에 비해 빠진 파일과 추가된 파일
+
+**센터 기본 JAR 59개 모두 원장과 일치했지만, 로컬에서 생성된 58개 중 전체 SHA-256 일치는 0개다.** 4.3.2는 이번 [원본 빌드](../verification/runtime/line43.md) 첫 회(JDK 8u514, Maven 3.9.16, 종료 1)의 27/28개, Beta-2는 [기존 보관 빌드](../verification/runtime/line51.md)(JDK 17, Maven 3.9.16)의 31/31개를 직접 대조했다. 새 Linux 빌드 두 회의 결과는 아니다. 4.3.2 `org.egovframe.rte.ptl.mvc` 한 개는 미생성이므로 아래 파일 수에는 넣지 않았다. 센터 원본 누락은 두 계열 모두 0개다.
+
+| 계열 | 종류 | JAR 일치 / 다름 / 양쪽 비어 있음 | 파일 일치 | 같은 경로 변경 | 센터에만 있음(누락) | 재빌드에만 있음(추가) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 4.3.2 | 클래스 | 0 / 25 / 2 | 3 | 457 | 418 | 0 |
+| 4.3.2 | 리소스 | 10 / 3 / 14 | 52 | 0 | 0 | 9 |
+| 4.3.2 | 메타데이터 | 0 / 27 / 0 | 54 | 27 | 0 | 0 |
+| Beta-2 | 클래스 | 31 / 0 / 0 | 661 | 0 | 0 | 0 |
+| Beta-2 | 리소스 | 16 / 0 / 15 | 55 | 0 | 0 | 0 |
+| Beta-2 | 메타데이터 | 0 / 31 / 0 | 62 | 31 | 0 | 0 |
+
+- 4.3.2에서 일치한 클래스 파일 3개는 모듈 전체 일치가 아니다. 누락 418개는 모두 [validation 0.9](validation-inputs.md), 추가 9개는 `fdl.access`·`fdl.crypto`·`fdl.security`의 구버전 XSD 각 3개다.
+- 두 계열에서 달라진 메타데이터 58개는 모두 매니페스트다. 서명 관련 파일은 58쌍 모두 양쪽에 없었다. 아래 과거 표의 리소스 일치는 양쪽이 빈 JAR까지 포함한다(10+14, 16+15). 이 대조로 전체 파일 일치 기준을 낮추지 않는다. 두 계열과 `egov.3`는 **HOLD**다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m tools.rebuild_report \
+  --line43 build/phase13/33/run-6smHz2cP/pair/a/source --line51 build/phase7/source51 \
+  --repository build/phase7/center --output build/phase13/36/originals.md \
+  --json-output build/phase13/36/originals.json
+jq '.lines[] | {tag,summary,payloads}' build/phase13/36/originals.json
+```
+
+[모듈별 보고서](rebuild-report.md)의 `payloads.missing_targets`와 `missing_references`는 각각 로컬 미생성, 센터 미확인 좌표다. `payloads.kinds`는 대조한 쌍에서만 종류별로 집계한다. `matching_jars`에는 비어 있지 않고 전부 같은 쌍만, `empty_jars`에는 양쪽이 빈 쌍만 들어간다. 파일은 모듈별 경로로 세므로 일부만 같은 JAR에서도 일치 파일을 센다.
+
 ## 2026-12-29 · 같은 소스에서 도구 조합 바꾸기
 
 센터 기본 JAR의 매니페스트에는 `Build-Jdk-Spec: 17`과 `Created-By: Maven JAR Plugin 3.4.1`이 있었다. 먼저 기준 JDK와 Maven 3.9.16(기본 JAR 플러그인 3.5.0)으로 빌드한 뒤 JDK와 Maven을 순서대로 변경했다. 공급자의 Maven 버전을 알아낸 것은 아니다.

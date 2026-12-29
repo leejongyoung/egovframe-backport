@@ -23,7 +23,28 @@
 
 ANTLR 없이도 추출본으로 MVC와 호출자를 컴파일했지만 JVM 검증을 켠 실행에는 필요했다. `mvc.json`의 `mvc_linkage`에 조립 클래스별 크기·SHA-256, 호출자 소스·출력 지문, 컴파일·실행별 의존성 해시, 제거 대조와 실행 결과를 남긴다. 필수 입력 누락·해시 불일치, 다른 예외나 잘못된 반환값은 실패다. 이 호출은 문자열 성공 분기만 지난다. `rejectValue`의 동작, 다른 규칙이나 센터 배포본과의 동등성을 입증하지 않는다.
 
-## 재현
+## 로컬 JAR 조립 표준 (Phase 13-09)
+
+[조립 명령](assemble.py)은 아래 전체 검사에서 **이미 성공한 출력**을 읽기만 한다. `mvc.json`은 Phase 12-09 기준 SHA-256 `52abef81f06a39892bdb54c30af647150a3e99b44feff022d12fba60ad7accf7`로 고정했다. 이 영수증으로 `receipt.json`, 전체 조립 JAR, 조립본으로 만든 MVC 클래스 두 개와 호출자 소스·출력을 확인한다. 기존 결과가 없으면 먼저 아래 **전체 검사**를 실행하고 `baseline`에 그때의 `$work`를 지정한다.
+
+```bash
+set -euo pipefail
+py=$(mise exec python@3.12.16 -- which python3)
+export JAVA_HOME="$("$py" -B -m tools.jdks --home 8)"
+baseline=build/phase12/09/run-EQjvgVCl
+mkdir -p build/phase13/09
+out=$(mktemp -d build/phase13/09/run-XXXXXXXX)
+"$py" -B -m verification.runtime.fieldchecks.assemble \
+  --baseline "$baseline" --repository build/phase10/03/repo --work "$out/local"
+```
+
+- `$out/local/fieldchecks-local.jar`: 전체 조립본에서 아래 다섯 Java에 해당하는 `.class`만 경로순으로 복사한다. 리소스·매니페스트 없이 무압축, 시각 `1980-01-01 00:00:00` 고정이다. 다시 열어 경로·순서·클래스별 지문을 대조한다. Phase 12-09 입력으로 계산한 기준은 **39,617바이트**, SHA-256 `db06060530c218f72834d75f9f50a117fac5db937e4ccf389243b81ad2e5aef0`이다.
+- `$out/local/fieldchecks.json`: 입력 영수증·조립본과 출력 JAR의 지문, 다섯 클래스와 MVC 두 클래스, 호출자와 실행 의존성 지문, 호출·제거 대조 결과를 담는다. 실행 경로나 시각은 기록하지 않는다. 다른 새 경로에 반복해 두 파일을 각각 `cmp`로 비교할 수 있다.
+- 오프라인에서 `MvcCaller.java`만 새로 컴파일한다. 검증된 MVC 두 클래스만 임시 경로로 복사하고, 로컬 JAR과 아래 의존성 다섯 개로 `-Xverify:all` 실행 시 `validateEnglish=true`, 로컬 JAR만 제외하면 `FieldChecks`의 `NoClassDefFoundError`여야 한다. 두 대조를 통과하면 종료 0, 입력·지문·호출 불일치나 출력 경로 재사용은 종료 2다.
+
+**#10과의 경계:** 이 JAR은 단일 호출 대조용이다. validation 0.9 전체나 MVC 원본 JAR이 아니며 Maven에 설치하지 않는다. MVC 소스 전체 재빌드·패키징, 배포본 일치 및 원본 빌드 실패 해소는 여기서 판정하지 않는다. **HOLD 유지.**
+
+## 전체 검사 재현
 
 저장소 루트, Python 3.12.16, `javac 1.8.0_514`, Bash 기준이다. `runtime`은 [공식 실행환경 저장소](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9)를 해당 커밋으로 풀어 둔 디렉터리다. 루트·MVC POM, 두 MVC 소스와 validation 모듈을 SHA-256으로 확인한다. 전체 Git 트리의 출처 증명은 아니다.
 
@@ -33,8 +54,8 @@ py=$(mise exec python@3.12.16 -- which python3)
 export JAVA_HOME="$("$py" -B -m tools.jdks --home 8)"
 runtime=build/phase9/12/pristine43
 repository=build/phase10/03/repo
-mkdir -p build/phase12/09
-work=$(mktemp -d build/phase12/09/run-XXXXXXXX)
+mkdir -p build/phase13/09
+work=$(mktemp -d build/phase13/09/full-XXXXXXXX)
 cp -R build/phase9/03/deps "$work/deps"
 "$py" -B -m verification.runtime.fieldchecks.check \
   --runtime "$runtime" --repository "$repository" --work "$work"

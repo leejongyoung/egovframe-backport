@@ -1,4 +1,4 @@
-"""원장에 등록한 호스팅 시험 한 시도의 최소 집계를 오프라인으로 보관·대조한다."""
+"""원장에 등록한 호스팅 시험 한 시도의 최소 집계를 오프라인으로 보관·복구·대조한다."""
 
 import argparse
 import csv
@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 from zipfile import BadZipFile, ZipFile
 
 from . import native_compare as native, phase2, provenance
@@ -85,27 +86,61 @@ def read_job(path, record, job, pin, *, extracted=None):
     return summary, evidence
 
 
-def archive(source, output, run, attempt):
-    if (source.is_symlink() or not source.is_dir() or output.suffix != '.json' or
-            output.resolve().is_relative_to(source.resolve())):
-        raise ValueError('입력 폴더 밖에 새 JSON 파일 필요')
+def from_zips(source, run, attempt):
+    if source.is_symlink() or not source.is_dir():
+        raise ValueError('일반 ZIP 폴더 필요')
     pins = native.sources()
     record = approved(run, attempt, pins)
     for name, job in record['jobs'].items():
         summary, _ = read_job(source / f'{name}.zip', record, job, pins[job['line']])
         job['reactor'] = summary['reactor']
-    raw = provenance.encode(record)
+    return record
+
+
+def archive(source, output, run, attempt):
+    if output.suffix != '.json' or output.resolve().is_relative_to(source.resolve()):
+        raise ValueError('입력 폴더 밖에 새 JSON 파일 필요')
+    raw = provenance.encode(from_zips(source, run, attempt))
     with output.open('xb') as stream:
         stream.write(raw)
     return hashlib.sha256(raw).hexdigest()
 
 
-def verify(path, digest, run, attempt):
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 64 * 1024:
-        raise ValueError('64 KiB 이내의 일반 영수증 파일 필요')
-    raw = path.read_bytes()
+def summary(record):
+    lines = [
+        f"# 호스팅 시험 복구 · {record['variant']} · 실행 {record['run']} · 시도 {record['attempt']}",
+        '',
+        '> 비공식 검증용 · 배포 금지 · 미서명 · HOLD',
+        '',
+        f"검증 커밋 `{record['commit']}` · {record['arch']} · 과거 집계이며 새 시험이 아니다.",
+        '',
+        '| OS | 계열 | 산출물 ID | Maven 종료 | 프로젝트 성공/실패/생략 | XML | 통과/전체 | 실패/오류/건너뜀 |',
+        '| --- | --- | --- | ---: | --- | ---: | --- | --- |',
+    ]
+    for name in sorted(record['jobs']):
+        job = record['jobs'][name]
+        states, totals = job['reactor'], job['totals']
+        lines.append(f"| {native.SYSTEMS[job['os']]} | {job['line']} | {job['id']} | {job['maven_exit']} | "
+                     f"{states['SUCCESS']}/{states['FAILURE']}/{states['SKIPPED']} | {totals['xml']} | "
+                     f"{totals['passed']}/{totals['tests']} | "
+                     f"{totals['failures']}/{totals['errors']}/{totals['skipped']} |")
+    return ('\n'.join(lines) + '\n').encode()
+
+
+def check_digest(raw, digest):
     if hashlib.sha256(raw).hexdigest() != digest:
         raise ValueError('영수증 외부 SHA-256 불일치')
+
+
+def verify(path, digest, run, attempt):
+    folder = path.is_dir()
+    if folder and (path.is_symlink() or {p.name for p in path.iterdir()} != {'receipt.json', 'summary.md'}):
+        raise ValueError('복구 폴더 목록 불일치')
+    receipt = path / 'receipt.json' if folder else path
+    if receipt.is_symlink() or not receipt.is_file() or receipt.stat().st_size > 64 * 1024:
+        raise ValueError('64 KiB 이내의 일반 영수증 파일 필요')
+    raw = receipt.read_bytes()
+    check_digest(raw, digest)
     saved = json.loads(raw, object_pairs_hook=provenance.unique_object)
     record = approved(run, attempt, native.sources())
     # 원장에 없는 reactor 집계만 영수증에서 읽는다. 나머지는 원장에서 재구성한다.
@@ -120,24 +155,61 @@ def verify(path, digest, run, attempt):
         job['reactor'] = states
     if raw != provenance.encode(record):
         raise ValueError('영수증 형식 또는 원장 불일치')
+    if folder:
+        report = path / 'summary.md'
+        expected = summary(record)
+        if (report.is_symlink() or not report.is_file() or report.stat().st_size != len(expected) or
+                report.read_bytes() != expected):
+            raise ValueError('복구 요약 불일치')
+    return raw, record
+
+
+def restore(source, output, digest, run, attempt):
+    """ZIP이 남아 있으면 영수증을 재구성하고, 만료 후에는 보관한 영수증만 사용한다."""
+    if source.is_dir():
+        if output.resolve().is_relative_to(source.resolve()):
+            raise ValueError('ZIP 폴더 밖에 새 복구 폴더 필요')
+        record = from_zips(source, run, attempt)
+        raw = provenance.encode(record)
+        check_digest(raw, digest)
+    else:
+        raw, record = verify(source, digest, run, attempt)
+    output.mkdir(mode=0o700)
+    complete = False
+    try:
+        for name, data in (('receipt.json', raw), ('summary.md', summary(record))):
+            with (output / name).open('xb') as stream:
+                stream.write(data)
+        verify(output, digest, run, attempt)
+        complete = True
+    finally:
+        if not complete:
+            shutil.rmtree(output)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     save = commands.add_parser('archive', help='한 시도의 원본 ZIP에서 영수증 생성')
+    save.add_argument('--input', type=Path, required=True, help='ZIP 폴더')
     save.add_argument('--output', type=Path, required=True, help='새 JSON 파일')
-    check = commands.add_parser('verify', help='ZIP 만료 후 영수증 대조')
-    check.add_argument('--digest', required=True, help='별도 보관한 영수증 SHA-256')
-    for command in (save, check):
+    recover = commands.add_parser('restore', help='별도 해시와 대조한 영수증·요약 복구')
+    recover.add_argument('--input', type=Path, required=True, help='영수증 파일 또는 원본 ZIP 폴더')
+    recover.add_argument('--output', type=Path, required=True, help='새 복구 폴더')
+    check = commands.add_parser('verify', help='영수증 또는 복구본 대조')
+    check.add_argument('--input', type=Path, required=True, help='영수증 파일 또는 복구 폴더')
+    for command in (check, recover):
+        command.add_argument('--digest', required=True, help='별도 보관한 영수증 SHA-256')
+    for command in (save, check, recover):
         command.add_argument('--run', required=True, help='실행 ID')
         command.add_argument('--attempt', required=True, help='시도 번호')
-        command.add_argument('--input', type=Path, required=True, help='ZIP 폴더 또는 영수증 파일')
     args = parser.parse_args(argv)
     try:
         if args.command == 'archive':
             digest = archive(args.input, args.output, args.run, args.attempt)
             print(f'영수증 SHA-256: {digest}')
+        elif args.command == 'restore':
+            restore(args.input, args.output, args.digest, args.run, args.attempt)
         else:
             verify(args.input, args.digest, args.run, args.attempt)
         print(f'실행 {args.run} · 시도 {args.attempt} · 자료 대조 완료 · 미서명 · HOLD')

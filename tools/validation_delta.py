@@ -278,6 +278,102 @@ def attribution(group, changes, left, right):
     return {'kind': kind, **detail}
 
 
+def pool_cause(left, right):
+    removed = left['pool_entries'] - right['pool_entries']
+    added = right['pool_entries'] - left['pool_entries']
+    # 지역변수 표에서 실제로 참조한 이름·서술자만 연결한다. 나머지는 용도를 추정하지 않는다.
+    locals_used = {entry for key in ('attribute:LocalVariableTable', 'attribute:LocalVariableTypeTable')
+                   for tables in left.get(key, {}).values() for table in tables
+                   for row in table for entry in row[1:3]}
+    signals = set()
+    for entry in removed:
+        if entry in locals_used:
+            signals.add('local_utf8_removed')
+        elif entry == (1, b''):
+            signals.add('empty_utf8_removed')
+        else:
+            signals.add('other_removed')
+    if added:
+        paired = all((entry[0] == 7 and added[entry[1]] == count)
+                     or (entry[0] == 1 and added[(7, entry)] == count)
+                     for entry, count in added.items())
+        signals.add('class_utf8_added' if paired else 'other_added')
+    return '+'.join(sorted(signals))
+
+
+def decrement_site(old, new):
+    # 첫 opcode 차이 주변만 식별한다. 메서드 전체가 동등하다는 판정은 아니다.
+    for i, ((pc, op, _), (new_pc, new_op, arg)) in enumerate(zip(old, new)):
+        if op == new_op:
+            continue
+        if not i or new_op != 0x84 or arg[1] != 0xff or i + 3 >= len(old):
+            return None
+        slot = arg[0]
+        load = (0x15, arg[:1]) if slot > 3 else (0x1a + slot, b'')
+        store = (0x36, arg[:1]) if slot > 3 else (0x3b + slot, b'')
+        if (old[i - 1][1:] == new[i - 1][1:] == load and old[i + 3][1:] == store
+                and [row[1] for row in old[i:i + 3]] == [0x59, 0x04, 0x64]):
+            return {'pc': [pc, new_pc], 'slot': slot}
+        return None
+
+
+def review(group, changes, detail, left, right):
+    methods = defaultdict(list)
+    sites = {}
+    for owner in sorted(left['instructions'].keys() | right['instructions'].keys()):
+        key = signature(*owner[1:])
+        change = detail.get('methods', {}).get(key)
+        if change:
+            signal = change['kind']
+            if signal == 'operations':
+                site = decrement_site(left['instructions'][owner], right['instructions'][owner])
+                if site:
+                    sites[key] = site
+                    signal = 'decrement_to_iinc'
+            methods[key].append(signal)
+        elif left['code_bytes'][owner] != right['code_bytes'][owner]:
+            methods[key].append('pool_reindex')
+    for key in detail.get('access_flags', {}).get('methods', {}):
+        methods[key].append('declaration')
+    for key in sorted(changes):
+        if not key.startswith('attribute:') and key not in ('handlers', 'limits'):
+            continue
+        a, b = left.get(key, {}), right.get(key, {})
+        for owner in sorted(a.keys() | b.keys()):
+            if owner[0] == 'methods' and a.get(owner) != b.get(owner):
+                methods[signature(*owner[1:3])].append(key.removeprefix('attribute:'))
+
+    cause = detail['kind']
+    if group == 'pool_entries':
+        cause = 'pool_entries:' + pool_cause(left, right)
+    elif cause == 'metadata:InnerClasses':
+        key = 'attribute:InnerClasses'
+        a, b = (side.get(key, {}).get(('class',), []) for side in (left, right))
+        if len(a) == len(b) == 1 and Counter(a[0]) == Counter(b[0]):
+            cause += '_order'
+    elif group == 'instructions' and len(sites) == len(detail['methods']):
+        cause = 'instructions:decrement_to_iinc'
+    result = {'cause': cause, 'methods': dict(methods)}
+    if sites:
+        result['decrement_sites'] = sites
+    return result
+
+
+def review_summary(reviews):
+    counts = Counter()
+    classes = Counter()
+    methods = 0
+    for item in reviews.values():
+        methods += len(item['methods'])
+        signals = Counter(signal for labels in item['methods'].values() for signal in labels)
+        counts.update(signals)
+        classes.update(signals.keys())
+    return {'causes': Counter(item['cause'] for item in reviews.values()),
+            'distinct_methods': methods,
+            'signals': {key: {'methods': count, 'classes': classes[key]} for key, count in counts.items()},
+            'by_path': reviews}
+
+
 def difference(center, rebuilt):
     if center == rebuilt:
         return {'group': 'identical', 'changes': []}
@@ -300,7 +396,9 @@ def difference(center, rebuilt):
         group = 'debug_only'
     else:
         group = 'other_layout'
-    return {'group': group, 'changes': sorted(changes), 'detail': attribution(group, changes, left, right)}
+    detail = attribution(group, changes, left, right)
+    return {'group': group, 'changes': sorted(changes), 'detail': detail,
+            'review': review(group, changes, detail, left, right)}
 
 
 def check_history(previous, current):
@@ -308,7 +406,7 @@ def check_history(previous, current):
         raise ValueError('이전 대조의 JAR 해시·집계 또는 경로별 분류와 불일치')
 
 
-def report(repository, assembly, baseline=None):
+def report(repository, assembly, baseline=None, previous=None):
     pin = inputs.pins(ROOT)[inputs.BINARY]
     center, _ = inputs.unpack(inputs.checked(repository / inputs.BINARY, pin))
     evidence = json.loads(RECOVERY.read_bytes())['evidence']
@@ -321,11 +419,12 @@ def report(repository, assembly, baseline=None):
     paths = {name for name in center if name.endswith('.class')}
     if len(paths) != 418 or paths != {name for name in files if name.endswith('.class')}:
         raise ValueError('센터·조립본 클래스 418개 경로 불일치')
-    classes, details = {}, {}
+    classes, details, reviews = {}, {}, {}
     for name in sorted(paths):
         item = difference(center[name], files[name])
         if 'detail' in item:
             details[name] = item.pop('detail')
+            reviews[name] = item.pop('review')
         classes[name] = item
     groups = Counter(item['group'] for item in classes.values())
     result = {'center_sha256': pin['sha256'], 'assembly_sha256': rebuilt_pin['input_jar_sha256'],
@@ -337,6 +436,11 @@ def report(repository, assembly, baseline=None):
         result['baseline_sha256'] = inputs.fingerprint(data)['sha256']
     result['kinds'] = Counter(item['kind'] for item in details.values())
     result['attribution'] = details
+    if previous:
+        data = previous.read_bytes()
+        check_history(json.loads(data), result)
+        result['previous_sha256'] = inputs.fingerprint(data)['sha256']
+    result['review'] = review_summary(reviews)
     return result
 
 
@@ -345,9 +449,10 @@ def main():
     parser.add_argument('--repository', type=Path, default=ROOT / 'build/phase7/center')
     parser.add_argument('--assembly', type=Path, required=True, help='고정한 -g 조립 JAR 디렉터리')
     parser.add_argument('--baseline', type=Path, help='해시·집계·경로별 분류를 대조할 11차 delta.json')
+    parser.add_argument('--previous', type=Path, help='같은 --baseline 조건에서 생성한 12차 delta.json')
     args = parser.parse_args()
     try:
-        result = report(args.repository, args.assembly, args.baseline)
+        result = report(args.repository, args.assembly, args.baseline, args.previous)
     except (OSError, ValueError, KeyError, IndexError, BadZipFile) as exc:
         parser.exit(1, f'validation 클래스 대조 실패: {exc}\n')
     print(json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False))

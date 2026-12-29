@@ -44,6 +44,14 @@ class LicenseEvidenceTest(unittest.TestCase):
         self.assertIn('binary-notice:check-jpa-2.7-M2', row['evidence_gaps'])
         self.assertEqual(row['notice_pair'], 'same')
         self.assertEqual(row['triage'], 'conflict')
+        row['active_lines'] = '5.1.0-Beta-2'
+        group = license_evidence.review_group(row, {'apache-phrases'})
+        review = license_evidence.priority_review(row, group, {'apache-phrases': 3}, {})
+        report = dict(zip(license_evidence.PRIORITY_HEADER, review, strict=True))
+        for jar in ('binary', 'sources'):
+            self.assertIn('2.7 M2', report[f'{jar}_actions'])
+            self.assertIn('부모 선언', report[f'{jar}_actions'])
+        self.assertEqual(report['disposition'], 'hold')
 
     def test_license_phrases_cannot_resolve_ambiguous_or_conflicting_pom(self):
         license_entry = ('present', 'LICENSE', 'e' * 64, 'Apache-2.0', 1, ';'.join(attribution.APACHE))
@@ -89,6 +97,23 @@ class LicenseEvidenceTest(unittest.TestCase):
         self.assertEqual(row['license_pair'], 'overlap')
         self.assertEqual(row['triage'], 'compare-texts')
         self.assertIn('추천·홍보 제한', row['follow_up'])
+        row['active_lines'] = '4.3.2'
+        group = license_evidence.review_group(row, {'no-clue'})
+        review = license_evidence.priority_review(row, group, {'no-clue': 2}, {})
+        report = dict(zip(license_evidence.PRIORITY_HEADER, review, strict=True))
+        for jar in ('binary', 'sources'):
+            self.assertIn('JSCH_LICENSE.txt', report[f'{jar}_actions'])
+        self.assertIn('주 LICENSE', report['sources_actions'])
+        self.assertNotIn('주 LICENSE', report['binary_actions'])
+
+    def test_priority_requires_replay_inputs_instead_of_silently_omitting_public_conflicts(self):
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(license_evidence, 'OUTPUT_ROOTS', (root,)))
+        repository = root / 'cache'
+        repository.mkdir()
+        with self.assertRaisesRegex(ValueError, '--central'):
+            license_evidence.export(repository, root / 'modules.csv', [repository], release_poms=repository,
+                                    priority_report=root / 'current.csv')
 
     def test_same_identifier_different_bytes_require_comparison_without_a_missing_file(self):
         pom = ('a' * 64, 'direct', 'Apache 2.0', rights.APACHE, '', '')
@@ -167,6 +192,23 @@ class LicenseEvidenceTest(unittest.TestCase):
         self.assertEqual(license_evidence.review_group(current, {'other-clues'})[0], 'scope')
         self.assertEqual(license_evidence.review_group(current, {'other-clues'}, {'resolve-apache-url'})[0],
                          'reconcile')
+        counts = {'other-clues': 1}
+        exceptions = {'Example.java': ('e' * 64, 'other-clues', 'f' * 64, 'resolve-apache-url')}
+        for row in (old, current):
+            group = license_evidence.review_group(row, counts, {'resolve-apache-url'})
+            review = license_evidence.priority_review(row, group, counts, exceptions)
+            if row is old:
+                self.assertIsNone(review)
+            else:
+                report = dict(zip(license_evidence.PRIORITY_HEADER, review, strict=True))
+                self.assertIn('resolve-apache-url:Example.java:', report['file_requests'])
+                self.assertIn('https//', report['sources_actions'])
+                self.assertNotIn('https//', report['binary_actions'])
+        scope = license_evidence.review_group(current, counts)
+        self.assertIsNone(license_evidence.priority_review(current, scope, counts, {}))
+        recover = license_evidence.review_group(current, {'archive-unknown'})
+        with self.assertRaisesRegex(ValueError, '복구'):
+            license_evidence.priority_review(current, recover, {'archive-unknown': 0}, {})
 
     def test_public_title_change_alone_does_not_hide_or_invent_copyright_difference(self):
         repository = Path(self.enterContext(TemporaryDirectory()))

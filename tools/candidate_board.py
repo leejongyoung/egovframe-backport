@@ -9,6 +9,7 @@ from pathlib import Path
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
+from verification.transition.portal import run as portal_run
 from verification.transition.starters import run as starter_run
 
 from . import (candidate, catalog, native_compare, phase2, phase9_report, reactor43, report,
@@ -62,7 +63,7 @@ article a {display:block; padding-top:8px; border-top:1px solid #d4dee7; font-si
 #tests article+article {border-top-color:#7660a3}
 #tests .guide,#starters article .guide {margin:6px 0}
 #starters article {padding-bottom:8px}
-#starters details code {display:block}
+#starters details code,#portal details code {display:block}
 #tests dl .row:first-child {font-weight:700; font-size:1.06rem; padding:10px 0}
 #native .grid {align-items:start}
 #native article {padding-bottom:4px}
@@ -318,6 +319,10 @@ def native_comparison(native):
 <div class="grid">{cards}</div>'''
 
 
+def passed_tests(counts):
+    return counts['tests'] - counts['failures'] - counts['errors'] - counts['skipped']
+
+
 def starter_panel(title, runs):
     compile_only = runs[0]['phase'] == 'unchanged'
     successes = sum(run['passed'] for run in runs)
@@ -331,7 +336,7 @@ def starter_panel(title, runs):
             result = f'{"성공" if run["passed"] else "실패"} (종료 {run["exit"]:d})'
         else:
             counts = run['counts']
-            done = counts['tests'] - counts['failures'] - counts['errors'] - counts['skipped']
+            done = passed_tests(counts)
             passed += done
             tests += counts['tests']
             ratio = f'{done:,}/{counts["tests"]:,}' if counts['tests'] else '기록 없음'
@@ -364,6 +369,33 @@ Beta-2 기준 커밋 <code>{escape(starters["revision"])}</code></p>
 <div class="grid">{cards}</div>'''
 
 
+def portal_panel(title, run):
+    counts = run['counts']
+    passed = passed_tests(counts)
+    ratio = f'{passed:,}/{counts["tests"]:,}' if counts['tests'] else '기록 없음'
+    status = ('<span class="badge ok">시험 통과</span>' if run['passed'] and counts['tests'] else
+              '<span class="badge hold">시험 미통과</span>')
+    boot = escape(run['boot'])
+    return f'''<article><div class="bar"><h3>{title} · Boot {boot}</h3>{status}</div>
+<dl>{metric('포털 시험 통과 / 기록', ratio)}
+{metric('실패 / 오류', f'{counts["failures"]:,} / {counts["errors"]:,}')}
+{metric('건너뜀', f'{counts["skipped"]:,}')}</dl>
+<details><summary>Boot {boot} · 포털 WAR SHA-256</summary>
+<code>{escape(run["war_sha256"])}</code></details></article>'''
+
+
+def portal_comparison(portal):
+    if portal is None:
+        return '''<p class="guide"><span class="badge neutral">미대조</span>
+<code>--portal</code> 입력 없음</p>'''
+    runs = {run['phase']: run for run in portal['runs']}
+    return f'''<p><span class="badge hold">로컬 시험 · 보류 유지</span>
+스타터 기준 커밋 <code>{escape(portal["revision"])}</code></p>
+<p class="guide">같은 포털 소스에 각 Boot 버전용 스타터 네 개를 함께 적용했습니다.
+건너뜀은 기록에 포함합니다. 스타터별 시험과 합산하지 않으며 배포 승인이 아닙니다.</p>
+<div class="grid">{portal_panel('기준', runs['baseline'])}{portal_panel('이행 후', runs['migrated'])}</div>'''
+
+
 def dashboard(assessment, *, original=None, derived=None, services=None, native=None):
     # 검토서 전문, 로컬 경로, 로그와 비공개 검토표의 자유 서술은 HTML에 싣지 않는다.
     reasons = {}
@@ -393,6 +425,7 @@ def dashboard(assessment, *, original=None, derived=None, services=None, native=
 <a href="#holds" data-kind="evidence">근거 확인 {len(reasons) - manual}건</a>
 <a href="#holds" data-kind="manual">별도 결정 {manual}건</a>
 <a href="#starters">Beta-2 스타터 전환</a>
+<a href="#portal">업무 포털 비교</a>
 <a href="#native">OS별 원본·대조군</a>
 <a href="#tests">4.3.2 원본·파생 시험</a><a href="#evidence">계열별 후보 근거</a></nav>
 <section id="holds" tabindex="-1" aria-labelledby="actions"><div class="bar">
@@ -409,6 +442,8 @@ def dashboard(assessment, *, original=None, derived=None, services=None, native=
 <p id="empty" hidden>조건에 맞는 보류 사유가 없습니다. 필터를 초기화하세요.</p><ul id="items">{items}</ul></section>
 <section id="starters" tabindex="-1" aria-labelledby="migration"><div class="bar"><h2 id="migration">Beta-2 스타터 전환</h2>
 <a href="#top">맨 위로</a></div>{starter_comparison(assessment.starters)}</section>
+<section id="portal" tabindex="-1" aria-labelledby="portal-title"><div class="bar"><h2 id="portal-title">업무 포털 비교</h2>
+<a href="#top">맨 위로</a></div>{portal_comparison(assessment.portal)}</section>
 <section id="native" tabindex="-1" aria-labelledby="comparison"><div class="bar"><h2 id="comparison">OS별 원본·대조군</h2>
 <a href="#top">맨 위로</a></div>{native_comparison(native)}</section>
 <section id="tests" tabindex="-1" aria-labelledby="runtime"><div class="bar"><h2 id="runtime">4.3.2 원본·파생 시험</h2>
@@ -442,6 +477,7 @@ def main(argv=None):
     parser.add_argument('--rebuild', type=Path, help='두 원본 계열의 재빌드 대조 JSON')
     parser.add_argument('--transition', type=Path, help='공개판 전환 전후 기존 시험 재컴파일 실행 폴더')
     parser.add_argument('--starters', type=Path, help='Beta-2 스타터 네 모듈의 기준·무수정·이행 실행 폴더')
+    parser.add_argument('--portal', type=Path, help='업무 포털의 기준·이행 후 WAR 시험 실행 폴더')
     for kind, (label, _) in TRIALS.items():
         parser.add_argument('--' + kind, type=Path, help=f'4.3.2 {label} 시험 폴더')
     parser.add_argument('--native-original', type=Path, help='OS별 원본 시험 실행 폴더 (대조군과 함께 지정)')
@@ -454,16 +490,20 @@ def main(argv=None):
     try:
         target = review_packet.local_file(catalog.ROOT, args.output, '.html')
         inputs = (args.input, args.repository, args.reviews, args.rebuild, args.original, args.derived, args.services,
-                  args.native_original, args.native_control, args.transition, args.starters)
+                  args.native_original, args.native_control, args.transition, args.starters, args.portal)
         if args.transition is not None:
             inputs += (args.transition.parent / 'public/repository',)
-        if args.starters is not None:
+        if args.portal is not None:
+            # 포털 영수증이 참조하는 스타터 실행과 전용 캐시도 재검증 대상이다.
+            inputs += (starter_run.BASE, *(portal_run.BASE / phase / 'repository' for phase in portal_run.PHASES))
+        elif args.starters is not None:
             inputs += (starter_run.BASE / 'public/repository',)
         if any(target.is_relative_to(path.resolve()) for path in inputs if path is not None):
             raise ValueError('현황판은 입력 밖에 저장하세요.')
         native = native_compare.compare(args.native_original, args.native_control) if args.native_original else None
         assessment = candidate.assess(args.input, repository=args.repository, reviews_file=args.reviews,
-                                      rebuild=args.rebuild, transition=args.transition, starters=args.starters)
+                                      rebuild=args.rebuild, transition=args.transition, starters=args.starters,
+                                      portal=args.portal)
         page = dashboard(assessment, native=native,
                          original=phase9_report.replay(args.original, 'original') if args.original else None,
                          derived=phase9_report.replay(args.derived, 'derived') if args.derived else None,

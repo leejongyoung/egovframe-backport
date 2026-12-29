@@ -1,10 +1,24 @@
 import hashlib
 import unittest
 from pathlib import Path
+from struct import pack
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from tools import notice_audit as audit
+
+
+def class_bytes(name, source, *, attribute_count=1):
+    def utf8(value):
+        raw = value.encode()
+        return pack('>BH', 1, len(raw)) + raw
+
+    # #1~4 클래스·상위 클래스, #5~6 Long, #7~9 문자열. #9는 속성이 아닌 단서.
+    pool = (utf8(name) + pack('>BH', 7, 1) + utf8('java/lang/Object') + pack('>BH', 7, 3)
+            + pack('>BQ', 5, 1) + utf8('SourceFile') + utf8(source) + utf8('Decoy.java'))
+    return (pack('>IHHH', 0xcafebabe, 0, 61, 10) + pool
+            + pack('>7H', 0x21, 2, 4, 0, 0, 0, attribute_count)
+            + pack('>HIH', 7, 2, 8) * attribute_count)
 
 
 class NoticeAuditTest(unittest.TestCase):
@@ -23,6 +37,61 @@ class NoticeAuditTest(unittest.TestCase):
                 for name, raw in files.items():
                     jar.writestr(name, raw)
             return audit.public_archive(path, hashlib.sha256(path.read_bytes()).hexdigest(), version)
+
+    def links(self, classes, source_names):
+        with TemporaryDirectory() as directory:
+            binary = Path(directory) / 'module.jar'
+            sources = Path(directory) / 'module-sources.jar'
+            with ZipFile(binary, 'w') as jar:
+                for name, raw in classes.items():
+                    jar.writestr(name, raw)
+            with ZipFile(sources, 'w') as jar:
+                for name in source_names:
+                    jar.writestr(name, b'package pkg;')
+            with ZipFile(binary) as jar, ZipFile(sources) as src:
+                return audit.correspondence(jar, src)
+
+    def test_inner_classes_share_one_source_but_another_package_cannot_substitute(self):
+        links = self.links({name + '.class': class_bytes(name, 'Shared.kt')
+                            for name in ('pkg/FacadeKt', 'pkg/FacadeKt$1', 'other/FacadeKt', 'other/FacadeKt$1')},
+                           ('pkg/Shared.kt', 'other/FacadeKt.java', 'pkg/package-info.java'))
+        self.assertEqual((links['linked_classes'], links['referenced_sources']), (2, 1))
+        self.assertEqual(links['unlocated'], {'other/FacadeKt.class': 'other/Shared.kt',
+                                              'other/FacadeKt$1.class': 'other/Shared.kt'})
+        self.assertEqual(links['unlocated_source_paths'], 1)
+        self.assertEqual(links['unreferenced'], ['other/FacadeKt.java', 'pkg/package-info.java'])
+
+    def test_versioned_and_undeclared_source_are_not_root_matches(self):
+        versioned = 'META-INF/versions/21/pkg/Widget.class'
+        links = self.links({versioned: class_bytes('pkg/Widget', 'Widget.java'),
+                            'pkg/Helper.class': class_bytes('pkg/Helper', 'Helper.java', attribute_count=0)},
+                           ('pkg/Widget.java', 'pkg/Helper.java'))
+        self.assertEqual(links['versioned_root_only'], {versioned: 'pkg/Widget.java'})
+        self.assertEqual(links['no_source_file'], ['pkg/Helper.class'])
+        self.assertEqual(links['unreferenced'], ['pkg/Helper.java', 'pkg/Widget.java'])
+        self.assertEqual(links['linked_classes'], 0)
+
+    def test_invalid_class_is_not_counted_as_unavailable_source(self):
+        for raw in (class_bytes('X', 'X.java', attribute_count=2), class_bytes('X', '../X.java'),
+                    class_bytes('X', 'X.java')[:-1]):
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, 'X.class'):
+                self.links({'X.class': raw}, ('X.java',))
+
+    def test_requests_distinguish_copies_titles_and_public_attribution(self):
+        binary = self.scan({'NOTICE': 'Library 1.2.3\nCopyright 2026 X\n', 'LICENSE': 'Apache License 2.0'})
+        sources = self.scan({'JSCH_LICENSE.txt': 'Copyright 2020 X\n'})
+        public = self.scan({'NOTICE': 'Library 1.2.3\nCopyright 2023 X\n'})
+        links = self.links({'pkg/X.class': class_bytes('pkg/X', 'X.java')}, ('pkg/X.java', 'pkg/package-info.java'))
+        pair = {'binary': binary, 'sources': sources, 'correspondence': links,
+                'evidence_gaps': 'sources-license:check-apache-text',
+                'integration': {'binary': audit.compare_public(public, binary),
+                                'sources': audit.compare_public(sources, sources)}}
+        self.assertEqual(set(audit.follow_up(pair)), {'sources:locate-main-license', 'sources:locate-notice',
+                                                     'binary:reconcile-public-notice', 'sources:verify-package-info'})
+        same = self.scan({'NOTICE': 'Library 2.7 M2\n', 'LICENSE': 'Apache License 2.0'})
+        pair = {'binary': same, 'sources': same, 'correspondence': links, 'evidence_gaps': ''}
+        self.assertEqual(set(audit.follow_up(pair)), {'binary:verify-title', 'sources:verify-title',
+                                                     'sources:verify-package-info'})
 
     def test_only_bom_and_line_endings_are_ignored(self):
         left = self.archive(b'\xef\xbb\xbfTitle\r\nCopyright (c) 2020 X\r\n')

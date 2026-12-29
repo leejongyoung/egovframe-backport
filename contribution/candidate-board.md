@@ -20,6 +20,7 @@ python3 -m tools.candidate_board \
 - `--native-original`과 `--native-control`은 **함께** 지정한다. 둘 다 생략하면 OS별 시험은 **미대조**다. 하나만 지정하거나 대조할 수 없는 자료를 주면 생성 오류다.
 - `--transition "$TRANSITION_RUN"`은 선택 사항이다. `verification.transition.recompile`의 실행 폴더 한 곳을 지정하면 [후보 검토서](candidate.md)와 같은 근거로 **먼저 할 일**에서 기존 시험의 변경 필요 여부와 승인 보류를 확인할 수 있다. 변경 후 시험을 변경 전의 통과로 보거나 지정 실행·OS별 대조군과 합산하지 않는다.
 - `--starters`는 기존 소비자의 `--transition`과 별개다. 아래 [Beta-2 스타터 전환](#beta-2-스타터-전환)에 네 모듈의 세 단계를 나란히 표시한다. 생략하면 **미대조**다.
+- `--portal`은 [업무 포털 비교](#업무-포털-비교)에 한 애플리케이션의 두 시험 결과를 표시한다. `--starters`만으로는 포털 결과를 추정하지 않는다. 생략하면 **미대조**다.
 - 입력과 분리한 저장소 `build/` 아래의 `.html`을 브라우저로 연다. 서버나 인터넷 연결 없이 파일 하나로 읽는다. 입력 절대 경로·로그·비공개 검토표 내용은 싣지 않는다. **HTML도 내부 전용이며 외부에 올리지 않는다.**
 - 기본 종료 코드 `0`은 작성 성공이다. `--strict`에서는 한 계열이라도 보류면 현황판을 남기고 `1`로 끝난다. 인수·입출력·원장·검토 이력 오류 등으로 생성하지 못하면 `2`다. 기존 파일을 새 결과로 쓰지 않는다.
 
@@ -47,6 +48,27 @@ python3 -m tools.candidate_board \
 - **이행 후 시험** · 4.1.4에서 필요한 변경을 적용한 사본은 4/4 모듈, 26/26건이 통과했다. 기준 시험과 합산하지 않는다.
 
 두 시험 카드의 **상세**를 펼치면 모듈별 Maven 종료 코드, 실패·오류·건너뜀과 시험 JAR SHA-256을 볼 수 있다. 센터 배포 파일의 해시가 아니다. 이행 후 성공으로 무수정 실패나 4.3.2의 누락을 상쇄하지 않으며 두 계열 모두 **보류**다.
+
+## 업무 포털 비교
+
+2026-12-29 로컬 실행 예시다. `--portal`에는 두 버전을 함께 시험한 실행 폴더를 지정한다. `results.json`만으로는 대조할 수 없다. 실행 당시의 소스·POM·로그·시험 XML·WAR, 영수증이 참조하는 스타터 실행과 전용 캐시를 보존한다. `--starters`도 지정할 때는 포털 빌드에 사용한 실행과 같아야 한다.
+
+```sh
+python3 -m tools.candidate_board \
+  --input build/verification/run-jqi83ps3 \
+  --repository build/phase3/maven --rebuild build/phase8/12/original.json \
+  --transition build/phase11/transition/recompile-jufx2mam \
+  --starters build/phase12/starters/run-8f2mgjx7 \
+  --portal build/phase13/portal/run-_u0j84ct \
+  --services build/phase13/13/services-90v6_vsd \
+  --output build/phase13/54/candidate.html --strict
+```
+
+상단 **업무 포털 비교**에서 기준(Boot 3.5.16)과 이행 후(Boot 4.1.4)를 비교한다. 좁은 화면에서는 기준부터 아래로 읽는다. 각 카드의 **포털 WAR SHA-256**을 펼치면 해당 시험 파일의 해시를 확인할 수 있다(`Tab`으로 이동, `Enter` 또는 `Space`로 펼치기).
+
+같은 포털 소스에 각 버전용 스타터 네 개를 함께 적용한 결과는 **각각 22/22건 통과**다. 분모는 건너뜀을 포함한 XML 기록 수다. 위의 모듈별 26/26건과 합산하지 않는다. 이행 후 결과는 무수정 호환의 근거가 아니며, 로컬 WAR 시험은 배포 승인이 아니다. 두 계열과 `egov.3`은 **보류**다.
+
+같이 지정한 4.3.2 서비스 대조군은 **1,953/1,957건 통과, 4건 건너뜀**으로 전체 미통과다. 포털과 별개로 **4.3.2 원본·파생 시험**에서 확인한다.
 
 ## OS별 원본·대조군 읽기
 

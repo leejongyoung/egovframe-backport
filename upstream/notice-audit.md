@@ -2,6 +2,25 @@
 
 2026-12-29 [귀속 고지 점검표](attribution.md)의 관리 모듈 322개를 다시 조사했습니다. **센터 소스 JAR에서 NOTICE를 찾지 못한 319개**와 **양쪽에 같은 NOTICE가 있지만 제목 버전이 다른 JPA 1개**를 구분해야 합니다. 또한 Integration은 공개판과 같은 종류의 JAR끼리 비교하면 바이너리 74개에서 저작권 연도가 다릅니다. 이 수는 앞의 319개와 중복됩니다. [재배포 검토](permissions.md)는 **322개 모두 보류**입니다.
 
+## 클래스에서 소스와 저작권 고지 찾기 · Phase 13-43
+
+2026-12-29 로컬 원본 대조에서 **322개 중 14개 GAV**는 기본 JAR의 일부 클래스를 소스 JAR의 같은 경로에 연결하지 못했습니다. 이 14개에서 **NOTICE의 저작권 행**은 기본 JAR에서만 발견 8개, 양쪽 미발견 4개, 양쪽 동일 2개입니다. 고지 일치 여부만으로 소스 대응을 판단할 수 없습니다.
+
+`pairs[]`에서 `gav`와 `pom_sha256`, `binary.jar_sha256`, `sources.jar_sha256`을 [검토표](permissions.md)와 먼저 맞춥니다. `tags`는 [잠금 원장](../artifacts/provenance.md)에 기록된 관리 태그이지 소스 커밋이 아닙니다. `correspondence`는 기본 JAR의 클래스 경로에서 파일명만 [클래스 수준 SourceFile 속성](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-4.html#jvms-4.7.10)의 값으로 바꾸어 같은 GAV의 소스 경로와 대조한 결과입니다. 같은 파일명이라도 다른 디렉터리·모듈·버전에서 대신 찾지 않습니다.
+
+| 기본 JAR 55,948개 클래스의 분류 | 클래스 | GAV | 먼저 확인할 자료 |
+| --- | ---: | ---: | --- |
+| `linked_classes` 경로 대응 | 48,896 | 전체에서 집계 | 해당 소스 리비전과 빌드 입력. 내부 클래스 등 여러 클래스가 같은 파일을 가리킬 수 있음 |
+| `unlocated` 예상 경로 미발견 | 7,033 | 10 | `binary:trace-source`의 클래스 → 예상 소스 경로별 원본, 코드 이동·생성·인라인 처리 내역과 적용 고지 |
+| `no_source_file` 속성 미선언 | 8 | 2 | Security Config `5.8.16-egov.1`·`.2`의 클래스별 생성 근거(`binary:identify-source-file`) |
+| `versioned_root_only` 루트에만 동명 경로 | 11 | 2 | Reactor Core 10개·Spring Core 1개. `META-INF/versions/11`·`21`용 소스와 빌드 설정(`binary:trace-release-source`) |
+
+- `unlocated`의 **GAV별 예상 경로**를 중복 없이 세면 3,518건입니다. 클래스 기준 Micrometer StatsD `io/micrometer/shaded/` 아래 6,512개, Spring Core 5.3의 `cglib`·`objenesis` 아래 478개입니다. 나머지 43개는 Context 3개·Data Commons 12개·MongoDB 28개입니다. 경로만으로 외부 코드의 출처나 누락 사유를 확정하지 않습니다.
+- 반대로 소스 34,926개 중 33,497개에 경로가 연결됐습니다(`referenced_sources`). 연결되지 않은 `unreferenced` 1,429개는 모두 216개 GAV의 `package-info.java`입니다. 패키지 설명·주석과 클래스 생성 조건부터 봅니다(`sources:verify-package-info`). 다른 파일이면 빌드 포함 범위를 확인합니다(`sources:verify-build-inputs`). 클래스가 사라졌다는 판정이 아닙니다.
+- **Data Commons 두 판**은 고지와 저작권 행이 같아도 각각 클래스 6개의 예상 소스 경로 5개가 보이지 않습니다. 반대로 **JPA**는 877개 클래스와 199개 소스 경로가 모두 연결되지만 [NOTICE 제목](#jpa-한-좌표의-원본-식별값)은 양쪽 모두 다른 버전입니다. [파일·선언 대조](pairing.md)나 이 경로 대조는 해당 소스에서 실제로 빌드했다는 증명이 아닙니다.
+
+`pairs[].follow_up`은 **병행 요청**입니다. `binary:`와 `sources:` 각각에서 주 라이선스 사본 확인(`locate-main-license`) 51·282개, NOTICE 위치 또는 비대상 근거(`locate-notice`) 88·319개, 정확한 배포 버전으로 확인되지 않는 제목(`verify-title`) 11·3개입니다. 제목의 `base`·`unparsed`와 실제 `conflict`는 아래처럼 구별합니다. 공개판까지 비교하면 `binary:reconcile-public-notice` 74개에서 변경 근거도 요청합니다. 최상위 `follow_up`은 요청별 GAV 수이며, `correspondence`는 파일·경로 수입니다. 이 결과로 반입·재배포 보류를 해제하지 않습니다.
+
 ## 공급자 확인 단위 · Phase 12-48
 
 [공급자 질문과 회신 기준](../contribution/rights-request.md)은 **11차 25묶음 → 고유 GAV → 원본 세 파일 → 배포 형태별 고지** 순으로 읽습니다. 네 태그에서 중복과 POM 전용 BOM을 제외했습니다. 묶음 번호는 `build/phase11/39/review-groups.csv`(SHA-256 `79ee449fee73506a45f6e3b84533f6ce8c791a9075cc60b28660842cc87bf1ad`)의 헤더를 제외한 순번입니다.
@@ -186,14 +205,14 @@ PY
 ## 오프라인 재현
 
 ```sh
-mise exec python@3.12.16 -- python -m tools.notice_audit --repository build/phase3/maven \
-  --central build/phase9/15/central --output build/phase12/48/notice-audit.json
-mise exec python@3.12.16 -- python -m unittest discover -s tests -p 'test_notice_audit.py'
+mise exec python@3.12.16 -- python -B -m tools.notice_audit --repository build/phase3/maven \
+  --central build/phase9/15/central --output build/phase13/43/notice-audit.json
+mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_notice_audit.py'
 ```
 
-`--central`을 생략하면 센터 322쌍과 제목 버전만 대조하고 `integration`을 생성하지 않습니다. 지정하면 [Integration 조사](integration.md)와 같은 공개판 BOM 2개·JAR 156개의 경로와 해시 목록을 검증합니다. 두 모드 모두 네트워크에 접속하지 않습니다. 출력은 입력 캐시 밖의 `build/` 아래 JSON으로 지정합니다.
+`--central`을 생략하면 센터 322쌍의 소스 경로와 고지를 대조하되 `integration`과 공개판 관련 요청은 생성하지 않습니다. 지정하면 [Integration 조사](integration.md)와 같은 공개판 BOM 2개·JAR 156개의 경로와 해시 목록을 검증합니다. 두 모드 모두 네트워크에 접속하지 않습니다. 출력은 입력 캐시 밖의 `build/` 아래 JSON으로 지정합니다. 완료는 종료 코드 `0`이며, 입력·대조 실패(`1`) 시 기존 보고서를 사용하지 않습니다.
 
-`summary`는 센터 내부 비교의 종류별 집계이고 `pairs`에는 좌표, 기존 `evidence_gaps`·`component_hints`, 양쪽 JAR 해시, 항목 경로와 본문 원본·정규화 SHA-256, 저작권 행의 출처 종류(`kind`)·행 번호와 행 해시가 남습니다. [본문 조사](notices.md)와 같은 파일명·크기 제한을 적용합니다. JAR 조사 불가나 해시 불일치는 미발견으로 세지 않고 출력을 중단합니다. 실패 시 이전 파일을 사용하지 마세요.
+`summary`는 센터 내부 비교의 종류별 집계이고 `pairs`에는 좌표, 기존 `evidence_gaps`·`component_hints`, 양쪽 JAR 해시, 항목 경로와 본문 원본·정규화 SHA-256, 저작권 행의 출처 종류(`kind`)·행 번호와 행 해시가 남습니다. [본문 조사](notices.md)와 같은 파일명·크기 제한을 적용합니다. 소스 경로는 `.java`·`.kt`·`.groovy`·`.scala`·`.aj` 대상입니다. POM·JAR 조사 불가, 해시 불일치나 클래스 속성 판독 오류는 미발견으로 세지 않고 출력을 중단합니다.
 
 UTF-8 선두 BOM을 제거하고 CRLF·CR을 LF로 바꿉니다. 끝 개행, 공백, 대소문자, 연도, 문장 순서는 그대로 둡니다. 이번 자료에서 정규화로 해시가 바뀐 본문은 없습니다. 저작권 행은 고지 본문에서 `Copyright` 뒤에 선택적 `(c)`·여는 대괄호와 네 자리 연도가 오거나 `©` 뒤에 네 자리 연도가 오는 행 전체를 비교합니다. 소스 코드 머리말이나 연도 없는 표기, 다음 행의 권리자까지 조사한 결과는 아닙니다.
 

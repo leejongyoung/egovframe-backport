@@ -158,3 +158,28 @@ jar tf "$work/dep/Presentation/$mvc/target/$mvc-4.3.2.jar" | grep -Fx 'org/egovf
 ```
 
 A가 해당 누락으로 실패하고 B의 해시·클래스·MVC 패키징이 모두 맞을 때만 **센터 의존성을 사용한 MVC 부분 빌드**로 판정한다. 내려받기 실패나 다른 컴파일 오류는 별개다. `clean`은 로컬 Maven 저장소를 비우지 않으므로 기존 `install` 결과를 B에 재사용하지 않는다. B의 성공도 검증 라이브러리 자체의 소스 재빌드, 테스트 통과, 전체 실행환경 재현 또는 센터 조립 방식의 확인을 뜻하지 않는다.
+
+## 5. 원본 MVC 소스에서 JAR까지 오프라인으로 대조하기
+
+[부분 빌드 도구](../verification/runtime/mvc43/run.py)는 위 A/B에 [로컬 FieldChecks 조립본](../verification/runtime/fieldchecks/README.md)을 쓰는 C를 더한다. 앞 절의 과거 실측과 별도 실행이다. `v4.3.2-Final` 커밋을 조건마다 새로 풀어 루트·MVC POM, validation 모듈 및 MVC `src/main` 전체를 확인한다. MVC 소스나 POM을 수정하지 않으며, 세 경우 모두 시험 컴파일·실행은 생략한다.
+
+| 조건 | validation 0.9 공급 위치 | 판정 기준 |
+|---|---|---|
+| A `original` | 원본 `-pl :org.egovframe.rte.ptl.mvc -am` 리액터 | Git 리소스 10개·클래스 0개인 validation JAR 생성, MVC만 21·43행에서 실패(종료 1), MVC JAR 없음 |
+| B `center` | 별도 캐시에 센터 POM·기본 JAR | validation 모듈 제외, 원본 MVC Java 26개 컴파일 및 패키징(종료 0) |
+| C `subset` | 별도 캐시에 센터 POM과 `fieldchecks-local.jar`의 클래스 5개만 사용 | B와 동일한 모듈 선택 및 패키징(종료 0). B·C의 MVC 클래스 29개 경로·바이트 일치 필요 |
+
+C는 **해당 실행 전용 캐시**에만 부분 조립 JAR을 0.9 의존성으로 놓는 실험이다. 센터 0.9 전체를 대체할 수 없으며 `install`·`deploy`하지 않는다. 비교용 센터 MVC JAR은 컴파일 입력이 아니다.
+
+JDK 8u514와 Maven 3.9.16으로 세 조건을 실행한 결과 A는 예상한 두 줄에서 컴파일에 실패했고 B와 C는 성공했다. B와 C의 MVC 클래스 29개는 서로 같았지만 **센터가 배포한 MVC의 클래스 29개와는 모두 달랐다**. 두 대조군 모두 센터와 일반 리소스 차이는 없었고 JAR 전체 해시는 달랐다. 시험은 생략했으므로 이 결과를 실행환경 회귀 통과 수에 더하지 않는다.
+
+저장소 루트에서 JDK 8u514, Maven 3.9.16과 아래 로컬 입력을 사용한다. `--objects`는 [원본 Git 객체](../verification/runtime/line43.md), `--cache`는 4절 A의 validation 0.9 좌표가 없는 캐시, `--center`는 [원장](build-inputs.json) 기준 validation 0.9 POM·기본 JAR 및 MVC 4.3.2 기본 JAR이 있는 Maven 경로다. `--fieldchecks`에는 조립 JAR과 `fieldchecks.json`이 필요하다.
+
+```bash
+export JAVA_HOME="$(mise exec python@3.12.16 -- python -B -m tools.jdks --home 8)"
+mise exec python@3.12.16 -- python -B -m verification.runtime.mvc43.run \
+  --objects build/phase5/runtime/objects.git --cache build/phase7/mvc-control.12xLvchD/repo-git \
+  --center build/phase7/center --fieldchecks build/phase13/09/local
+```
+
+`build/phase13/10/run-*/` 아래 각 조건의 `maven.log`와 `result.json`을 구분해 읽는다. B·C의 `source43/Presentation/org.egovframe.rte.ptl.mvc/target/org.egovframe.rte.ptl.mvc-4.3.2.jar`에서는 컴파일 출력, 내장 POM, `taglib.tld`를 확인한다. `mvc.differences`는 **센터 MVC 배포본 대비** 압축 해제 차이이며 두 대조군끼리의 일치와 구별한다. 최상위 `result.json`과 도구 종료 0은 위 세 판정이 맞았다는 뜻이다. **원본 빌드 실패는 그대로이며 후보는 HOLD**다.

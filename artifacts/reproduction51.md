@@ -1,8 +1,29 @@
-# 5.1.0-Beta-2 · 기존 컴파일 출력의 포장 대조
+# 5.1.0-Beta-2 · 독립 컴파일과 재포장 대조
 
-2026-12-29 KST · **같은 컴파일 출력의 독립 재포장은 31/31 일치, 센터와는 두 번 모두 0/31 일치다. 보류(HOLD).** 새 컨테이너마다 같은 시각과 권한으로 포장하면 JAR 전체 바이트가 같았다. 원본을 독립적으로 두 번 컴파일한 결과나 센터 배포본을 재현한 결과는 아니다.
+**보류(HOLD).** 두 로컬 빌드의 전체 SHA-256 일치와 [센터 기본 JAR](build-inputs.json) 재현은 별도 판정이다. `5.1.0`은 Beta-2의 Maven 버전이다. 시험·릴리스 승인이나 센터의 실제 제작 절차를 확인하는 실험이 아니다.
+
+## Phase 13 · 34 — Git 원본에서 두 번 컴파일·포장
+
+2026-12-29 KST · **독립 컴파일 A ↔ B는 기본 JAR 전체 해시 31/31 일치, 센터 ↔ A와 센터 ↔ B는 각각 0/31 일치**였다. 서로 다른 Linux arm64 컨테이너에서 Maven 3.9.16·Temurin 17.0.20.1로 빌드했다. 두 번 모두 Java 파일 543개를 컴파일했고 클래스 661개·리소스 55개를 담았다. 한 벌 1,241,694바이트 중 A와 B가 다른 위치는 0개였다.
+
+센터와도 비압축 파일·매니페스트·압축 데이터는 모두 일치했다. 다만 두 번 모두 중앙·로컬 시각이 각각 1,270개 항목에서, 외부 속성이 5개 JAR의 15개 항목에서 달랐다. 중앙·로컬 순서는 31개 JAR 모두 달랐다. **기존 재포장 기록**의 A와 이번 A도 좌표별 해시 31개가 같았다. 이전 결과는 사후 대조에만 썼다.
+
+[고정 커밋](https://github.com/eGovFramework/egovframe-runtime/commit/617153f5854ed707b93a3783f2b95743035460b1)의 기본 JAR 모듈 31개를 각각 `clean compile` → `maven-jar-plugin:3.4.1:jar`로 만든다. 루트와 Parent 두 개는 POM 전용이다. 시각·마스크는 아래 재포장 실험과 같은 `1794905389`·UTC·`022`다. [macOS 전체 반복](reproducibility.md)이나 [원본 시험](../verification/runtime/line51.md)과 달리 `package` 수명 주기 전체, 시험, 소스·Javadoc JAR은 실행 범위가 아니다.
+
+저장소 루트에서 다음을 실행한다. `build/phase5/runtime/objects.git`, `build/phase7/{maven51,cache-jdk17-51,center}`, [로컬 이미지](../verification/runtime/container/README.md) ID `build/phase9/12/line51-arm64.iid`가 필요하다. **Phase 8의 작업 트리·재빌드 JAR·기록은 필요 없다.** 실측한 소스 아카이브는 파일 1,655개, SHA-256 `e69d37df6323695b80e81b46003abf12534ed0fa0a6ad623b883796eaffb8701`이며 실행 후 남은 결과는 약 22 MiB다.
+
+```sh
+mise exec python@3.12.16 -- python -B -m verification.runtime.repro51.run --compile
+```
+
+- **입력:** [실행기](../verification/runtime/repro51/run.py)는 [릴리스 원장](releases.csv)의 커밋으로 Git 아카이브를 만들고 파일 목록·blob·실행 비트와 루트 POM 해시를 검사한다. 두 Maven 캐시에 빌드 대상 좌표가 있으면 중단한다. 센터 파일은 호스트 대조 전용이다.
+- **격리:** [빌드](../verification/runtime/repro51/package.sh)는 네트워크와 이미지 가져오기를 막고 Linux arm64 컨테이너 두 개를 순차 실행한다. 각자 아카이브 SHA-256을 확인하고 비어 있는 임시 트리에 풀어 `target`·클래스·JAR이 없는 상태에서 시작한다. 홈·트리·쓰기용 Maven 저장소와 결과 폴더는 공유하지 않는다. 두 캐시는 읽기 전용이고 Maven은 `-o`다. 회당 CPU 2개·메모리 2 GiB·`/tmp` 512 MiB, Maven 제한 시간 180초다.
+- **판독:** 매번 새 `build/phase13/34/jar-…/`에 `source.tar`, `a`·`b`별 컨테이너 ID와 로그, `jars/{a,b}/`의 기본 JAR과 `compiler/` 기록을 남긴다. 두 ID가 다르고 모듈마다 세 목표를 각각 한 번 실행해야 한다. 컴파일 입력은 Git의 `src/main/java` 목록에, 생성 클래스 목록과 새 `target/classes` 파일별 해시는 해당 JAR에 대조한다. 모든 항목의 중앙·로컬 시각도 확인한다.
+- **결과:** `report.json`의 `compilation`은 실행별·좌표별 Java 입력, 클래스, 리소스 수다. `summary.a_vs_b`는 두 빌드끼리, `summary.a`·`summary.b`는 각각 센터 대비다. 종료 0은 로컬 두 벌의 기본 JAR 전체 해시 일치, 1은 불일치, 2는 입력·빌드·격리·검증 오류다. 센터와 두 번 모두 달라도 로컬 반복은 0일 수 있다.
 
 ## Phase 12 · 36 — 고정 입력으로 두 번 포장
+
+2026-12-29 KST · **같은 컴파일 출력의 독립 재포장은 31/31 일치, 센터와는 두 번 모두 0/31 일치다.** 새 컨테이너마다 같은 시각과 권한으로 포장하면 JAR 전체 바이트가 같았다. 이 대조군에서는 재컴파일하지 않았다.
 
 [Beta-2 커밋](https://github.com/eGovFramework/egovframe-runtime/commit/617153f5854ed707b93a3783f2b95743035460b1)의 커미터 시각(`git show -s --format=%ct`)을 `SOURCE_DATE_EPOCH=1794905389`로 전달하고 Maven에 `-Dproject.build.outputTimestamp=1794905389`를 지정했다. 프로세스와 JVM의 시간대는 UTC다. [ZIP의 2초 단위](jar-times.md) 때문에 `2026-11-17 08:49:49 UTC`는 중앙·로컬 헤더 모두 `08:49:48`로 기록됐다. 두 사본 모두 1,270개 전 항목에서 이를 검사했다.
 
@@ -35,7 +56,7 @@ A와 B는 한쪽 합계 1,241,694바이트 중 다른 위치가 0개였다. 예�
 
 **두 Linux 사본끼리만** 대조하면 31쌍 모두 순서와 헤더 위치가 대응한다. 한쪽 합계 1,241,694바이트 중 다른 위치 1,487개는 Unix 권한 1,115개, 로컬·중앙 DOS 시각 각 186개였다. 생성 시각은 실행마다 달라질 수 있다. 두 필드를 제외한 잔차 0은 **필드별 진단**이지 전체 일치가 아니다. [시각 일괄 고정](jar-times.md), 재정렬, 정규화 해시로 원본의 후보 판정을 대신하지 않는다.
 
-## 다시 측정하기
+## 기존 재포장 대조군 다시 측정하기
 
 저장소 루트에서 [원본 전체 시험](../verification/runtime/line51.md)의 `build/phase8/05/source51`과 그 결과를 담은 `build/phase8/12/original.json`을 사용한다. 관측한 JSON의 SHA-256은 `a570935ba5d0746d42e7e20eed0c3db8f052b11870f55a61efc623796bd10139`다. 다른 시점의 `build/phase7/source51` JAR과 섞지 않는다. `build/phase7/center`, 오프라인 캐시 `build/phase7/{maven51,cache-jdk17-51}`, [Linux arm64 이미지](../verification/runtime/container/README.md)의 `build/phase9/12/line51-arm64.iid`도 필요하다.
 

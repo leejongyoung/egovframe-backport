@@ -250,9 +250,11 @@ def verify_archives(roots, pins, digests):
                     raise ValueError(f'{name}: 진단 분류와 미통과 사례 불일치')
             if evidence is not None:
                 check_cases(evidence, summary['projects'], system, line, expected)
-            job['reactor'] = summary['reactor']
-            if variant != 'diagnostic':
-                results[variant, system, line] = summary
+            projects = summary['projects']
+            job.update(origin='retained', status=summary['status'], reactor=summary['reactor'],
+                       failed_projects=sorted(key for key, row in projects.items() if row['reactor'] == 'FAILURE'),
+                       skipped_projects=sorted(key for key, row in projects.items() if row['reactor'] == 'SKIPPED'))
+            results[variant, system, line] = (name, summary)
         archives[variant] = {key: record[key] for key in ('run', 'attempt', 'commit', 'jobs')}
     return archives, results
 
@@ -269,13 +271,19 @@ def compare(original: Path, control: Path, *, diagnostic: Path | None = None) ->
             # gh 다운로드 폴더 옆에 보관한 ZIP·실행 메타데이터는 비교 대상이 아니다.
             if {p.name for p in root.iterdir() if p.is_dir()} != expected:
                 raise ValueError(f'{variant}: 3 OS × 2 계열의 산출물 폴더 필요')
-    pairs = []
+    pairs, matrix = [], []
     for system in SYSTEMS:
         for line, source in pins.items():
             pair = dict(os=system, line=line)
+            if diagnostic is not None:
+                # 진단 행렬 밖의 세 칸은 0건 실행이나 대조군 재사용이 아니다.
+                matrix.append(dict(os=system, line=line, jobs={
+                    variant: verified[variant, system, line][0] if (variant, system, line) in verified else None
+                    for variant in archives
+                }))
             for variant, root in roots.items():
                 try:
-                    pair[variant] = (verified[variant, system, line] if diagnostic is not None else
+                    pair[variant] = (verified[variant, system, line][1] if diagnostic is not None else
                                      artifact(root, variant, system, line, source, digests[line]))
                 except (KeyError, TypeError, ValueError) as exc:
                     raise ValueError(f'{variant}-{system}-{line}: {exc}') from exc
@@ -289,6 +297,7 @@ def compare(original: Path, control: Path, *, diagnostic: Path | None = None) ->
     report = dict(decision='HOLD', repository=REPOSITORY, runs=RUNS, sources=pins, patches=digests, pairs=pairs)
     if diagnostic is not None:
         report['archives'] = archives
+        report['matrix'] = matrix
     return report
 
 
@@ -312,6 +321,11 @@ def main(argv=None):
     if args.diagnostic is not None:
         for variant, record in report['archives'].items():
             print(f"{variant} {record['run']} 시도 {record['attempt']} · ZIP·추출본 {len(record['jobs'])}개 일치")
+        print('보관본 대조 · 신규 실행 없음 · 원본 / 대조군 / 별도 진단')
+        for row in report['matrix']:
+            states = [report['archives'][variant]['jobs'][name]['status'] if name else '대상 아님'
+                      for variant, name in row['jobs'].items()]
+            print(f"{row['os']} {row['line']} | {' / '.join(states)}")
         print('별도 진단은 아래 전후 차이에 포함하지 않습니다.')
     for pair in report['pairs']:
         delta = pair['delta']

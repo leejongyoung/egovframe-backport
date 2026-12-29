@@ -106,7 +106,14 @@ def problem(record):
     return '결론 미확인'
 
 
-def job_problems(run, expected, fixture):
+def valid_selector(workflow, event, job):
+    # PR 경로 판정은 Java 검증 8건에 포함하지 않는다. 도입 전 실행에는 이 작업이 없다.
+    conclusion = 'success' if event == 'pull_request' else 'skipped'
+    return (workflow == 'verification.yml' and job['name'] == 'select-java'
+            and job['status'] == 'completed' and job['conclusion'] == conclusion)
+
+
+def job_problems(workflow, run, expected, fixture):
     number, attempt = run['id'], run['run_attempt']
     if fixture is None:
         payload = get(f'runs/{number}/attempts/{attempt}/jobs?per_page=100')
@@ -119,11 +126,11 @@ def job_problems(run, expected, fixture):
                 or job['run_id'] != number or job['run_attempt'] != attempt):
             raise ValueError('다른 실행의 작업입니다.')
         name = job['name']
-        if name not in expected or name in seen:
+        if name in seen or (name not in expected and not valid_selector(workflow, run['event'], job)):
             issues.append('예상 외 또는 중복 작업')
             continue
         seen.add(name)
-        if reason := problem(job):
+        if name in expected and (reason := problem(job)):
             issues.append(f'`{name}` {reason}')
     issues.extend(f'`{name}` 누락' for name in expected if name not in seen)
     return issues
@@ -187,7 +194,7 @@ def report(now, weeks=1, *, fixture):
                 if attempt > 1:
                     issues.append(f'재실행: [최초 시도 확인]({ACTIONS}/runs/{number}/attempts/1)')
                 try:
-                    issues.extend(job_problems(run, jobs[workflow], fixture))
+                    issues.extend(job_problems(workflow, run, jobs[workflow], fixture))
                 except READ_ERRORS:
                     issues.append('작업 목록 미확인: 실행·시도 번호와 조회 권한·API 응답 확인')
             if issues:

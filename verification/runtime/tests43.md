@@ -43,6 +43,19 @@ python3 -m tools.runtime43_tests --kind services --source "$work/input/source43"
 - `--exclude-services`를 허용하지 않는다. 시작한 프로젝트마다 `clean` 기록이 필요하다. 전체 XML에서 유일한 매개변수 시험은 원본의 사례명 1,344개도 대조한다. 따라서 전부 관측될 때의 기본 사례 수는 **1,957**(614 − 1 + 1,344)이다. 이는 통과 건수나 실제 실행 결과가 아니다.
 - `excel_recovered`는 이전 두 실행에서 **미실행이던 Excel 6개 클래스·26개 메서드**가 이번 전체 실행에서 모두 통과했는지를 나타낸다. `projects["org.egovframe.rte.fdl.excel"]`에서 XML 수와 실패·오류·건너뜀·미실행을 확인한다. 선별 시험을 더하지 않는다. 이 값이 참이더라도 다른 프로젝트가 실패하거나 한 건이라도 건너뛰면 `complete`는 거짓이다. 서비스가 있는 대조군은 원본의 실패를 지우거나 제출·배포 보류를 해제하지 않는다.
 
+## 1,957건을 한 실행 안에서 다시 판정하기 · Phase 13 13
+
+**보관분 재판정 · HOLD.** Linux aarch64·JDK `1.8.0_504`의 서비스 대조군 두 사본을 아래와 같이 다시 읽었다. 각 실행에서 XML 180개에 메서드 614개, 사례 ID **1,957개**가 모두 있었다. 각각 **1,953 통과, 실패·오류·미실행 0, Windows 조건부 4 건너뜀**이었다. 제품·시험 클래스 1,411개와 사례별 결과가 일치했다. 두 Maven 종료 코드는 0이지만 `both_complete=false`여서 대조 도구는 **1**로 끝났다. 새 Maven 실행 결과가 아니다.
+
+```bash
+mise exec python@3.12.16 -- python -B -m verification.runtime.services.automation \
+  build/phase10/services-ZxZABzWI --against build/phase12/13/services-hjvbx333
+```
+
+- `runs[].full_inventory`는 각 실행의 XML에서 얻은 고유 ID 수와 지문을 **따로** 확인한다. 아래 네 실행 대조의 `case_groups`에서 `declared=true`인 `ids`를 모아 정렬한 뒤 LF로 연결한 UTF-8의 SHA-256은 `3285d33bd3b318f789675287f337deecf92ff84d08029b720dd4e9562806169a`다. 매개변수 이름과 중첩 클래스도 포함한다. 다른 실행에서 누락분을 가져오거나 재시험 결과를 더하지 않는다.
+- `windows_only_skips`는 Linux에서 건너뛴 ID가 [Windows 전용 네 건](windows/line43.md)과 정확히 같고 네 건 모두 JUnit 4의 `Assume` 조건 불충족 메시지가 있을 때만 참이다. 이는 통과 판정이 아니다. 별도 Windows 결과도 이 수치에 합산하지 않는다.
+- Phase 10에는 서버 정리 기록이 없다. Phase 12에는 전후 서버 ID·격리 상태와 접두사 잔여 검사 기록이 있지만 제거 순서는 없다. [새 실행](services/README.md#새-실행과-기준-실행을-한-번에-대조)은 같은 Phase 12 사본을 기준으로 새 폴더를 만들며, 서버별 ID와 역순 제거까지 기록한다.
+
 ## 네 실행의 회귀와 보고 범위 · Phase 12 14
 
 **2026-12-29 KST · 보류(HOLD).** [대조 도구](../../tools/method_inventory.py)로 Linux arm64·Temurin 8 `1.8.0_504`의 원본·보충본과 [서비스 대조군 두 번](services/README.md)의 보관 자료를 다시 읽었다. 네 실행 모두 기본 메서드 ID 614개가 같았다. **서비스 두 실행은 1,957개 사례의 ID와 결과가 모두 일치**했다. 각각 31개 프로젝트 성공·Maven 종료 0이지만 같은 네 사례를 건너뛰었다. [별도 Windows 실행](windows/line43.md)의 통과분을 더하지 않는다.

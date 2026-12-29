@@ -26,8 +26,8 @@ shift 3
 [[ ! -e $output && ! -L $output ]] || fail '결과 폴더는 아직 존재하지 않는 경로를 지정하세요.'
 for path in "$source43" "$repo" "$output"; do
     case "$path" in
-        "$PWD"/build/phase10/*|"$PWD"/build/phase12/13/*) ;;
-        "$PWD"|"$PWD"/*|"$HOME"/.m2|"$HOME"/.m2/*) fail '저장소 안에서는 build/phase10 또는 build/phase12/13 아래의 일회용 작업 폴더만 사용하세요. 사용자 캐시도 사용할 수 없습니다.' ;;
+        "$PWD"/build/phase10/*|"$PWD"/build/phase12/13/*|"$PWD"/build/phase13/13/*) ;;
+        "$PWD"|"$PWD"/*|"$HOME"/.m2|"$HOME"/.m2/*) fail '저장소 안에서는 build/phase10, build/phase12/13 또는 build/phase13/13 아래의 일회용 작업 폴더만 사용하세요. 사용자 캐시도 사용할 수 없습니다.' ;;
     esac
     [[ ! -e $path/.git && ! -e $path/.m2 && ! -e $path/settings.xml && ! -e $path/settings-security.xml ]] ||
         fail 'Git 작업 트리나 사용자 설정을 공유할 수 없습니다.'
@@ -73,17 +73,29 @@ snapshot() {
 }
 
 cleanup() {
-    local status=$? names unit
+    local status=$? names unit name id
     trap - EXIT
     trap '' HUP INT TERM
     # 준비 스크립트가 도중에 실패해도 이번 실행이 만든 컨테이너만 역순으로 제거한다.
-    names=$(docker container ls -a --filter "name=^/$prefix-" --format '{{.Names}}') ||
+    names=$(docker container ls -a --no-trunc --filter "name=^/$prefix-" --format '{{.Names}} {{.ID}}') ||
         fail "컨테이너 정리 대상을 확인할 수 없습니다: $prefix"
+    set --
     for unit in maven cassandra redis mongodb mysql holder; do
-        if grep -Fxq "$prefix-$unit" <<<"$names"; then
-            docker container rm -fv "$prefix-$unit" >/dev/null || status=2
-        fi
+        while read -r name id; do
+            [[ $name == "$prefix-$unit" ]] || continue
+            set -- "$@" --filter "id=$id"
+            if docker container rm -fv "$id" >/dev/null; then
+                printf '%s %s\n' "$name" "$id" >>"$output/cleanup.removed" || status=2
+            else
+                status=2
+            fi
+        done <<<"$names"
     done
+    if (( $# )); then
+        names=$(docker container ls -a --no-trunc "$@" --format '{{.ID}}') ||
+            fail "제거 대상 ID를 재확인할 수 없습니다: $prefix"
+        [[ -z $names ]] || fail "제거 대상 컨테이너가 남아 있습니다: $prefix"
+    fi
     names=$(docker container ls -a --filter "name=^/$prefix-" --format '{{.Names}}') ||
         fail "컨테이너 정리 결과를 확인할 수 없습니다: $prefix"
     [[ -z $names ]] || fail "실행 컨테이너가 남아 있습니다: $prefix"

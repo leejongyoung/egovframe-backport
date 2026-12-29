@@ -22,20 +22,28 @@ Windows의 `test-issues`는 **실패 0, 오류 2, 건너뜀 0**이다. 원본 `r
 
 [시험용 수정안](windows-sql.patch)은 `ParameterMapTest`의 두 삽입만 감싼다. `RuntimeException`부터 원인을 최대 12개 따라가 첫 `SQLException`의 SQLState(영대문자·숫자 5자리)와 부호 있는 32비트 오류 번호만 고정 메서드명과 함께 한 줄로 남기고 **같은 예외를 다시 던진다**. 조회·단언·트랜잭션·제품은 바꾸지 않는다. `insert: null`은 표식 없음, `insert` 안의 `null`은 해당 항목 미확인이다. 오류 번호 0은 미확인과 다르다. SQL·바인딩 값·예외 본문·경로를 요약에 넣지 않는다.
 
+## 13차 · 실제 삽입 후 여덟 열 조회 비교
+
+보관한 Windows x64 대조군과 추가 진단 ZIP을 각각 원장과 다시 대조했다. **각각 128/130, 오류 2, 종료 1**이다. 대조군에는 실행 단계가 없고 추가 진단에만 `sql-execute`가 있다. 두 자료 모두 조회 성공·SQLState·공급자 번호를 확인할 수 없다. 이번 Windows 네이티브 재실행 결과가 아니다.
+
+선별 비교에서는 양쪽 모두 같은 `ParameterMapTest`의 초기화·삽입·키 조회와 기존 단언을 유지한다. 일반 입력은 날짜·금액을 포함해 여덟 열을 비교한다. 일부 열을 비운 입력에도 동일한 `checkResult`를 적용해 사번, 이름 `blank`, 빈 직무 문자열, 수당 `-99999`가 그대로이고 관리자·입사일·급여·부서가 NULL인지 확인한다. 이름과 수당은 NULL 대체 규칙이 아니다. 진단 사본만 삽입 예외를 계측한다. 두 사본 모두 조회 단언 뒤 사례별 표식을 남긴다. `readback: "8/8"`은 **같은 트랜잭션 안**의 대조 성공이며 커밋 후 재조회나 전체 모듈 성공은 아니다. 표식 없는 과거 XML은 `readback: null`이다.
+
 ```bash
-# 2026-12-29 KST 보관 자료: 원장 ZIP 해시·시도·태그·사례·진단 분류 대조, 종료 1
+# 2026-12-29 KST 보관 자료: 원장 ZIP 해시·시도·태그·사례·진단 분류 대조, 각각 종료 1
+mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_data \
+  --control-artifact build/phase11/hosted-NO5kPZz7/52474598740/control-windows-line43-1.zip
 mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_data \
   --artifact build/phase11/hosted-NO5kPZz7/52477356831/diagnostic-windows-line43-1.zip
 
-# Linux arm64 선별 비교: 같은 태그의 원본 → 계측 사본
+# Linux arm64 선별 비교: 같은 태그·조회 단언에서 삽입 계측 전 → 후
 mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_data --compare
 # 별도 음성 대조: 양쪽 모두 같은 트랜잭션에서 동일 삽입을 한 번 더 시도
 mise exec python@3.12.16 -- python -B -m verification.runtime.controls.windows_data --compare --duplicate
 ```
 
-[기존 격리 비교와 같은 준비물](factors.md)을 사용한다. 새 `build/phase12/10` 임시 폴더에서 태그 아카이브와 시험 파일 하나를 준비한다. 두 실행 모두 입력은 읽기 전용이며 로컬 이미지·`--pull=never --network=none`·Maven `-o -fae clean test`·JDK 8을 사용한다. `psl.dataaccess`와 선행 모듈을 빌드하되 MyBatis 클래스 하나만 지정한다. 매퍼·DDL·초기 데이터·JDBC 설정의 SHA-256을 소스와 `target/test-classes` 양쪽에서 대조한다. Maven 로그는 컨테이너 임시 공간에만 두고 XML은 비공개 파이프로 읽는다. 선별 실행은 Windows 전체 시험과 다르며 음성 대조의 키 중복은 Windows 원인 추정에 쓰지 않는다.
+[기존 격리 비교와 같은 준비물](factors.md)을 사용한다. `build/phase13/11` 아래 임시 폴더에 태그 아카이브와 시험 파일을 준비한다. 두 실행 모두 입력은 읽기 전용이며 로컬 이미지·`--pull=never --network=none`·Maven `-o -fae clean test`·JDK 8을 사용한다. `psl.dataaccess`와 선행 모듈을 빌드하되 MyBatis 클래스 하나만 지정한다. 매퍼·DDL·초기 데이터·JDBC 설정의 SHA-256을 소스와 `target/test-classes` 양쪽에서 대조한다. Maven 로그는 컨테이너 임시 공간에만 두고 XML은 비공개 파이프로 읽는다. 음성 대조의 키 중복은 Windows 원인 추정에 쓰지 않는다.
 
-네이티브 Windows 재실행은 미확인이다. [Windows 네트워크 격리](../native/windows.md)를 유지할 수 있을 때만 같은 4.3.2 시험 사본 두 개 중 한쪽에 위 수정안을 적용한다. 양쪽 모두 오프라인 `-pl :org.egovframe.rte.psl.dataaccess -am -Dtest=org.egovframe.rte.psl.dataaccess.mybatis.ParameterMapTest -Dsurefire.failIfNoSpecifiedTests=false clean test`로 실행하고 각 작업 안에서 `--sql-xml <해당 XML> --exit-code <해당 Maven 종료 코드>`로 읽는다. 원시 로그·XML은 반출하지 않는다. 전체 리액터용 `--kind native`의 원본 검사를 완화하거나 계측 사본에 적용하지 않는다.
+Windows는 [전용 격리 작업](../native/windows.md)의 `line43` x64에서 원본과 Maven 검증 및 `BASE/work/repo` 준비가 끝난 뒤 같은 작업 안에서만 `python -B -m verification.runtime.controls.windows_data --windows-compare`를 사용한다. 기존 `BASE/objects.git`에서 두 사본을 다시 추출하고 각자 별도 캐시·홈·임시 공간에서 WFP 격리와 바인드 차단 확인 후 오프라인으로 실행한다. 두 JVM의 OS·아키텍처·JDK 패치·UTF-8·`en_US`·`Asia/Seoul`을 대조한다. 원시 로그·XML은 반출하지 않는다. `--sql-xml <XML> --exit-code <Maven 종료 코드>`는 단건 판독용이며 독립적인 Windows 실행 증명이 아니다.
 
 선별 진단 종료 0은 두 건 모두 통과, 1은 실패·오류·건너뜀(음성 대조도 실패 유지), 2는 입력·실행·근거 불일치다. 두 사례가 모두 있어야 하며 XML 집계·JVM·선택자·Maven 종료와 대조한다. 전체 모듈이나 다른 OS의 결과와 합산하지 않는다. **HOLD 유지.**
 

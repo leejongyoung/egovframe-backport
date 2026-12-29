@@ -17,14 +17,19 @@ from . import repeat
 
 
 ROOT = phase2.ROOT
-OUTPUT = ROOT / 'build/phase12/13'
+OUTPUT = ROOT / 'build/phase13/13'
 UNITS = ('holder', 'mysql', 'mongodb', 'redis', 'cassandra')
 
 
 def lifecycle(run, *, required=False):
-    before, after, cleaned = (run / name for name in ('network.before', 'network.after', 'cleaned'))
-    if not required and not any(path.exists() for path in (before, after, cleaned)):
-        return None  # 이전 실행에는 컨테이너 점검 기록이 없다.
+    before, after, cleaned, removed = (run / name for name in
+                                       ('network.before', 'network.after', 'cleaned', 'cleanup.removed'))
+    evidence = (before, after, cleaned, removed)
+    if run.is_symlink() or any(path.is_symlink() for path in evidence):
+        raise ValueError('다른 실행의 정리 기록 참조 불가')
+    ordered = required or run.is_relative_to(OUTPUT)
+    if not ordered and not run.is_relative_to(ROOT / 'build/phase12/13') and not any(p.exists() for p in evidence):
+        return None  # Phase 10 실행에는 컨테이너 점검 기록이 없다.
     prefix = cleaned.read_text(encoding='ascii').removesuffix('\n')
     snapshot = before.read_bytes()
     if not re.fullmatch(r'egov43-[0-9a-f]{24}', prefix) or snapshot != after.read_bytes():
@@ -37,7 +42,14 @@ def lifecycle(run, *, required=False):
                 (running, mode, publish, ports) != ('true', expected, 'false', 'none')):
             raise ValueError(f'{unit}: 컨테이너 실행·격리·정리 기록 불일치')
         ids.append(ident)
-    return {'prefix': prefix, 'containers': dict(zip(UNITS, ids)), 'cleaned': True}
+    containers = dict(zip(UNITS, ids))
+    removal_order = None
+    if ordered or removed.exists():
+        removal_order = list(reversed(UNITS))
+        expected = ''.join(f'{prefix}-{unit} {containers[unit]}\n' for unit in removal_order)
+        if removed.read_bytes() != expected.encode('ascii'):
+            raise ValueError('제거한 컨테이너 ID 또는 정리 순서 불일치')
+    return {'prefix': prefix, 'containers': containers, 'cleaned': True, 'removal_order': removal_order}
 
 
 def class_hashes(source):

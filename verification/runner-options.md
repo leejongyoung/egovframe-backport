@@ -1,0 +1,36 @@
+# 자체 호스팅 러너를 도입할 것인가
+
+**2026-12-29 KST · 비공개 저장소 · 도입 보류.** 신뢰하는 변경은 [로컬 CI](local-ci.md)로 먼저 검사한다. 세 OS의 새 네이티브 결과가 필요하면 소유자가 차단 해소와 가용 예산을 확인한 뒤 기존 GitHub 호스팅 방식을 우선한다. 개인 PC를 상시 러너로 연결하지 않는다. 러너 등록·워크플로 전환·호스팅 실행·결제 변경은 하지 않았다. **두 계열과 `egov.3` 모두 HOLD**다.
+
+[PR #12와 병합 후 main](actions-usage.md)의 Catalog·Java 작업 18개는 전부 배정 전 차단됐다. [GitHub 체크 주석](ci-costs.md)은 결제 실패 또는 지출 한도 문제를 가리킨다. 어느 쪽인지, 자체 호스팅 작업이라면 배정될지는 미확인이다. 자체 호스팅도 GitHub Actions의 작업 배정이 필요하므로 차단 해소 수단으로 간주하지 않는다.
+
+## 어떤 결과를 얻을 수 있나
+
+| 선택 | 가능한 검증 | 대체할 수 없는 것 |
+| --- | --- | --- |
+| 로컬, 러너 등록 없음 | 현재 작업 트리의 Catalog와 선택적 Java 통합 시험. [macOS arm64](runtime/line51.md)와 [Linux aarch64 컨테이너](platform.md)의 과거 실측도 별도 비교 가능 | Linux x64·Windows x64·macOS Intel의 새 실행. 로컬 Windows ARM64 VM은 기존 기록에서 미실행이며 시작해도 x64가 아니다. |
+| [GitHub 표준 호스팅](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) | [네이티브 행렬](../.github/workflows/native.yml)의 `ubuntu-24.04`·`windows-2025`·`macos-15-intel` 각각에 `line43`/Temurin 8과 `line51`/Temurin 17, 총 6개 | [공통 회귀 시험](platform.md) 성공은 원본 전체 시험 성공이 아니다. [과거 원본](actions.md)은 Maven 성공 0/6이다. |
+| 격리된 일회용 자체 호스팅 | 별도 전용 환경이 확보되면 Linux x64에서 Catalog부터 독립 비교할 후보 | 현재 [네이티브 실행기](runtime/native/run.py)는 `RUNNER_ENVIRONMENT=github-hosted`가 아니면 거부한다. 라벨 변경만으로 이식할 수 없고 환경값을 위장하지 않는다. |
+
+네이티브로 범위를 넓히려면 OS 이름뿐 아니라 다음 조건을 **별도로** 충족해야 한다. 지금은 세 환경을 갖춘 자체 호스팅 근거가 없다.
+
+- [Linux](runtime/native/linux.py): Ubuntu 24.04 x64에서 `sudo`·`unshare`로 시험 전용 네트워크 이름공간과 루프백을 준비하고 권한을 낮춘다. 공유 호스트의 특권 컨테이너로 대체하지 않는다.
+- [Windows](runtime/native/windows.py): 빌드 26100 이상과 JVM용 WFP 필터가 필요하다. [GitHub 자체 호스팅 지원 목록](https://docs.github.com/en/actions/reference/runners/self-hosted-runners)에 Windows Server 2025는 명시돼 있지 않다. 이전 서버 버전이나 Windows 11 결과로 `windows-2025` 동등성을 주장하지 않는다.
+- [macOS](runtime/native/macos.py): macOS 15 x86_64와 `sandbox-exec`이 필요하다. Apple Silicon이 아닌 전용 Intel Mac 환경과 사용권을 먼저 확보해야 한다.
+
+## 비용을 얼마나 줄일 수 있나
+
+[GitHub 과금 기준](https://docs.github.com/en/billing/concepts/product-billing/github-actions)상 자체 호스팅 러너의 Actions 연산료는 **USD 0**이다. 비공개 표준 호스팅은 소유자의 월 포함 사용액에서 먼저 차감한다. 아티팩트·캐시 저장료는 별도이며 포함량 초과분은 각각 GB·월당 USD 0.25, 0.07이다. 계정의 요금제·잔여액·실청구액은 확인하지 않았다.
+
+[과거 원본·대조군·진단 15개 작업](ci-costs.md)의 작업별 올림 분에 [공시 단가](https://docs.github.com/en/billing/reference/actions-runner-pricing)를 적용하면 Linux `36 × 0.006`, Windows `62 × 0.010`, macOS `67 × 0.062`로 **합계 USD 4.990**이다. 월 비용이나 새 실행의 견적이 아니다. 이 중 Linux만 옮긴다고 가정해도 비교 대상 연산료는 **USD 0.216**뿐이며 포함액 안이라면 직접 절감액은 없을 수 있다. 가장 큰 항목인 Intel macOS(USD 4.154)는 현재 로컬 장비로 대체할 수 없다.
+
+전용 장비·VM 대기 및 실행 시간, OS 사용권, 전력·통신, 외부 로그 보관, 이미지 갱신과 운영 인건비는 견적이 없다. 같은 기간에 **실제로 줄일 수 있는 초과 청구액**과 이 추가 비용을 비교하기 전에는 절감 효과를 인정하지 않는다.
+
+## 일회용 러너를 다시 검토할 조건
+
+[GitHub 보안 지침](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners)은 비공개 저장소에서도 포크·PR의 코드가 러너와 자격 증명에 접근할 위험을 경고한다. 다음은 이 저장소의 도입 조건이며 하나라도 충족하지 못하면 등록하지 않는다.
+
+1. **명시적 선택:** 소유자가 대상 저장소·검토한 워크플로와 전체 커밋 SHA·OS·작업 수·기한·비용 한도·운영 책임자를 지정해 한 번만 허용한다. 기본은 비활성이다. 별도 수동 실행에만 배정되도록 접근을 제한하고 PR·포크·자동 푸시·예약 작업과 다른 저장소는 제외한다. 라벨이나 수동 버튼만으로 접근을 통제할 수 없다면 중단한다.
+2. **작업마다 새 VM:** 패치한 전용 이미지에 최신 러너를 준비하고 [일회용 JIT 러너](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#ephemeral-runners-for-autoscaling) 하나에 최대 한 작업만 배정한다. 등록 권한은 VM 밖에서 관리한다. 액션은 전체 SHA로 고정하고 `contents: read`만 허용하며 체크아웃 자격 증명을 남기지 않는다. 배포 키·개인 홈·공유 캐시·호스트 Docker 소켓을 제공하지 않는다.
+3. **통신·폐기:** 내부망과 클라우드 메타데이터 접근을 막고 러너에 필요한 GitHub HTTPS 및 준비 단계의 승인된 의존성 출처만 허용한다. 시험 격리에 실패하면 중단한다. 민감정보를 제외한 러너 진단 로그를 접근 제한된 외부 저장소에 보관한다. 자동 등록 해제는 삭제가 아니므로 실패·취소·시간 초과에도 별도 관리 절차로 등록 해제와 VM·디스크 폐기를 확인한다.
+4. **근거 분리:** 커밋·실행/시도·OS/CPU·이미지·JDK·격리 상태와 시험 집계를 자체 호스팅으로 표시한다. 미배정·환경 오류는 시험 실패나 성공으로 바꾸지 않는다. 기존 GitHub 호스팅 영수증을 덮어쓰거나 누락 조합을 다른 환경의 결과로 채우지 않는다.

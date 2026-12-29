@@ -146,6 +146,39 @@ def summary(rows):
     }
 
 
+def payloads(rows):
+    """대조한 JAR만 분류별로 합산한다. 미생성 JAR과 JAR 안의 누락 경로는 별개다."""
+    result = {kind: dict(matching_jars=0, different_jars=0, empty_jars=0,
+                         equal=0, changed=0, official_only=0, rebuilt_only=0)
+              for kind in jar_compare.KINDS}
+    missing_targets = []
+    missing_references = []
+    for row in rows:
+        if row.packaging != 'jar':
+            continue
+        if row.target is None:
+            missing_targets.append(row.gav)
+        if row.official['status'] != 'verified':
+            missing_references.append(row.gav)
+        pair = row.binary
+        if pair is None:
+            continue
+        for kind, counts in result.items():
+            diff = pair['differences'][kind]
+            official = pair['official'][kind]
+            if not pair[kind + '_equal']:
+                counts['different_jars'] += 1
+            elif official:
+                counts['matching_jars'] += 1
+            else:
+                counts['empty_jars'] += 1
+            counts['equal'] += official - len(diff['official_only']) - len(diff['changed'])
+            for key, paths in diff.items():
+                counts[key] += len(paths)
+    return {'missing_targets': missing_targets, 'missing_references': missing_references,
+            'kinds': result}
+
+
 def detail(row):
     cells = [f'`{row.gav or row.path}`', row.packaging or 'POM 누락',
              STATUS[row.official['status']] if row.official else '—',
@@ -202,7 +235,7 @@ def report(line43, line51, repository, root=phase2.ROOT, *, json_output=None):
         lines.append(f'| {tag} | ' + ' | '.join(map(str, totals.values())) + ' |')
         if json_output is not None:
             records.append({'tag': tag, 'reference_commit': commits[tag], 'root_pom_sha256': tags[tag],
-                            'summary': totals, 'modules': [vars(row) for row in rows]})
+                            'summary': totals, 'payloads': payloads(rows), 'modules': [vars(row) for row in rows]})
         details.extend(['', f'## {tag}', '',
                         f'기준 커밋 `{commits[tag]}` · 대조한 루트 POM SHA-256 `{tags[tag]}`', '',
                         '| 좌표 또는 경로 | 종류 | 센터 JAR | target | 전체 | 클래스 | 리소스 | 메타데이터 | 서명 | 소스 |',

@@ -134,12 +134,42 @@ class NativeComparisonTest(unittest.TestCase):
             self.assertEqual(0, native.main(self.args))
         report = json.loads(self.output.read_bytes())
         archives = report.pop('archives')
+        matrix = report.pop('matrix')
         self.assertEqual(baseline, report)
+        for item in matrix:
+            system, line = item['os'], item['line']
+            for variant in ('original', 'control', 'diagnostic'):
+                artifact = item['jobs'][variant]
+                if variant == 'diagnostic' and (system, line) not in receipt_archive.DIAGNOSTIC:
+                    self.assertIsNone(artifact)
+                    continue
+                job = archives[variant]['jobs'][artifact]
+                self.assertEqual((system, line), (job['os'], job['line']))
+                self.assertEqual('retained', job['origin'])
+                failed = line == 'line43' or variant == 'original'
+                self.assertEqual('maven-failure' if failed else 'success', job['status'])
+                self.assertEqual([reactor43.MVC] if line == 'line43' else [FILE] if failed else [],
+                                 job['failed_projects'])
+                self.assertEqual([EXCEL, reactor43.MVC] if line == 'line51' and failed else [],
+                                 job['skipped_projects'])
+        self.assertEqual({(os, line) for os in native.SYSTEMS for line in native.SOURCES},
+                         {(item['os'], item['line']) for item in matrix})
         name = 'diagnostic-windows-line51-1'
         diagnostic = archives['diagnostic']['jobs'][name]
         control = archives['control']['jobs']['control-windows-line51-1']
         self.assertEqual(control['totals']['passed'] + 1, diagnostic['totals']['passed'])
         self.assertEqual(sha256((self.diagnostic / f'{name}.zip').read_bytes()).hexdigest(), diagnostic['zip_sha256'])
+
+    def test_missing_scheduled_diagnostic_is_not_an_unscheduled_cell(self):
+        self.capture()
+        with receipt_archive.LEDGER.open(encoding='utf-8') as stream:
+            rows = list(csv.DictReader(stream))
+        with receipt_archive.LEDGER.open('w', encoding='utf-8', newline='') as stream:
+            writer = csv.DictWriter(stream, receipt_archive.HEADER)
+            writer.writeheader()
+            writer.writerows(row for row in rows if row['artifact'] != 'diagnostic-macos-line51-1')
+        with self.assertRaisesRegex(ValueError, '조합 누락'):
+            native.compare(self.before, self.after, diagnostic=self.diagnostic)
 
     def test_equivalent_json_does_not_substitute_for_extracted_bytes(self):
         self.capture()

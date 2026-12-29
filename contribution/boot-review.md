@@ -2,6 +2,13 @@
 
 **2026-12-29 KST · 게시 보류(HOLD) · 미승인·미게시.** [댓글 초안](issue-505.md)에서 스타터 모듈의 부모와 앱용 부모를 구분했습니다. 3.5.x 유지 시 권고별 안내와 4.1.x·4.2.x 전환 시 외부 WAS 지원 조합은 별도 질문입니다.
 
+## Phase 13 · 49 · 2026-12-29 19:45 KST 공식 답변 재확인
+
+**직접 답변 없음 · 게시 보류(HOLD).** [#505 본문과 상태](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505)는 열림·잠금 없음, [댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/comments)과 [이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/timeline)은 모두 0건입니다. 본문에서 인용한 [#408의 9월 20일 답변](https://github.com/eGovFramework/egovframe-runtime/issues/408#issuecomment-5748071038)은 차기 버전 반영을 검토하겠다는 내용입니다. #505의 세 질문에 대한 결정은 아닙니다.
+
+- **① 두 권고 반영 여부 · ② 백포트 계획과 일정:** 모두 미확인입니다. [현재 README 152행](https://github.com/eGovFramework/egovframe-runtime/blob/main/README.md#L152)은 스타터용 Boot 아티팩트를 `3.5.16`으로 개별 관리한다는 설명입니다. 백포트 제외 방침으로 해석하지 않습니다. 일정 질문은 반복하지 않고 `CVE-2026-59411`과 `CVE-2026-59414` 각각에 대한 센터 스타터 적용 조건과 반영 버전 또는 임시 지침을 구분해 확인해야 합니다.
+- **③ Boot 4 지원 여부와 계획:** 미확인은 미지원 판정이 아닙니다. 외부 WAR 배포 시 센터가 지원하는 실행환경·스타터·Boot·WAS 조합을 4.1.x와 4.2.x별로 확인해야 합니다.
+
 ## Phase 12 · 45 · 2026-12-29 KST 공개 답변 대조
 
 **새 답변은 확인되지 않았습니다.** 이전에는 이슈 API가 HTTP 403이어서 [#505 공개 페이지](https://github.com/eGovFramework/egovframe-runtime/issues/505)에서 확인했습니다. 이번 [이슈 API](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505)에서도 열림·잠금 없음·`Backlog`·댓글 0건·최종 갱신 `2026-12-22T02:03:07Z`는 같습니다. [댓글 목록](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/comments)과 [이력](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/505/timeline)은 모두 비어 있습니다. 본문이 인용한 [#408의 댓글](https://api.github.com/repos/eGovFramework/egovframe-runtime/issues/408/comments)도 9월 20일의 검토 답변 한 건뿐입니다. Boot 4 지원 확약이나 두 권고에 대한 답변은 아닙니다.

@@ -7,6 +7,8 @@
 | 4.3.2 | [v4.3.2-Final](https://github.com/eGovFramework/egovframe-runtime/blob/v4.3.2-Final/pom.xml) | 8 | `javax` |
 | 5.1.0-Beta-2 | [v5.1.0-Beta-2](https://github.com/eGovFramework/egovframe-runtime/blob/v5.1.0-Beta-2/pom.xml) | 17 | `jakarta` |
 
+같은 계열을 유지하려면 [OSS·Enterprise 지원 일정](support.md)과 [구독판 접근·사용·재배포 조건](enterprise.md)을 따로 확인한다. 지원 기간 안에 있어도 구독 소스로 센터판을 다시 빌드할 수 있다는 뜻은 아니다.
+
 ## 두 목록 읽기
 
 - [runtime.csv](runtime.csv)는 `line,project`당 한 행이다. 공지의 지원 목록(4.3.2는 11개, 5.1.0-Beta-2는 12개)에 각 Web 설정 부모 POM이 별도 관리하는 Spring LDAP만 추가했다. `source`는 버전 속성이 있는 태그별 POM의 해당 줄이다. Spring Cloud는 Boot 스타터 부모, Spring LDAP는 Web 설정 부모, 나머지는 루트 POM을 가리킨다. Jackson은 `jackson-bom` 버전 변경으로, `-egov.2` 백포팅과 구분한다.

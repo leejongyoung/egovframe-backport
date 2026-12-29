@@ -6,15 +6,17 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from zipfile import BadZipFile
 
-from tools import native_compare, receipt_archive, runtime43_tests
+from tools import native_compare, receipt_archive, repeat_build, runtime43_tests
 from tools.phase2 import ROOT
 from tools.recovery43 import COMMIT
+from verification.runtime.native import run as native
 from verification.runtime.native.run import read_log
 
 
@@ -42,13 +44,13 @@ RESOURCES = {
 }
 
 
-def hosted(path):
+def hosted(path, *, control=False):
     pins = native_compare.sources()
-    record = receipt_archive.approved('52477356831', '1', pins)
-    job = record['jobs']['diagnostic-windows-line43-1']
+    record = receipt_archive.approved('52474598740' if control else '52477356831', '1', pins)
+    job = record['jobs'][record['variant'] + '-windows-line43-1']
     summary, data = receipt_archive.read_job(path, record, job, pins['line43'])
     projects = summary['projects']
-    diagnostic = data.pop('diagnostic')
+    diagnostic = None if control else data.pop('diagnostic')
     native_compare.check_cases(data, projects, 'windows', 'line43', native_compare.patches('line43'))
     cases = {}
     for issue in data['issues']:
@@ -58,12 +60,15 @@ def hosted(path):
         if (method not in METHODS or method in cases or issue['classname'] != SUITE or
                 issue['line'] != METHODS[method] or issue['status'] != 'error' or
                 issue['type'] != 'org.springframework.jdbc.BadSqlGrammarException' or
-                issue['cause'] != 'org.hsqldb.HsqlException' or diagnostic[method] != ['sql-execute']):
+                issue['cause'] != 'org.hsqldb.HsqlException' or
+                not control and diagnostic[method] != ['sql-execute']):
             raise ValueError('Windows 삽입 오류 근거 불일치')
-        cases[method] = dict(status='error', line=issue['line'], stage='sql-execute', sqlstate=None, vendor=None)
+        cases[method] = dict(status='error', line=issue['line'], stage=None if control else 'sql-execute',
+                             sqlstate=None, vendor=None, readback=None)
     if cases.keys() != METHODS.keys():
         raise ValueError('Windows 삽입 오류 누락')
-    return dict(evidence='hosted-windows-x64', run=record['run'], exit_code=job['maven_exit'],
+    return dict(evidence='archived-windows-x64', run=record['run'], attempt=record['attempt'],
+                commit=pins['line43']['commit'], zip_sha256=job['zip_sha256'], exit_code=job['maven_exit'],
                 projects={name: projects[name] for name in PROJECTS}, cases=cases)
 
 
@@ -83,7 +88,7 @@ def insert_marker(case, method, status):
     return dict(sqlstate=None if match[2] == '-' else match[2], vendor=vendor)
 
 
-def sql_report(xml, exit_code):
+def sql_report(xml, exit_code, *, replay=False):
     suite = ET.fromstring(xml)
     props = {p.get('name'): p.get('value', '') for p in suite.iterfind('properties/property')}
     if (suite.tag != 'testsuite' or suite.get('name') != SUITE or suite.get('flakes', '0') != '0'
@@ -97,7 +102,14 @@ def sql_report(xml, exit_code):
                 or len(outcomes) > 1 or (outcomes and outcomes[0] not in ('failure', 'error', 'skipped'))):
             raise ValueError('사례·상태·재시도 불일치')
         status = outcomes[0] if outcomes else 'passed'
-        cases[method] = dict(status=status, insert=insert_marker(case, method, status))
+        markers = [line for node in case.iterfind('system-err') for line in (node.text or '').splitlines()
+                   if 'EGOV_READBACK' in line]
+        if markers and (status != 'passed' or markers != ['EGOV_READBACK ' + method]):
+            raise ValueError('조회 단언 표식·사례 불일치')
+        if replay and status == 'passed' and not markers:
+            raise ValueError('조회 단언 근거 누락')
+        cases[method] = dict(status=status, insert=insert_marker(case, method, status),
+                             readback='8/8' if markers else None)
     counts = {field: sum(c['status'] == status for c in cases.values())
               for field, status in [('errors', 'error'), ('failures', 'failure'), ('skipped', 'skipped')]}
     if (cases.keys() != METHODS.keys() or suite.get('tests') != str(len(cases))
@@ -106,7 +118,15 @@ def sql_report(xml, exit_code):
         raise ValueError('삽입 사례·Maven 종료·XML 집계 불일치')
     system = props.get('os.name', '')
     os_name = 'Windows' if system.startswith('Windows ') else 'Linux' if system == 'Linux' else 'other'
-    return dict(os=os_name, exit_code=exit_code, cases=cases)
+    result = dict(os=os_name, exit_code=exit_code, cases=cases)
+    if replay:
+        expected = {'file.encoding': 'UTF-8', 'user.language': 'en', 'user.country': 'US',
+                    'user.timezone': 'Asia/Seoul', 'os.arch': 'amd64' if os_name == 'Windows' else 'aarch64'}
+        if (any(props.get(key) != value for key, value in expected.items())
+                or not re.fullmatch(r'1\.8\.0_[0-9]+', props['java.version'])):
+            raise ValueError('선별 시험 JVM 설정 불일치')
+        result['jdk'] = props['java.version']
+    return result
 
 
 RUN = r'''
@@ -136,12 +156,46 @@ exit "$status"
 '''
 
 
+def replay_source(work, label, duplicate):
+    if label == 'diagnostic':
+        subprocess.run(['git', '-c', 'core.autocrlf=false', 'apply', '--whitespace=error',
+                        Path(__file__).with_name('windows-sql.patch')],
+                       cwd=work, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(work.parent)},
+                       check=True, stderr=subprocess.DEVNULL)
+    source = (work / JAVA).read_bytes()
+    # 두 사본 모두 원래 단언을 유지하고 HSQL의 빈 문자열·센티널과 미지정 네 열까지 대조한다.
+    check = b'        checkResult(vo, resultVO);'
+    nullable = b'        //assertNull(resultVO.getComm());'
+    if source.count(check) != 1 or source.count(nullable) != 1:
+        raise ValueError('조회 단언 위치 불일치')
+    source = source.replace(check, check + b'\n        System.err.println("EGOV_READBACK testParameterMapInsert");')
+    source = source.replace(nullable, check +
+                            b'\n        System.err.println("EGOV_READBACK testParameterMapInsertWithNullValue");')
+    if duplicate:
+        source, n = re.subn(rb'(?m)^ +empMapper\.insertEmp\([^\n]+;\n', rb'\g<0>\g<0>', source)
+        if n != (2 if label == 'baseline' else 1):
+            raise ValueError('음성 대조 호출 수 불일치')
+    return source
+
+
+def comparison(runs, system, duplicate):
+    if any(run['os'] != system for run in runs.values()) or runs['baseline']['jdk'] != runs['diagnostic']['jdk']:
+        raise ValueError('격리 OS·JDK 불일치')
+    if any(case['insert'] for case in runs['baseline']['cases'].values()):
+        raise ValueError('계측 전 진단 표식 발견')
+    if duplicate and any(not case['insert'] or case['insert']['vendor'] is None
+                         for case in runs['diagnostic']['cases'].values()):
+        raise ValueError('음성 대조 진단 누락')
+    evidence = 'local-linux-arm64' if system == 'Linux' else 'native-windows-x64'
+    return dict(evidence=evidence, commit=COMMIT, duplicate=duplicate, runs=runs)
+
+
 def compare(duplicate):
     build = ROOT / 'build'
     image = (build / 'phase9/12/line43-arm64.iid').read_text().strip()
     if not os.getuid() or not os.getgid() or not re.fullmatch('sha256:[a-f0-9]{64}', image):
         raise ValueError('일반 사용자와 로컬 이미지 필요')
-    parent = build / 'phase12/10'
+    parent = build / 'phase13/11'
     parent.mkdir(parents=True, exist_ok=True)
     runs = {}
     with tempfile.TemporaryDirectory(dir=parent) as directory:
@@ -162,25 +216,57 @@ def compare(duplicate):
         command.extend(['--entrypoint', '/usr/bin/env', image, '-i', '/bin/bash', '-c', RUN,
                         'bash', JAVA, DATA, SUITE, inputs])
         for label in ('baseline', 'diagnostic'):
-            if label == 'diagnostic':
-                subprocess.run(['git', 'apply', '--whitespace=error', Path(__file__).with_name('windows-sql.patch')],
-                               cwd=work, env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(parent)},
-                               check=True, stderr=subprocess.DEVNULL)
-            source = (work / JAVA).read_bytes()
-            if duplicate:
-                # 음성 대조만: 같은 트랜잭션에서 동일 호출을 한 번 더 해 실제 키 제약 오류를 관찰한다.
-                source, n = re.subn(rb'(?m)^ +empMapper\.insertEmp\([^\n]+;\n', rb'\g<0>\g<0>', source)
-                if n != (2 if label == 'baseline' else 1):
-                    raise ValueError('음성 대조 호출 수 불일치')
-            (work / 'test.java').write_bytes(source)
+            (work / 'test.java').write_bytes(replay_source(work, label, duplicate))
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            runs[label] = sql_report(result.stdout, result.returncode)
-            if runs[label]['os'] != 'Linux':
-                raise ValueError('격리 OS 불일치')
-    if duplicate and any(not case['insert'] or case['insert']['vendor'] is None
-                         for case in runs['diagnostic']['cases'].values()):
-        raise ValueError('음성 대조 진단 누락')
-    return dict(evidence='local-linux-arm64', commit=COMMIT, duplicate=duplicate, runs=runs)
+            runs[label] = sql_report(result.stdout, result.returncode, replay=True)
+    return comparison(runs, 'Linux', duplicate)
+
+
+def windows_compare():
+    if (sys.platform != 'win32' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'
+            or os.environ.get('RUNNER_ARCH') != 'X64' or os.environ.get('LINE') != 'line43'):
+        raise ValueError('Windows x64 line43 전용')
+    base = Path(os.environ['BASE']).resolve(strict=True)
+    cache = base / 'work/repo'
+    native.check_providers('line43', cache)
+    runs = {}
+    with tempfile.TemporaryDirectory(dir=base) as directory:
+        archive = Path(directory) / 'source.tar'
+        pin, files = repeat_build.archive_source('line43', base / 'objects.git', archive)
+        if pin['commit'] != COMMIT:
+            raise ValueError('원본 커밋 불일치')
+        for label in ('baseline', 'diagnostic'):
+            with tempfile.TemporaryDirectory(dir=base) as folder:
+                work = Path(folder)
+                source, repo, log = work / 's', work / 'r', work / 'maven.log'
+                repeat_build.extract(archive, source, files)
+                test = source / JAVA
+                test.write_bytes(replay_source(source, label, False))
+                shutil.copytree(cache, repo)
+                command = [str(base / 'maven/bin/mvn.cmd'), '-V', '-B', '-ntp', '-o', '-fae',
+                           '-Dstyle.color=never', '-s', native.SETTINGS, '-gs', native.SETTINGS,
+                           f'-Dmaven.repo.local={repo}', '-pl', ':' + DATA, '-am', '-Dtest=' + SUITE,
+                           '-Dsurefire.failIfNoSpecifiedTests=false', 'clean', 'test']
+                # SDK 컴파일러와 격리 확인 문구는 JSON 표준 출력에서 분리한다.
+                stdout = os.dup(1)
+                try:
+                    os.dup2(2, 1)
+                    code = native.windows.run(command, source, native.environment(work, source), log)
+                finally:
+                    os.dup2(stdout, 1)
+                    os.close(stdout)
+                module = source / 'Persistence' / DATA
+                for folder in ('src/test/resources', 'target/test-classes'):
+                    for name, digest in RESOURCES.items():
+                        path = module / folder / 'META-INF' / name
+                        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                            raise ValueError('HSQL 입력 불일치')
+                report = module / f'target/surefire-reports/TEST-{SUITE}.xml'
+                if (list(source.glob('*/*/target/surefire-reports/TEST-*.xml')) != [report]
+                        or not re.search(r'^Apache Maven 3\.9\.16 ', read_log(log), re.M)):
+                    raise ValueError('선별 실행 근거 불일치')
+                runs[label] = sql_report(report.read_bytes(), code, replay=True)
+    return comparison(runs, 'Windows', False)
 
 
 def report_status(result):
@@ -234,6 +320,8 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--source', type=Path, help='기존 전체 시험 루트')
     mode.add_argument('--artifact', type=Path, help='보관한 Windows 4.3.2 진단 ZIP')
+    mode.add_argument('--control-artifact', type=Path, help='보관한 Windows 4.3.2 대조군 ZIP')
+    mode.add_argument('--windows-compare', action='store_true', help='격리한 호스팅 Windows 사본 두 개 비교')
     mode.add_argument('--sql-xml', type=Path, help='두 삽입만 선별한 Surefire XML')
     mode.add_argument('--compare', action='store_true', help='로컬 격리 사본에서 계측 전후 비교')
     parser.add_argument('--duplicate', action='store_true', help='양쪽에서 같은 삽입을 반복하는 별도 음성 대조')
@@ -245,14 +333,14 @@ def main(argv=None):
             or bool(args.source) != bool(args.log) or bool(args.source or args.sql_xml) != (args.exit_code is not None)):
         parser.error('실행별 입력 옵션을 확인하세요.')
     try:
-        if args.artifact:
-            result = hosted(args.artifact)
+        if args.artifact or args.control_artifact:
+            result = hosted(args.artifact or args.control_artifact, control=bool(args.control_artifact))
             status = report_status(result)
         elif args.sql_xml:
             result = sql_report(args.sql_xml.read_bytes(), args.exit_code)
             status = report_status(result)
-        elif args.compare:
-            result = compare(args.duplicate)
+        elif args.compare or args.windows_compare:
+            result = windows_compare() if args.windows_compare else compare(args.duplicate)
             status = max(map(report_status, result['runs'].values()))
         else:
             result = diagnose(args.source, args.kind, read_log(args.log), args.exit_code)
@@ -261,7 +349,8 @@ def main(argv=None):
                          sorted(result['handler_order']) != sorted(HANDLERS) or
                          not all(item.get('tag_bytes') for item in result['test_classes'].values()) or
                          result['source_after'].get('bytes', 0) <= 1_000_000 or result['source_after']['tag_bytes'])
-    except (OSError, ValueError, KeyError, TypeError, BadZipFile, subprocess.CalledProcessError, ET.ParseError) as error:
+    except (OSError, ValueError, KeyError, TypeError, BadZipFile, subprocess.CalledProcessError,
+            native.RunnerError, ET.ParseError) as error:
         print(f'실행 입력·로그·XML 대조 불가: {type(error).__name__}', file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False, indent=2))

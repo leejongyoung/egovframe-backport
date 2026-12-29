@@ -1,5 +1,30 @@
 # 19 · Beta-2 AI 연동 회귀
 
+## Phase 13 · Excel·MVC·AI·서비스 통합 판독
+
+같은 Beta-2 커밋의 **서로 다른 세 실행**을 [판독기](regression.py)로 연결했다. Phase 12에 보관한 Linux arm64·JDK 17 기록이며 새 Maven·Docker·호스팅 실행이 아니다. **원본 실패, HOLD**다.
+
+| 실행 ID | 시험 입력과 대상 결과 | 선행 포함 통과 / 기록 | Maven |
+| --- | --- | ---: | --- |
+| `selected-D91cfZ5r` | 원본 AI core 134/134, LangChain4j 57/57, Spring AI 60/60. 파일 `testIOUtils`의 `UnknownHostException` 뒤 Excel·MVC 생략 | 921/927 (오류 1, 건너뜀 5) | 실패 |
+| `selected-a6uCvdqG` | [파일 시험의 로컬 스트림 대조](../controls/beta-offline-io.patch). [Excel 65/65, MVC 212/212](../excel-mvc.md). AI 미선택 | 948/953 (건너뜀 5) | 성공 |
+| `services-SV09aNP7` | [네 POM의 시험 활성화](../beta-services/README.md). MongoDB 일반 3·반응형 1, Cassandra 5, Redis 28건 통과 | 200/200 (서비스만 37/37) | 성공 |
+
+저장소 루트에서 아래 순서로 실행한다. 원본·대조 XML은 실행 당시 `basedir`와 일치하는 경로에 둔다.
+
+```sh
+mkdir -p build/phase13/19
+mise exec python@3.12.16 -- python -B -m verification.runtime.ai-integrations.regression \
+  build/phase12/selected-D91cfZ5r build/phase12/selected-a6uCvdqG \
+  build/phase12/21/services-SV09aNP7 > build/phase13/19/regression.json
+```
+
+기본 `--git-dir build/phase5/runtime/objects.git`에서 선택한 프로젝트의 POM·`src`를 대조한다. 실행 중 바뀌는 Excel `testdata`는 제외한다. `runs` 안에서 `reactor_totals`는 해당 실행 전체, `targets`는 대상별 원본 선언과 XML의 `클래스#메서드` 결과다. `missing`은 미기록 ID로, 다른 실행의 결과로 채우지 않는다. AI의 가상 모델·메모리 저장소와 별도 서비스의 임시 DB 데이터는 공유하지 않는다. `services.network`는 실행 전후 서버·이미지 ID, 격리망·포트 미게시와 정리 표식을 대조한 결과다. 전 구간 감시나 외부 AI 연동 실증이 아니다.
+
+**실측 종료 1**은 Maven 실패·대상 누락·미통과 또는 파일 입력 시험 미통과다. 2는 근거 불일치·판독 오류, 0은 각 실행의 해당 범위만 통과했다는 뜻이다. 합산 통과율이나 전체 원본 성공으로 해석하지 않는다.
+
+## Phase 12 · AI 연동 두 모듈 비교
+
 2026-12-29 KST · **HOLD**. [Beta-2 고정 소스](https://github.com/eGovFramework/egovframe-runtime/tree/617153f5854ed707b93a3783f2b95743035460b1/AI)의 두 연동 모듈을 대상으로, 기존 Phase 8 기준 XML과 [Phase 11 Linux arm64 기본 대조군](../beta-services/README.md)의 XML을 다시 판독했다. 새 Maven·호스팅 실행이 아니다.
 
 | 모듈 | 클래스 | 기준 통과 | 대조 통과 | 누락·결과 차이 |

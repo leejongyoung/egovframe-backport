@@ -1,8 +1,15 @@
+package org.egovframe.rte.fdl.filehandling;
+
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 
 import org.apache.commons.vfs2.FileName;
+import org.apache.commons.vfs2.FileObject;
+import org.apache.commons.vfs2.Selectors;
+import org.apache.commons.vfs2.UserAuthenticator;
+import org.apache.commons.vfs2.impl.DefaultFileSystemConfigBuilder;
 import org.apache.commons.vfs2.provider.local.WindowsFileNameParser;
-import org.egovframe.rte.fdl.filehandling.FilehandlingServiceTest;
 import org.junit.runner.JUnitCore;
 import org.junit.runner.Request;
 import org.junit.runner.Result;
@@ -10,8 +17,15 @@ import org.junit.runner.Result;
 import static org.junit.Assert.*;
 
 class VfsControl {
+    private static final String ARM = System.getProperty("vfs.arm");
+    private static final File TARGET = new File("testfolder/file1.txt").getAbsoluteFile();
+
+    private static void mark(String stage) {
+        System.err.println("EGOV_VFS " + ARM + " " + stage);
+    }
+
     // 이름만 해석한다. Linux 파일 시스템에 Windows 경로를 열지 않는다.
-    private static void driveNames() throws Exception {
+    private static void driveNames() throws IOException {
         WindowsFileNameParser parser = new WindowsFileNameParser();
         String tail = "/work%20dir/testfolder/file1.txt";
         FileName c = parser.parseUri(null, null, "file:///C:" + tail);
@@ -21,30 +35,64 @@ class VfsControl {
         assertNotEquals(c.getRootURI(), d.getRootURI());
         assertNotEquals(c.getURI(), d.getURI());
         for (FileName name : new FileName[] { c, d }) {
-            FileName restored = parser.parseUri(null, null, name.getURI());
-            assertEquals(name.getRootURI(), restored.getRootURI());
-            assertEquals(name.getPath(), restored.getPath());
-            assertEquals(name.getURI(), restored.getURI());
+            String absolute = (name == c ? "C:" : "D:") + "\\work dir\\testfolder\\file1.txt";
+            assertTrue(parser.isAbsoluteName(absolute));
+            for (String input : new String[] { absolute, name.getURI() }) {
+                FileName restored = parser.parseUri(null, name, input);
+                assertEquals(name.getRootURI(), restored.getRootURI());
+                assertEquals(name.getPath(), restored.getPath());
+                assertEquals(name.getURI(), restored.getURI());
+            }
         }
     }
 
-    public static void main(String[] args) throws Exception {
+    static String input(FileName name) throws IOException {
+        assertEquals("1.8", System.getProperty("java.specification.version"));
+        assertEquals("file", name.getScheme());
+        assertFalse(TARGET.exists());
         driveNames();
-        File target = new File("testfolder/file1.txt");
-        assertFalse(target.exists());
-        Result result = new JUnitCore().run(Request.method(FilehandlingServiceTest.class, "testUserAuthentication"));
-        assertEquals(1, result.getRunCount());
-        assertEquals(0, result.getIgnoreCount());
-        assertEquals(0, result.getAssumptionFailureCount());
-        if (!result.wasSuccessful()) {
-            Throwable failure = result.getFailures().get(0).getException();
-            if (result.getFailureCount() == 1 && failure instanceof AssertionError
-                    && "missing authenticator".equals(failure.getMessage()) && target.isFile()) {
-                System.exit(3);
-            }
-            System.err.println(failure.getClass().getName());
-            System.exit(1);
+        String input;
+        switch (ARM) {
+            case "path": input = name.getPath(); break;
+            case "absolute": input = TARGET.getAbsolutePath(); break;
+            case "uri": input = name.getURI(); break;
+            default: throw new IllegalArgumentException();
         }
-        assertTrue(target.isFile());
+        mark("resolve");
+        return input;
+    }
+
+    static void beforeCreate(FileObject file, FileObject fo) throws IOException {
+        mark("name");
+        assertEquals(file.getName().getRootURI(), fo.getName().getRootURI());
+        assertEquals(file.getName().getURI(), fo.getName().getURI());
+        assertFalse(fo.exists());
+        mark("create");
+    }
+
+    static void afterCreate(FileObject fo, UserAuthenticator auth) throws IOException {
+        mark("identity");
+        assertTrue(fo.isFile());
+        assertTrue(TARGET.isFile());
+        // LocalFileSystem은 사본 대신 실제로 연 로컬 파일을 돌려준다.
+        File backing = fo.getFileSystem().replicateFile(fo, Selectors.SELECT_SELF);
+        assertTrue(Files.isSameFile(TARGET.toPath(), backing.toPath()));
+        mark("authenticator");
+        UserAuthenticator resolved = DefaultFileSystemConfigBuilder.getInstance()
+                .getUserAuthenticator(fo.getFileSystem().getFileSystemOptions());
+        if (resolved != auth) {
+            mark(resolved == null ? "missing" : "different");
+            fail("authenticator not retained");
+        }
+        mark("passed");
+    }
+
+    public static void main(String[] args) throws Exception {
+        Result result = new JUnitCore().run(Request.method(FilehandlingServiceTest.class, "testUserAuthentication"));
+        if (result.getRunCount() != 1 || result.getIgnoreCount() != 0 || result.getAssumptionFailureCount() != 0
+                || result.getFailureCount() > 1) {
+            System.exit(2);
+        }
+        System.exit(result.wasSuccessful() ? 0 : 1);
     }
 }

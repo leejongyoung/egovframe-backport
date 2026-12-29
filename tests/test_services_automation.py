@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from verification.runtime.services.automation import OUTPUT, class_hashes, lifecycle
-from verification.runtime.services.repeat import changes
+from verification.runtime.services.repeat import WINDOWS, case_inventory, changes
 
 
 class ServicesAutomationTest(unittest.TestCase):
@@ -23,16 +23,48 @@ class ServicesAutomationTest(unittest.TestCase):
         (self.root / 'network.before').write_text(before)
         (self.root / 'network.after').write_text(after)
         (self.root / 'cleaned').write_text(prefix + '\n')
+        removed = [' '.join(row.split()[:2]) for row in reversed(rows)]
+        (self.root / 'cleanup.removed').write_text('\n'.join(removed) + '\n')
 
     def test_archived_run_does_not_supply_fresh_cleanup_evidence(self):
-        self.assertIsNone(lifecycle(self.root))
+        with TemporaryDirectory() as tmp:
+            legacy = Path(tmp)
+            self.assertIsNone(lifecycle(legacy))
+            with self.assertRaises(FileNotFoundError):
+                lifecycle(legacy, required=True)
         with self.assertRaises(FileNotFoundError):
-            lifecycle(self.root, required=True)
+            lifecycle(self.root)
         self.snapshots()
-        self.assertEqual('2' * 64, lifecycle(self.root)['containers']['mongodb'])
+        check = lifecycle(self.root)
+        self.assertEqual('2' * 64, check['containers']['mongodb'])
+        self.assertEqual(['cassandra', 'redis', 'mongodb', 'mysql', 'holder'], check['removal_order'])
         (self.root / 'cleaned').write_text('egov43-' + 'b' * 24 + '\n')
         with self.assertRaises(ValueError):
             lifecycle(self.root)
+
+    def test_cleanup_must_match_exact_ids_once_in_reverse_order(self):
+        self.snapshots()
+        receipt = self.root / 'cleanup.removed'
+        rows = receipt.read_text().splitlines(keepends=True)
+        for changed in (rows[1:], rows[::-1], rows + rows[:1], [rows[0].replace('4' * 64, 'f' * 64), *rows[1:]]):
+            receipt.write_text(''.join(changed))
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, '정리 순서'):
+                lifecycle(self.root)
+
+    def test_windows_skips_require_exact_ids_linux_and_assumption_evidence(self):
+        cases = dict.fromkeys(WINDOWS, 'skipped')
+        linux = {'os.name': 'Linux'}
+        self.assertTrue(case_inventory(cases, linux, WINDOWS)['windows_only_skips'])
+        self.assertFalse(case_inventory(cases, linux, set())['windows_only_skips'])
+        self.assertFalse(case_inventory(cases, {'os.name': 'Windows'}, WINDOWS)['windows_only_skips'])
+        cases.pop(next(iter(WINDOWS)))
+        cases['other:Test#skipped'] = 'skipped'
+        self.assertFalse(case_inventory(cases, linux, cases.keys())['windows_only_skips'])
+
+    def test_case_count_cannot_substitute_for_the_default_inventory(self):
+        cases = {f'm:Test#case[{i}]': 'passed' for i in range(1957)}
+        data = case_inventory(cases, {'os.name': 'Linux'}, set())
+        self.assertFalse(data['full_inventory'])
 
     def test_rejects_isolation_drift_even_if_maven_passed(self):
         for options in ({'mode': 'container:' + 'f' * 64}, {'binding': 'bound'},

@@ -230,6 +230,20 @@ class ReadmeTrialTests(unittest.TestCase):
             with self.subTest(size=len(patch)), self.assertRaisesRegex(ValueError, '루트 README'):
                 readme_trial.expected_example(self.original, patch)
 
+    def test_pr_fields_keep_markdown_without_copying_private_section_labels(self):
+        raw = (catalog.ROOT / publication.PR).read_bytes()
+        fields = readme_trial.pr_fields(raw)
+        self.assertNotIn('\n', fields['title'])
+        self.assertTrue(fields['body'].startswith('## 수정 사유'))
+        self.assertIn(f'({briefs.RUNTIME}/issues/503)', fields['body'])
+        self.assertEqual(f"# PR 제목\n\n{fields['title']}\n\n# PR 본문\n\n{fields['body']}".encode(), raw)
+
+    def test_public_link_policy_alone_cannot_detect_a_changed_pr_claim(self):
+        original = (catalog.ROOT / publication.PR).read_bytes()
+        for changed in (original + b'\nCloses #503\n', original.replace(b'\n', b'\r\n')):
+            with self.subTest(size=len(changed)), self.assertRaisesRegex(ValueError, 'PR 문안.*SHA-256'):
+                readme_trial.pr_fields(changed)
+
     def test_same_file_substituted_link_rejected(self):
         changed = self.patch.replace(b'-sources.jar', b'-tests.jar')
         with self.assertRaisesRegex(ValueError, '패치'):
