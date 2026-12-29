@@ -1,31 +1,30 @@
 name: Native runtime tests
 
 on:
-  workflow_dispatch:
   push:
-    branches: [verify/phase10-native-runners, verify/phase11-runtime-controls]
+    branches: [verify/phase11-runtime-controls]
 
 permissions:
   contents: read
 
 jobs:
   runtime:
-    name: ${{ github.ref_name == 'verify/phase11-runtime-controls' && 'Control' || 'Original' }} / ${{ matrix.platform.system }} / ${{ matrix.profile.line }}
+    name: Diagnostic / ${{ matrix.platform.system }} / ${{ matrix.profile.line }}
     runs-on: ${{ matrix.platform.image }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        platform:
-          - {system: linux, image: ubuntu-24.04}
-          - {system: windows, image: windows-2025}
-          - {system: macos, image: macos-15-intel}
-        profile:
-          - {line: line43, java: '8'}
-          - {line: line51, java: '17'}
+        include:
+          - platform: {system: windows, image: windows-2025}
+            profile: {line: line43, java: '8'}
+          - platform: {system: windows, image: windows-2025}
+            profile: {line: line51, java: '17'}
+          - platform: {system: macos, image: macos-15-intel}
+            profile: {line: line51, java: '17'}
     env:
       LINE: ${{ matrix.profile.line }}
-      VARIANT: ${{ github.ref_name == 'verify/phase11-runtime-controls' && 'control' || 'original' }}
+      VARIANT: diagnostic
       PYTHONUTF8: '1'
     defaults:
       run:

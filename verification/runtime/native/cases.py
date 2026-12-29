@@ -46,6 +46,50 @@ def trace_fields(text, classname):
     return number, cause
 
 
+def diagnostics(source):
+    """오류 메시지·경로·SQL 대신 정해진 분류만 남긴다."""
+    groups = {
+        'org.egovframe.rte.psl.dataaccess.mybatis.ParameterMapTest': {
+            'object-or-privilege': 'user lacks privilege or object not found',
+            'unexpected-token': 'unexpected token',
+            'unexpected-end': 'unexpected end of statement',
+            'invalid-character': 'invalid character',
+            'type-mismatch': 'incompatible data types',
+            'parameter-not-set': 'parameter not set',
+            'parameter-index': 'invalid argument in jdbc call',
+            'invalid-conversion': 'invalid conversion',
+            'sql-prepare': 'preparestatement(',
+            'sql-bind': 'setparameters(',
+            'sql-execute': 'preparedstatement.execute',
+            'hsqldb-parse': 'org.hsqldb.parser',
+            'mapped-insert': 'insertempusingparametermap',
+        },
+        PACKAGE + '.FilehandlingServiceTest': {
+            'resolve': 'resolvefile(',
+            'relative': 'relative file name',
+            'create': 'createfile(',
+            'local-file': 'localfile',
+        },
+        'org.egovframe.rte.bat.item.DefaultItemGuidanceKeyTest': {
+            'invalid-path': 'invalidpathexception',
+            'filesystem-resource': 'filesystemresource.',
+            'drive-colon': 'illegal char <:>',
+        },
+    }
+    result = {}
+    for path in source.glob('*/*/target/surefire-reports/TEST-*.xml'):
+        probes = groups.get(path.name[5:-4])
+        if not probes:
+            continue
+        for case in ET.parse(path).iterfind('testcase'):
+            for outcome in case:
+                if outcome.tag not in ('failure', 'error'):
+                    continue
+                text = (outcome.get('message', '') + '\\n' + (outcome.text or '')).lower()
+                result[case.get('name')] = [key for key, pattern in probes.items() if pattern in text]
+    return result
+
+
 def collect(source: Path, line: str) -> dict:
     """한 번의 기본 시험에서 미통과 전부와 4.3.2 Windows 조건부 네 건을 보존한다."""
     if line not in ('line43', 'line51'):

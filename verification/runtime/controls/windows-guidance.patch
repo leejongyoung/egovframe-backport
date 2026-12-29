@@ -1,0 +1,11 @@
+diff --git a/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/item/DefaultItemGuidanceKeyTest.java b/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/item/DefaultItemGuidanceKeyTest.java
+--- a/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/item/DefaultItemGuidanceKeyTest.java
++++ b/Batch/org.egovframe.rte.bat.core/src/test/java/org/egovframe/rte/bat/item/DefaultItemGuidanceKeyTest.java
+@@ -41,5 +41,7 @@
+             new DefaultItemWriter<Object>().beforeStep(stepExecution(jobParameters));
+             return null;
++        } catch (java.nio.file.InvalidPathException ex) {
++            throw ex;
+         } catch (RuntimeException e) {
+             return e.getMessage();
+         }

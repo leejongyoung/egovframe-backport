@@ -18,6 +18,11 @@ from . import cases, linux, macos, windows
 SETTINGS = str(Path(__file__).resolve().parents[2] / 'web-sample/settings.xml')
 PLATFORMS = {'linux': linux, 'darwin': macos, 'win32': windows}
 PATCHES = {'line43': ('security-xsd', 'file-home', 'offline-io'), 'line51': ('beta-offline-io',)}
+DIAGNOSTICS = {
+    ('line43', 'win32'): (),  # 같은 입력에서 SQL·파일 오류 분류만 확장한다.
+    ('line51', 'win32'): ('windows-retry', 'windows-guidance'),
+    ('line51', 'darwin'): ('macos-reactive', 'macos-logging', 'macos-excel'),
+}
 PROVIDERS = {
     'line43': 'org.apache.maven.surefire:surefire-junit4:3.5.2',
     'line51': 'org.apache.maven.surefire:surefire-junit-platform:3.6.0',
@@ -146,11 +151,14 @@ def summarize(result, data):
     result['status'] = 'maven-failure' if red else 'success'
 
 
-def apply_controls(source, line):
+def apply_controls(source, line, *, diagnostic_platform=None):
     """원본 캐시를 준비한 뒤 일회용 사본의 시험 입력만 교체한다."""
     digests = {}
     env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(source.parent))
-    for name in PATCHES[line]:
+    names = PATCHES[line]
+    if diagnostic_platform is not None:
+        names += DIAGNOSTICS[line, diagnostic_platform]
+    for name in names:
         patch = Path(__file__).resolve().parents[1] / 'controls' / f'{name}.patch'
         data = patch.read_bytes().replace(b'\r\n', b'\n')
         subprocess.run(['git', '-c', 'core.autocrlf=false', 'apply', '--whitespace=error', '-'],
@@ -196,10 +204,11 @@ def execute(args, result):
         raise RunnerError('provider-download')
     check_providers(line, repo)
 
-    control = args.variant == 'control'
+    control = args.variant != 'original'
+    diagnostic = args.variant == 'diagnostic'
     if control:
         result['stage'] = 'controls'
-        patches = apply_controls(source, line)
+        patches = apply_controls(source, line, diagnostic_platform=sys.platform if diagnostic else None)
     result['stage'] = 'test'
     log = work / 'test.log'
     result['exit_code'] = platform.run([*command, '-o', '-fae', 'clean', 'test'], source,
@@ -213,6 +222,8 @@ def execute(args, result):
     if control:
         evidence = cases.collect(source, line)
         evidence['patches'] = patches
+        if diagnostic:
+            evidence['diagnostic'] = cases.diagnostics(source)
         (work / 'cases.json').write_text(json.dumps(evidence, separators=(',', ':')) + '\n', encoding='utf-8')
     summarize(result, data)
 
@@ -220,7 +231,7 @@ def execute(args, result):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--line', choices=PROVIDERS, required=True)
-    parser.add_argument('--variant', choices=('original', 'control'), default='original')
+    parser.add_argument('--variant', choices=('original', 'control', 'diagnostic'), default='original')
     for name in ('source', 'maven', 'work'):
         parser.add_argument('--' + name, type=Path, required=True)
     args = parser.parse_args(argv)
