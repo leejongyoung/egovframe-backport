@@ -1,0 +1,5 @@
+// 배포판의 시작 스크립트가 아니라 실제 빌드 JVM에서 확인한다.
+if (gradle.gradleVersion != '9.9.4' || JavaVersion.current() != JavaVersion.VERSION_17) {
+    throw new GradleException("Gradle 9.9.4 / JDK 17 필요: Gradle ${gradle.gradleVersion} / ${System.getProperty('java.version')}")
+}
+println "Gradle ${gradle.gradleVersion} / 빌드 JVM ${System.getProperty('java.version')}"

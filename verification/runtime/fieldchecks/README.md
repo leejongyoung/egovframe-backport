@@ -1,19 +1,30 @@
-# FieldChecks 단독 컴파일과 MVC 상속 확인
+# FieldChecks 선언·의존성 대조와 MVC 상속 확인
 
-2026-12-29 KST, `javac 1.8.0_514`에서 **센터 소스 5개 → 클래스 5개**를 만들고 이 결과로 4.3.2 MVC의 `RteFieldChecks.java`와 `RteGenericValidator.java`를 수정 없이 컴파일했다. 보조 소스 4개와 외부 JAR 4개를 하나씩 뺀 8회 모두 해당 이름 또는 패키지를 찾지 못했다. MVC 컴파일에서만 추가한 SLF4J API를 뺀 1회도 같은 방식으로 실패했다. 이 결과는 [Git 모듈만 사용하는 원본 빌드 실패](../line43.md)를 바꾸지 않는다.
+2026-12-29 KST, `javac 1.8.0_514`에서 **센터 기본 JAR, 전체 소스 조립본, 소스 5개 단독 컴파일본**의 `FieldChecks` 공개·보호 선언 25개와 참조 심벌 92개가 일치했다. [조립본의 클래스 바이트는 센터와 다르다](../recovery/README.md). 세 경우 모두 4.3.2 원본 `RteFieldChecks.java`와 `RteGenericValidator.java`를 수정 없이 컴파일했다.
+
+| MVC에 넣은 validation | 판정 |
+|---|---|
+| 없음 · 나머지 의존성은 유지 | 컴파일 실패. `RteFieldChecks.java` 21행에서 패키지 누락, 43행에서 상위 클래스 `FieldChecks` 누락 |
+| 센터 0.9 기본 JAR | 컴파일 성공. 상위 생성자와 `extractValue`, `rejectValue` 참조 확인 |
+| [전체 소스 조립 JAR](../recovery/README.md) | 컴파일 성공. `RteFieldChecks` 선언·참조가 센터 사용 시와 일치 |
+| 센터 소스 5개 → 클래스 5개 | 컴파일 성공. `RteFieldChecks` 선언·참조가 센터 사용 시와 일치 |
+
+첫 행은 누락을 따로 확인한 컴파일 대조군이다. **[Git 모듈만 사용하는 원본 빌드 실패](../line43.md)는 그대로다.** 보조 소스 4개와 외부 JAR 4개를 하나씩 뺀 기존 단독 컴파일 대조 8회와 MVC의 SLF4J API를 뺀 1회도 모두 해당 이름 또는 패키지를 찾지 못했다.
 
 ## 재현
 
-저장소 루트, Python 3.12, JDK 8, Bash 기준이다. `runtime`은 [공식 실행환경 저장소](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9)를 해당 커밋으로 풀어 둔 디렉터리다. 두 MVC 파일은 SHA-256으로 확인하므로 줄바꿈도 바꾸지 않는다.
+저장소 루트, Python 3.12, JDK 8, Bash 기준이다. `runtime`은 [공식 실행환경 저장소](https://github.com/eGovFramework/egovframe-runtime/tree/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9)를 해당 커밋으로 풀어 둔 디렉터리다. 두 MVC 파일과 validation 모듈을 SHA-256으로 확인하므로 줄바꿈도 바꾸지 않는다. `--assembly`는 [조립기 실행](../recovery/README.md#입력과-실행)으로 얻은 `spring-modules-validation-0.9.jar`와 `receipt.json`이 함께 있는 디렉터리다. 두 파일과 Git 리소스, 센터 클래스 경로·버전 및 조립 의존성 기록을 [복원 도구](../../../tools/recovery43.py)의 기준으로 대조한다. 조립본이 없을 때 센터 JAR로 대체하지 않는다.
 
 ```bash
 export JAVA_HOME="$(python3 -m tools.jdks --home 8)"
-runtime=build/phase8/04/source43
-python3 -m verification.runtime.fieldchecks.check --runtime "$runtime" --fetch
-python3 -m verification.runtime.fieldchecks.check --runtime "$runtime"
+runtime=build/phase9/12/pristine43
+assembly=build/phase9/03
+python3 -m verification.runtime.fieldchecks.check --runtime "$runtime" --assembly "$assembly" --fetch
+python3 -m verification.runtime.fieldchecks.check --runtime "$runtime" --assembly "$assembly"
+python3 -m unittest verification.runtime.fieldchecks.test_check
 ```
 
-첫 명령은 누락된 파일만 내려받아 검증하고 컴파일한다. 둘째는 오프라인 재실행이다. 전용 캐시는 `build/phase9/02/repo/`이며 기존 파일의 해시가 다르면 덮어쓰지 않고 중단한다. Maven이나 `~/.m2`를 쓰지 않는다. `build/phase9/02/`의 임시 디렉터리에 지정한 Java 파일만 풀며, 각 대조는 빈 출력 디렉터리에서 시작한다. `-proc:none`, 빈 소스·확장·endorsed 경로와 명시한 클래스 경로만 사용한다. 기존 validation 클래스나 매니페스트 `Class-Path`가 있는 의존 JAR은 거부한다. 생성물과 임시 소스는 실행 후 삭제한다.
+`--fetch`만 누락된 센터 기본·소스 JAR과 컴파일 의존성을 받아 검증한다. 준비 후에는 이 옵션 없이 오프라인으로 실행한다. 전용 캐시는 `build/phase10/03/repo/`이며 기존 파일의 해시가 다르면 덮어쓰지 않고 중단한다. Maven이나 `~/.m2`를 쓰지 않는다. `build/phase10/03/`의 임시 디렉터리에 지정한 Java 파일만 풀며, 각 대조는 빈 출력 디렉터리에서 시작한다. `-proc:none`, 빈 소스·확장·endorsed 경로와 명시한 클래스 경로만 사용한다. 기존 validation 클래스나 매니페스트 `Class-Path`가 있는 의존 JAR은 거부한다. 생성물과 임시 소스는 실행 후 삭제한다.
 
 ## 어떤 입력이 필요했나
 
@@ -32,6 +43,16 @@ python3 -m verification.runtime.fieldchecks.check --runtime "$runtime"
 
 Spring은 [센터 체크섬](../../../artifacts/checksums.csv), Central 파일과 MVC 파일은 [검사 코드](check.py)의 SHA-256을 사용한다. `dependencies()`는 validation 단계의 네 `tools.cache.Pin`을 반환한다. 여기서 최소란 **이 좌표 조합과 컴파일 단계에서 하나씩 제외할 수 없다**는 뜻이다. 대체 라이브러리, 원 공급자의 의존성 버전 또는 실행 시 전이 의존성까지 확정한 것은 아니다.
 
+## 무엇이 일치해야 하나
+
+기준은 [센터 0.9 기본 JAR](https://maven.egovframe.go.kr/maven/org/egovframe/rte/spring-modules-validation/0.9/spring-modules-validation-0.9.jar)([원장](../../../artifacts/build-inputs.json) SHA-256 `0a777ae009f79810998f9ea98e1cef662c6e3625fc595874a5e6a532c6acac9e`)이다. 단독 컴파일도 조립본의 다섯 클래스와 같은 `-source 1.3 -target 1.3`을 사용한다. 기본 타깃이 달라지면 문자열 연결 등에서 컴파일러가 생성하는 참조도 달라지기 때문이다.
+
+`javap -protected -constants -s -verbose`로 다섯 클래스 각각을 대조한다.
+
+- 클래스·인터페이스 선언, 공개·보호 멤버의 접근 범위, 정적 여부, 상수 값, 인수 순서와 반환형을 포함한 선언 및 JVM 서술자를 비교한다. `FieldChecks`의 25개는 상수 3개, 생성자 1개, 메서드 21개다.
+- 상수 풀의 `Class`, `Fieldref`, `Methodref`, `InterfaceMethodref`를 참조하는 클래스별로 구분하고 종류와 대상 이름, 멤버의 JVM 서술자를 비교한다. 92개는 JDK·자기 클래스 참조도 포함한 고유 심벌 수이지 라이브러리 수나 호출 횟수가 아니다.
+- 순번·출력 순서와 무관하게 빠지거나 추가된 항목이 있으면 실패한다. 선언 수가 같아도 상수 값이 바뀌거나 의존 메서드의 오버로드가 달라지면 통과하지 않는다.
+
 ## MVC가 실제로 요구하는 선언
 
 [원본 RteFieldChecks](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Presentation/org.egovframe.rte.ptl.mvc/src/main/java/org/egovframe/rte/ptl/mvc/validation/RteFieldChecks.java)는 `FieldChecks`를 상속하고 12개 검증 메서드에서 아래 두 정적 메서드를 호출한다. 컴파일 뒤 `javap -protected`로 새 상위 클래스의 접근 범위·반환형·인수 순서도 확인한다.
@@ -41,4 +62,4 @@ protected static java.lang.String extractValue(java.lang.Object, org.apache.comm
 public static void rejectValue(org.springframework.validation.Errors, org.apache.commons.validator.Field, org.apache.commons.validator.ValidatorAction);
 ```
 
-검증 규칙 실행, 나머지 소스 컴파일, JAR 조립 및 배포본 바이트 일치는 이 실험의 판정 대상이 아니다. [원본 입력과 파서의 출처](../../../artifacts/validation-inputs.md)는 별도로 구분한다.
+상위 클래스의 기본 생성자와 위 두 호출은 컴파일된 `RteFieldChecks`의 실제 `Methodref`로도 확인한다. 이 검사는 검증 규칙을 실행하지 않는다. 같은 심벌이 같은 동작을 보장하지 않으며, 나머지 클래스의 API·실행 시 전이 의존성·배포본 바이트 일치는 판정 대상이 아니다. [원본 입력과 파서의 출처](../../../artifacts/validation-inputs.md)는 별도로 구분한다.

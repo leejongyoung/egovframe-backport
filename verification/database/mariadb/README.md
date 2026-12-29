@@ -20,6 +20,21 @@ bash verification/database/mariadb/run.sh \
 
 각 실행에서 MariaDB와 Connector/J 버전, `ServerDatabaseIT` **3건, 실패·오류·건너뜀 각 0건**을 확인한다. 이 수치는 기대값이다. 두 명령은 같은 Maven 출력 경로를 쓰므로 순서대로 실행한다.
 
+## 소켓 전용 트랜잭션·검색 검증
+
+저장소 루트에서 인자 없이 실행한다. Homebrew `mariadb@11.4`, Bash, Python 3.12만 있으면 된다. [전용 실행기](transactions.sh)는 임시 서버의 TCP 통신을 끄고(`--skip-networking`) 전용 유닉스 소켓으로만 접속한다. TCP 계정은 만들지 않는다.
+
+```sh
+bash verification/database/mariadb/transactions.sh
+```
+
+1. **전체 롤백** — [게시판 초기화 SQL](web.sql)의 확장 시험으로 한글·4바이트 문자 경계와 중복 키·길이 오류를 확인한다. `ROLLBACK` 뒤 새 연결에서 초기 글 한 건, 채번 115, 이력 0건을 대조한다.
+2. **문장 단위 취소와 부분 롤백** — [추가 SQL](transactions.sql)에서 `SAMPLE-00115`를 등록한다. 여러 행을 넣는 다음 문장의 두 번째 행이 중복이면 그 문장의 첫 행과 트리거 이력만 취소돼야 한다. 이후 [저장점](https://mariadb.com/docs/server/reference/sql-statements/transactions/savepoint)을 두고 초기 글 삭제·두 글 등록·채번 변경을 실행한다. `ROLLBACK TO SAVEPOINT` 뒤에는 초기 글과 115번 글, 채번 125, 등록 이력 한 건이 남아야 한다.
+3. **검색과 페이지 구분** — 저장점 복원 **전**에 `NULL`과 빈 본문을 구별하고 [게시판 검색 매퍼](https://github.com/eGovFramework/egovframe-web-sample/blob/6e2493d4854118c4e36887424a53c361cc6a77f5/src/main/resources/egovframework/sqlmap/example/mappers/EgovSample_Sample_SQL.xml)의 `LIKE '%' || … || '%'` 조건을 SQL로 대조한다. ID 검색은 3건, 제목 검색은 2건이다. 제목 검색어와 `LIMIT 1 OFFSET 1` 값을 바인딩하면 ID 내림차순 두 번째 결과는 `SAMPLE-00115`여야 한다.
+4. **커밋과 반복 읽기** — 115번 글 수정·삭제까지 커밋한 뒤 새 연결에서 초기 글과 채번 125, 등록·수정·삭제 이력 3건을 확인한다. 쓰기 전에 조회한 별도 `REPEATABLE READ` 연결에서는 여전히 채번 115·이력 0건이고, 읽기 트랜잭션 종료 뒤 같은 연결에서 125·3건으로 바뀌어야 한다.
+
+**실행 결과 · 2026-12-29** — MariaDB 11.4.14에서 위 명령이 종료 코드 0으로 통과했다. 임시 사본에서 마지막 커밋을 롤백으로 바꾸거나 읽기 격리 수준을 `READ COMMITTED`로 바꾼 대조는 각각 종료 코드 1로 실패했다. 서버 SQL만 확인하며 JDBC 3건이나 웹 시험 횟수에 합산하지 않는다.
+
 ## 5.1 개발본 게시판 검증
 
 앞의 `line51,mariadb` 명령으로 [Connector/J 3.5.11](../pom.xml)을 기본 Maven 저장소(`~/.m2/repository`)에 준비한다. [웹 게시판 실행 절차](../README.md#웹-게시판에서-서버-db-검증)에 따라 JDK 17·Tomcat 10.1·Chrome·Playwright와 개발본 WAR를 준비한 뒤 실행한다.
@@ -56,11 +71,11 @@ bash verification/database/mariadb/web.sh --extended bash -ec '
 ## 격리와 정리
 
 - 매번 `/tmp/egov-mariadb-*` 아래에 소유자 전용 디렉터리를 만들고 [시스템 테이블](https://mariadb.com/docs/server/clients-and-utilities/deployment-tools/mariadb-install-db)만 초기화한다. 데이터, 소켓, PID 파일, 서버 임시 파일은 이 디렉터리 안에 둔다. 초기화 도구·서버·관리 클라이언트 모두 `--no-defaults`와 별도 환경을 사용한다.
-- 서버는 `127.0.0.1`의 임시 포트만 사용한다. 현재 OS 사용자가 전용 유닉스 소켓으로 포트·InnoDB를 확인하고 `utf8mb4` DB와 임의의 시험 계정을 만든다. 포트 충돌 시 기존 서버로 전환하지 않는다. TCP 계정은 `127.0.0.1`에서만 접속하며 JDBC 전용 시험의 [권한](https://mariadb.com/docs/server/reference/sql-statements/account-management-sql-statements/grant)은 해당 DB의 `visit` 테이블에 대한 `CREATE`, `DROP`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`뿐이다.
+- JDBC·웹 시험에서만 `127.0.0.1`의 임시 포트를 사용한다. 현재 OS 사용자가 전용 유닉스 소켓으로 포트·InnoDB를 확인하고 `utf8mb4` DB와 임의의 시험 계정을 만든다. 포트 충돌 시 기존 서버로 전환하지 않는다. TCP 계정은 `127.0.0.1`에서만 접속하며 JDBC 전용 시험의 [권한](https://mariadb.com/docs/server/reference/sql-statements/account-management-sql-statements/grant)은 해당 DB의 `visit` 테이블에 대한 `CREATE`, `DROP`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`뿐이다.
 - 인자로 받은 명령은 셸에서 다시 해석하지 않는다. JDBC 전용 시험에서는 명령과 그 자식에만 `EGOV_DB_URL`(`jdbc:mariadb://127.0.0.1:<포트>/<DB>`), `EGOV_DB_USER`, `EGOV_DB_PASSWORD`(매회 난수 32바이트의 16진 표기)를 전달한다. 같은 OS 사용자의 프로세스를 격리하는 샌드박스가 아니다. 신뢰하는 명령만 사용하고 환경 변수·디버그 로그·원본 시험 XML은 공유하지 않는다.
 - 명령의 종료 코드를 반환하며 실패나 `HUP`·`INT`·`TERM`에도 직접 시작한 프로세스를 종료한 뒤 임시 디렉터리를 삭제한다. `SIGKILL`이나 전원 중단 시에는 자동 정리가 불가능하다. 잔여물이 있다면 소유자와 프로세스의 `--datadir`을 대조해 해당 임시 인스턴스만 종료하고 그 디렉터리만 삭제한다.
 
-## 트랜잭션 해석
+## 공통 JDBC 시험의 트랜잭션 해석
 
 [공통 시나리오](../src/test/java/org/egovframe/backport/JdbcScenarios.java)는 InnoDB 테이블에서 한글 CRUD, 중복 키 예외 뒤의 변경 취소, 독립 연결의 읽기를 확인한다. 중복 키 자체가 모든 변경을 취소하는 것은 아니다. 예외가 Spring 트랜잭션 경계를 벗어나면서 앞선 수정·추가도 롤백되어야 한다. 일반 `CREATE TABLE`과 `DROP TABLE`은 [암묵적 커밋](https://mariadb.com/docs/server/reference/sql-statements/transactions/sql-statements-that-cause-an-implicit-commit)을 일으키므로 시험 전후에 별도로 실행한다.
 

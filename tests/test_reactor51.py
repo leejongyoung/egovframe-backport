@@ -73,6 +73,37 @@ class Reactor51Test(unittest.TestCase):
         text = log(status='FAILURE') + '[ERROR] Failed on project sample-id: Could not resolve dependencies'
         self.assertEqual('environment-signal', self.sample(text)['classification'])
 
+    def test_failed_dependency_skips_a_module_but_keeps_the_next_test_result(self):
+        modules = {**self.modules, 'blocked': self.xml.parent / 'blocked', 'other': self.xml.parent / 'other'}
+        target = modules['other'] / 'target/surefire-reports'
+        target.mkdir(parents=True)
+        self.xml = target / self.xml.name
+        body = self.suite([''])
+        text = f'''[INFO] {ROOT} [pom]
+[INFO] sample [jar]
+[INFO] blocked [jar]
+[INFO] other [jar]
+[INFO] Building {ROOT} 5.1.0 [1/4]
+[INFO] --- clean:3.2.0:clean (default-clean) @ root ---
+[INFO] Building sample 5.1.0 [2/4]
+[INFO] --- clean:3.2.0:clean (default-clean) @ sample ---
+[INFO] Skipping blocked
+[INFO] Building other 5.1.0 [3/4]
+[INFO] --- clean:3.2.0:clean (default-clean) @ other ---
+{body}
+[INFO] Reactor Summary for {ROOT} 5.1.0:
+[INFO] {ROOT} .... SUCCESS [ 1 s]
+[INFO] sample .... FAILURE [ 1 s]
+[INFO] blocked .... SKIPPED
+[INFO] other .... SUCCESS [ 1 s]
+[INFO] BUILD FAILURE'''
+        result = report(text.splitlines(), modules)
+        self.assertEqual('FAILURE', result['build'])
+        self.assertEqual('reactor-skipped', result['projects']['blocked']['classification'])
+        self.assertEqual(1, result['projects']['other']['passed'])
+        with self.assertRaisesRegex(ValueError, '빌드 순번'):
+            report(text.replace('[3/4]', '[4/4]').splitlines(), modules)
+
     def test_missing_stale_and_contradictory_reports(self):
         body = self.suite(['', '<skipped/>'], skipped=1)
         self.assertEqual('partial', self.sample(log(body))['classification'])

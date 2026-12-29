@@ -1,0 +1,33 @@
+--- a/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/FilehandlingServiceTest.java
++++ b/Foundation/org.egovframe.rte.fdl.filehandling/src/test/java/org/egovframe/rte/fdl/filehandling/FilehandlingServiceTest.java
+@@ -382,15 +382,18 @@
+     @Test
+     public void testCd() throws IOException {
+-        String path = "/Users/EGOV/";
+-        FileName foldername = EgovFileUtil.getFileObject(path).getName();
+-        EgovFileUtil.cd("");
+-
+-        String uri = EgovFileUtil.pwd().getURI();
+-        assertFalse(foldername.getURI().equals(uri));
+-
+-        EgovFileUtil.cd(path);
+-        uri = EgovFileUtil.pwd().getURI();
+-        LOGGER.debug("EgovFileUtil.pwd().getURI() : {}", uri);
+-        LOGGER.debug("foldername.getURI() : {}", foldername.getURI());
+-        assertEquals(foldername.getURI(), EgovFileUtil.pwd().getURI());
++        FileName home = EgovFileUtil.getFileObject(System.getProperty("user.home")).getName();
++        java.nio.file.Path folder = java.nio.file.Files.createTempDirectory("egov-cd-");
++        try {
++            String path = folder.toAbsolutePath().toString();
++            FileName target = EgovFileUtil.getFileObject(path).getName();
++            assertNotEquals(home.getURI(), target.getURI());
++            EgovFileUtil.cd(path);
++            assertEquals(target.getURI(), EgovFileUtil.pwd().getURI());
++
++            EgovFileUtil.cd("");
++            assertEquals(home.getURI(), EgovFileUtil.pwd().getURI());
++        } finally {
++            EgovFileUtil.cd(System.getProperty("user.dir"));
++            java.nio.file.Files.delete(folder);
++        }
+     }

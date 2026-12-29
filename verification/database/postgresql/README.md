@@ -1,6 +1,26 @@
 # 임시 PostgreSQL 17로 Spring JDBC와 웹 게시판 검증
 
-2026-12-29 기준. [Homebrew `postgresql@17`](https://formulae.brew.sh/formula/postgresql@17), Bash, Python 3 표준 라이브러리가 필요하다. `brew services`는 시작하지 않는다. [공통 실행 조건](../README.md)에 맞춰 저장소 루트에서 일반 사용자로 실행한다.
+2026-12-29 기준. 저장소 루트에서 일반 사용자로 실행한다. 트랜잭션 확장은 로컬 Docker만 쓰고, Spring JDBC와 웹 게시판은 [Homebrew `postgresql@17`](https://formulae.brew.sh/formula/postgresql@17), Bash, Python 3 표준 라이브러리와 [공통 실행 조건](../README.md)이 필요하다. `brew services`는 시작하지 않는다.
+
+## 트랜잭션 확장: 게시판 SQL 5건
+
+```sh
+bash verification/database/postgresql/transactions.sh
+```
+
+[실행기](transactions.sh)는 [R2DBC 시험](../../services/r2dbc/run.sh)과 같은 `postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94` 이미지가 로컬에 있어야 한다. 이미지를 내려받지 않는다. 외부 네트워크와 TCP 수신을 끄고 컨테이너의 `tmpfs`에 새 UTF-8 클러스터를 만든다. 호스트 디렉터리나 포트는 연결하지 않는다. 초기화 후 전용 DB 소유자 권한으로 내부 Unix 소켓만 사용한다. 종료 시 컨테이너와 데이터를 삭제한다.
+
+[게시판 스키마와 이력 트리거](web.sql)를 그대로 불러온 뒤 [시험 SQL](transactions.sql)을 실행한다. 별도 연결의 종료 코드와 조회값을 함께 확인한다. 기준은 다음 5건과 실행기 종료 코드 0이다.
+
+1. 한글 필드의 최대 길이, 중복 키(`23505`)와 길이 초과(`22001`)를 확인하고 초기 글 삭제와 채번 변경까지 `ROLLBACK`한다. 새 연결에 초기 글 한 건, 다음 번호 2만 남고 이력은 비어야 한다.
+2. 채번과 등록을 커밋하기 전 다른 연결의 일반 조회는 이전 상태를 읽고, 같은 채번 행의 `FOR UPDATE NOWAIT`는 `55P03`으로 거부돼야 한다.
+3. [원본 매퍼](https://github.com/eGovFramework/egovframe-web-sample/blob/6e2493d4854118c4e36887424a53c361cc6a77f5/src/main/resources/egovframework/sqlmap/example/mappers/EgovSample_Sample_SQL.xml)의 제목 검색식 `LIKE '%' || 검색어 || '%'`, 번호 내림차순과 `LIMIT`·`OFFSET`을 준비된 SQL로 실행한다. 제목이 다른 글을 제외하고 두 페이지의 ID를 대조한다.
+4. [저장점](https://www.postgresql.org/docs/17/sql-rollback-to.html) 이후의 임시 수정·등록과 이력만 취소한다. 바깥 트랜잭션을 커밋하고 재접속해 등록한 글과 이력 각 한 건, 다음 번호 12를 확인한다.
+5. [REPEATABLE READ](https://www.postgresql.org/docs/17/transaction-iso.html#XACT-REPEATABLE-READ)에서 첫 조회 뒤 다른 연결이 수정·커밋한다. 기존 트랜잭션에서는 수정 전 값, 종료 후에는 수정한 값이 보여야 한다. 글을 삭제한 뒤 새 연결에서 등록 → 수정 → 삭제 이력과 최종 상태를 대조한다.
+
+**2026-12-29 실행 결과: PostgreSQL 17.6에서 5/5 통과.** Alpine 이미지의 `initdb`에서 시스템 로캘을 찾지 못했다는 경고가 있었다. `C` 로캘에서 한글 값과 ID 순서를 확인했으며 한국어 사전순은 판정하지 않는다. PostgreSQL과 [psql](https://www.postgresql.org/docs/17/app-psql.html)의 SQL 동작에 한정한 결과다. Java·MyBatis나 웹 앱을 실행하지 않으며 아래 JDBC·브라우저 통과 건수에 합산하지 않는다.
+
+## Spring JDBC
 
 ```sh
 # JDK 8
@@ -55,7 +75,7 @@ bash verification/database/postgresql/web.sh --extended bash -ec '
 - 명령이 끝나면 성공·실패에 관계없이 [빠른 종료](https://www.postgresql.org/docs/17/app-pg-ctl.html)로 열린 트랜잭션을 롤백하고 데이터와 서버 로그를 삭제한다. 정상 정리 시 명령의 종료 코드를 돌려준다. `HUP`·`INT`·`TERM`도 정리를 시도한다. `SIGKILL`이나 전원 차단 때는 보장하지 않는다.
 - 서버 종료 확인이 실패하면 비정상 종료하고 해당 경로를 남긴다. 이때 **이번 실행의 경로만** `work`에 지정해 `"$(brew --prefix postgresql@17)/bin/pg_ctl" -D "$work/data" status`로 확인한다. 실행 중이면 같은 `-D`로 `-m fast -w stop` 후 종료를 확인하고 그 디렉터리만 삭제한다. 기존 서비스나 포트 기준으로 프로세스를 종료하지 않는다.
 
-## PostgreSQL에서 볼 동작
+## Spring JDBC에서 볼 동작
 
 [공통 SQL](../src/test/java/org/egovframe/backport/JdbcScenarios.java)은 연결마다 사라지는 임시 테이블 대신 새 DB의 일반 테이블 `visit`을 사용한다. `integer primary key`에 번호를 직접 넣는다. PostgreSQL의 `serial`이나 `identity`에서 쓰는 시퀀스의 증가분은 트랜잭션을 취소해도 되돌아가지 않으므로 번호의 연속성은 판정하지 않는다.
 

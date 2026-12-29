@@ -8,12 +8,19 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urldefrag
 
-from . import advisory_evidence, catalog, review_queue, reviews
+from . import advisory_evidence, catalog, provenance, review_queue, reviews
 
 FIELDS = ('cve', 'line', 'project', 'state', 'remaining', 'check', 'reason', 'decision_source',
-          'source_relation', 'advisory', 'runtime_source', 'bom_source', 'coordinates')
-REFRESH_FIELDS = ('comparison', 'differences', 'limited', 'revisions', 'history_problem', 'recheck',
+          'source_relation', 'advisory', 'runtime_source', 'bom_source', 'coordinates',
+          'severity', 'role', 'condition', 'range', 'fixes', 'oss_fixes', 'fix_evidence',
+          'independent_review', 'history_problem')
+REFRESH_FIELDS = ('comparison', 'differences', 'limited', 'revisions', 'recheck',
                   'input_sha256', 'previous_sha256')
+SUMMARIES = {
+    'Spring Framework': {'43': 'framework-53', '51': 'framework-62'},
+    'Spring Security': {'43': 'security-5', '51': 'security-6'},
+    'Spring Integration': {'43': 'integration-5', '51': 'integration-6'},
+}
 REMAINING = {
     'pending': '계열별 사용 조건 대조 결과와 공개 출처 미기록 · 별도 검토자 대조 필요',
     'reviewing': '담당자 대조 마무리 · 별도 검토자가 근거와 결론을 원문에서 재확인',
@@ -31,6 +38,44 @@ def source_relation(source, advisory, runtime, bom):
         if document == urldefrag(url).url:
             return label
     return 'other'
+
+
+def summary_rows(path):
+    """Only candidate tables have a Spring advisory link in the first cell."""
+    with path.open(encoding='utf-8') as stream:
+        for number, text in enumerate(stream, 1):
+            if text.startswith('| [CVE-'):
+                cells = [cell.strip() for cell in text.strip().removesuffix('|').split('|')[1:]]
+                yield number, cells
+
+
+def fix_evidence(root, scope, notes):
+    evidence = {}
+    for project, names in SUMMARIES.items():
+        for line, suffix in catalog.LINES.items():
+            path = f'reviews/{names[suffix]}.md'
+            for number, cells in summary_rows(root / path):
+                cve = cells[0][1:].partition(']')[0]
+                key = cve, line
+                at = f'{path}:{number} {cve} {line}'
+                catalog.require(key in notes and scope[cve]['project'] == project,
+                                at, '수정판 근거의 제품·대상 계열 불일치')
+                catalog.require(key not in evidence, at, '수정판 근거 중복')
+                entry = scope[cve]
+                catalog.require(cells[0] == f"[{cve}]({entry['advisory']})", at, '공식 권고 URL 불일치')
+                catalog.require(len(cells) >= 4 and cells[-1], at, '호환성 확인 자료 누락')
+                interval, arrow, managed = cells[-3].rpartition(' → ')
+                if arrow:
+                    catalog.require(interval.replace('–', ' ~ ') == entry[f'range_{suffix}'],
+                                    at, '수정판 대상 범위 불일치')
+                catalog.require(entry[f'fixes_{suffix}'] == f'{managed} (enterprise)',
+                                at, '계열별 Enterprise 수정판 불일치')
+                catalog.require(cells[-2] and cells[-2] == entry['oss_fixes'], at, 'OSS 수정판 불일치')
+                evidence[key] = f'{path}#L{number}'
+    missing = notes.keys() - evidence.keys()
+    if missing:
+        raise ValueError(f'수정판 근거 {len(missing)}건 누락: {sorted(missing)[:3]}')
+    return evidence
 
 
 def references(path, scope):
@@ -70,10 +115,10 @@ def reference_status(current, previous, line, problem):
     if problem:
         actions.append(problem)
     return (status, json.dumps(changes, ensure_ascii=False) if changes else '', ', '.join(limited),
-            ', '.join(revisions), problem or '', ' · '.join(actions))
+            ', '.join(revisions), ' · '.join(actions))
 
 
-def coverage_rows(root, counts, *, source=None, previous=None):
+def coverage_rows(root, counts, *, source=None, previous=None, detailed=False):
     _, current, _ = catalog.load(root)
     notes = reviews.load_reviews(current, root)
     decisions = reviews.load_decisions(notes, root)
@@ -81,15 +126,19 @@ def coverage_rows(root, counts, *, source=None, previous=None):
         root, 'compatibility/runtime.csv', 'line tag java namespace project version source'.split())}
     boms = {(r['line'], r['artifact']): r['bom'] for _, r in catalog.table(
         root, 'compatibility/bom.csv', 'line project artifact version bom'.split())}
-    candidates = sorted(catalog.select(current, 'core'), key=lambda r: (r['project'], r['cve']))
-    if source is not None:
+    candidates = sorted(catalog.select(current, 'core'),
+                        key=lambda r: (r['project'], catalog.SEVERITIES.index(r['severity']), r['cve']))
+    if source is None and previous is not None:
+        raise ValueError('--previous를 지정하려면 --input이 필요합니다.')
+    # The phase 7 status report needs only the ledger and per-line state counts.
+    if detailed or source is not None:
         scope = {row['cve']: row for row in candidates}
-        digest, latest = references(source, scope)
-        prior_digest, prior = references(previous, scope) if previous is not None else ('', {})
+        evidence = fix_evidence(root, scope, notes)
         events = dict(reviews.history(root))
         revisions = reviews.revisions(current, notes, decisions, root)
-    elif previous is not None:
-        raise ValueError('--previous를 지정하려면 --input이 필요합니다.')
+    if source is not None:
+        digest, latest = references(source, scope)
+        prior_digest, prior = references(previous, scope) if previous is not None else ('', {})
     for values in review_queue.review_rows(candidates, notes, decisions):
         row = dict(zip(review_queue.FIELDS, values, strict=True))
         cve, line, project, state = row['cve'], row['line'], row['project'], row['state']
@@ -104,13 +153,19 @@ def coverage_rows(root, counts, *, source=None, previous=None):
         counts[line][state] += 1
         base = (cve, line, project, state, REMAINING[state], row['check'], row['reason'], row['source'],
                 relation, row['advisory'], pom, bom, coordinates)
-        if source is None:
+        if not detailed and source is None:
             yield base
+            continue
+        key = cve, line
+        problem = reviews.history_problem(decisions.get(key), revisions.get(key), events.get(key))
+        independent = 'recorded' if state == 'reviewed' and not problem else 'pending'
+        detail = (row['severity'], review_queue.ROLES[project], row['condition'], row['range'],
+                  row['fixes'], scope[cve]['oss_fixes'], evidence[key], independent, problem or '')
+        if source is None:
+            yield (*base, *detail)
         else:
-            key = cve, line
-            problem = reviews.history_problem(decisions.get(key), revisions.get(key), events.get(key))
             refresh = reference_status(latest[cve], prior.get(cve), line, problem)
-            yield (*base, *refresh, digest, prior_digest)
+            yield (*base, *detail, *refresh, digest, prior_digest)
 
 
 def export(output, root=catalog.ROOT, *, source=None, previous=None):
@@ -121,8 +176,9 @@ def export(output, root=catalog.ROOT, *, source=None, previous=None):
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent) as directory:
         pending = Path(directory) / 'coverage.csv'
-        rows = coverage_rows(root, counts, source=source, previous=previous)
+        rows = coverage_rows(root, counts, source=source, previous=previous, detailed=True)
         review_queue.write_csv(pending, FIELDS if source is None else FIELDS + REFRESH_FIELDS, rows)
+        provenance.check(root)
         pending.replace(target)
     counts[None] = sum(counts.values(), Counter())
     return counts

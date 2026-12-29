@@ -10,6 +10,7 @@ class LetterReviewTests(unittest.TestCase):
     def setUpClass(cls):
         cls.letter = (catalog.ROOT / LETTER).read_text(encoding='utf-8')
         cls.proposal = (catalog.ROOT / letter_review.PROPOSAL).read_text(encoding='utf-8')
+        cls.supplier = (catalog.ROOT / letter_review.SUPPLIER).read_text(encoding='utf-8')
         cls.report = review_packet.report()
 
     def test_letter_links_are_a_subset_of_distinct_report_destinations(self):
@@ -35,9 +36,36 @@ class LetterReviewTests(unittest.TestCase):
     def test_routes_distinguish_reading_faq_from_posting_and_stop_on_resolution(self):
         for before, after in (('menuNo=69', 'menuNo=68'), ('egovframesupport@', 'support@'),
                               ('해결됐으면 중단합니다.', ''), ('동시 전달하지 않습니다.', '동시 전달합니다.'),
-                              ('(issue-503.md)', '(center-letter.md)')):
+                              ('(issue-503.md)', '(center-letter.md)'),
+                              ('비공개 보장 채널이라는 뜻이 아닙니다.', '비공개 보장 채널입니다.'),
+                              ('다른 문의와 분리합니다.**', '다른 문의와 분리합니다.** support@example.org'),
+                              ('[FAQ 0944]', '[추가 접수](https://example.org) [FAQ 0944]')):
             with self.subTest(before=before), self.assertRaisesRegex(ValueError, '문의 경로'):
                 letter_review.check_channels(self.proposal.replace(before, after))
+
+    def test_swapped_source_and_binary_hashes_fail_in_either_evidence_table(self):
+        source, binary = (line.split('`')[1] for line in self.proposal.splitlines()
+                          if line.startswith(('| [소스 JAR]', '| [바이너리 JAR]')))
+
+        def swap(text):
+            return text.replace(source, 'TEMP').replace(binary, source).replace('TEMP', binary)
+
+        for proposal, supplier in ((swap(self.proposal), self.supplier), (self.proposal, swap(self.supplier))):
+            with self.subTest(proposal_changed=proposal != self.proposal), self.assertRaisesRegex(ValueError, 'SHA-256'):
+                letter_review.check_evidence(catalog.ROOT, proposal, supplier)
+
+    def test_wrong_bom_or_stale_letter_cannot_back_the_checklist(self):
+        for before, after in ((letter_review.BOM, letter_review.POM), (letter_review.LETTER_SHA256, '0' * 64),
+                              (briefs.GAV, 'org.egovframe.rte:egovframe-rte-ptl-mvc:5.1.0')):
+            with self.subTest(before=before), self.assertRaisesRegex(ValueError, '문의 근거'):
+                letter_review.check_evidence(catalog.ROOT, self.proposal, self.supplier.replace(before, after))
+
+    def test_checklist_cannot_redirect_support_or_mark_pending_decisions_done(self):
+        for before, after in (('menuNo=69', 'menuNo=68'), ('[최종 승인](approval.md)', '[최종 승인](proposal.md)'),
+                              ('한 곳만 검토합니다.', '동시 전달합니다.'), ('--require-approved', ''),
+                              ('- [ ] **결정:', '- [x] **결정:')):
+            with self.subTest(before=before), self.assertRaisesRegex(ValueError, '점검표'):
+                letter_review.check_checklist(self.supplier.replace(before, after))
 
     def test_changed_report_numbers_or_mislabelled_jar_need_review_even_with_new_receipt(self):
         for before, after in (('211건', '212건'), ('>바이너리</a>', '>소스</a>'),

@@ -36,6 +36,90 @@ class ReadmeTrialTests(unittest.TestCase):
         )).strip()
         return repo, tree.decode(), pom.decode()
 
+    def candidate(self):
+        repo, tree, _ = self.archive(self.original)
+        folder = repo.parent / 'trial'
+        git = readme_trial.git
+        git('init', '--quiet', '--template=', '--object-format=sha1', '-b', readme_trial.TOPIC, str(folder))
+        (folder / '.git/objects/info/alternates').write_text(f'{repo}/objects\n')
+
+        def run(*args, data=None):
+            return git(*args, cwd=folder, data=data)
+
+        def snapshot(tree_id, *parents):
+            # 합성 이력은 임시 저장소 안의 객체로만 만든다.
+            header = f'tree {tree_id}\n' + ''.join(f'parent {p}\n' for p in parents)
+            person = 'Test <test@example.invalid> 1234567890 +0000'
+            raw = f'{header}author {person}\ncommitter {person}\n\nREADME\n'.encode()
+            return run('hash-object', '-w', '-t', 'commit', '--stdin', data=raw).decode().strip()
+
+        base = snapshot(tree)
+        run('update-ref', 'refs/remotes/upstream/main', base)
+        run('update-ref', 'HEAD', base)
+        run('read-tree', '-mu', base)
+        run('apply', '--index', '-', data=self.patch)
+        result = readme_trial.expected_example(self.original, self.patch)
+        patched = run('write-tree').decode().strip()
+
+        def check(*, committed=False):
+            return readme_trial.check_candidate(folder, result, committed=committed, base=base, tree=patched)
+
+        return folder, run, snapshot, check, base, tree, patched
+
+    def test_staged_candidate_rejects_dirty_worktree_mode_or_same_file_edit(self):
+        folder, run, _, check, base, _, _ = self.candidate()
+        index = folder / '.git/index'
+        before = index.read_bytes()
+        self.assertEqual(check(), base)
+        self.assertEqual(index.read_bytes(), before)
+        note = folder / 'private.txt'
+        note.write_text('not part of the PR')
+        with self.assertRaisesRegex(ValueError, '미추적'):
+            check()
+        note.unlink()
+        run('update-index', '--chmod=+x', 'README.md')
+        with self.assertRaisesRegex(ValueError, '인덱스'):
+            check()
+        run('update-index', '--chmod=-x', 'README.md')
+        (folder / 'README.md').write_bytes(self.original + b'other change\n')
+        with self.assertRaisesRegex(ValueError, '추가 변경'):
+            check()
+        run('add', 'README.md')
+        with self.assertRaisesRegex(ValueError, '인덱스'):
+            check()
+
+    def test_candidate_requires_pinned_tracking_ref_base_and_branch(self):
+        _, run, snapshot, check, base, tree, _ = self.candidate()
+        moved = snapshot(tree, base)
+        run('update-ref', 'refs/remotes/upstream/main', moved)
+        with self.assertRaisesRegex(ValueError, 'upstream/main'):
+            check()
+        run('update-ref', 'refs/remotes/upstream/main', base)
+        run('update-ref', 'HEAD', moved)
+        with self.assertRaisesRegex(ValueError, 'HEAD'):
+            check()
+        run('symbolic-ref', 'HEAD', 'refs/heads/work')
+        with self.assertRaisesRegex(ValueError, '브랜치'):
+            check()
+
+    def test_same_final_diff_does_not_excuse_extra_history_or_a_merge(self):
+        folder, run, snapshot, check, base, tree, patched = self.candidate()
+        other = snapshot(tree, base)
+        for parents in ((other,), (base, other), ()):
+            run('update-ref', 'HEAD', snapshot(patched, *parents))
+            with self.subTest(parents=parents), self.assertRaisesRegex(ValueError, '단일 커밋'):
+                check(committed=True)
+        run('update-ref', 'HEAD', other)
+        with self.assertRaisesRegex(ValueError, '전체 트리'):
+            check(committed=True)
+        tip = snapshot(patched, base)
+        run('update-ref', 'HEAD', tip)
+        self.assertEqual(check(committed=True), tip)
+        (folder / 'Module/pom.xml').write_text('<project>changed</project>\n')
+        run('add', 'Module/pom.xml')
+        with self.assertRaisesRegex(ValueError, '추가 변경'):
+            check(committed=True)
+
     def test_only_one_example_before_requirements_and_no_reapplication(self):
         repo, tree, _ = self.archive(self.original)
         preview, count, _ = readme_trial.apply_tree(repo, tree, self.patch)

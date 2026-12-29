@@ -19,6 +19,30 @@ Maven 3.9.16·JDK 8에서 서로 다른 작업 폴더에 원본과 [독립 재�
 
 [시험 설정 8행](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Foundation/org.egovframe.rte.fdl.security/src/test/resources/META-INF/spring/config-context.xml#L8)은 `egov-security-4.3.0.xsd`를 가리킨다. [로컬 스키마 등록](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/Foundation/org.egovframe.rte.fdl.security/src/main/resources/META-INF/spring.schemas)은 무버전과 4.3.2만 지원한다. **새 대조군**의 시험 XML에서 이 경로만 `egov-security-4.3.2.xsd`로 바꾸고 같은 망 차단 조건에서 `-pl :org.egovframe.rte.fdl.security -am -Dtest=EgovSecurityConfigTest -Dsurefire.failIfNoSpecifiedTests=false clean test`로 선별 실행하자 12/12 통과했다. 원본 집계는 유지한다. 네트워크가 열린 환경에서의 4.3.0 스키마 응답이나 실제 애플리케이션 설정에 대한 판단은 아니다.
 
+## 서비스가 있는 전체 대조군 · `services`
+
+앞의 두 실행과 구분한다. 별도 작업 폴더에서 `recovery43 --prepare-only`로 **재컴파일한 validation**을 보충하고 [Security 스키마](controls/security-xsd.md) → [파일 홈](controls/file-home.md) → [외부 URL 없는 스트림](controls/offline-io.md) 순으로 세 시험 수정안만 `git apply`한다. 제품 소스와 POM, 시험 선택 규칙은 바꾸지 않는다. 31개 프로젝트에 기본 선택 180개 클래스·614개 메서드가 그대로 남는다. DB 등은 기존 서버 대신 이 실행을 위한 일회용 서비스만 사용한다.
+
+[실행 스크립트](controls/regression.sh)는 준비된 조립 JAR과 영수증 폴더를 받아 새 작업 폴더에서 사전 검사, 격리 실행, 결과 대조를 차례로 수행한다. 저장소 루트에서 실행한다. `build/phase9/03`은 [조립 영수증](recovery/README.md)이 있는 **읽기 전용 입력** 예시다. 스크립트가 출력하는 실험 폴더를 보존한다.
+
+```bash
+export PATH="$(mise where python@3.12.16)/bin:$PATH"
+bash verification/runtime/controls/regression.sh build/phase9/03
+```
+
+전체 Maven 실행을 마친 뒤 **같은 위치**에서 결과만 다시 판정하려면 `work`에 출력된 실험 폴더를 지정한다. 서버를 다시 띄우거나 원본을 변경하지 않는다.
+
+```bash
+python3 -m tools.runtime43_tests --kind services --source "$work/input/source43" \
+  --log "$work/run/maven.log" --exit-code "$(<"$work/run/maven.status")" \
+  --output "$work/replay.json"
+```
+
+- 실행 전에는 같은 `--kind services --source …`에 로그와 종료 코드 없이 `--output "$work/inventory.json"`을 지정한다. 기존 `target`이 있으면 거부한다. 루트 POM과 모듈 POM 30개, `src/` 파일의 경로·바이트가 세 수정안을 적용한 태그와 일치해야 한다. 보충한 클래스는 사본 옆 `prepared.json`의 태그·`javac` 구분과 클래스 수·경로·SHA-256으로 확인한다. 실행 뒤에는 validation이 성공한 경우 `target/classes`의 클래스도 대조한다. 준비 기록 자체는 서명이나 출처 증명이 아니다.
+- 실행 뒤의 입력 대조에서 Data Access가 덮어쓰는 `outResultFile.txt`는 Maven이 먼저 `target/test-classes`에 복사한 입력으로 확인한다. Batch가 추가하는 `csvData_NDX_20171101091132.csv`는 정해진 위치와 바이트가 맞을 때만 집계에서 뺀다. 원본 시험 리소스는 283개다. Excel이 쓰는 모듈의 `testdata/`는 `src/` 밖이며 이 검사의 대상이 아니다.
+- `--exclude-services`를 허용하지 않는다. 시작한 프로젝트마다 `clean` 기록이 필요하다. 전체 XML에서 유일한 매개변수 시험은 원본의 사례명 1,344개도 대조한다. 따라서 전부 관측될 때의 기본 사례 수는 **1,957**(614 − 1 + 1,344)이다. 이는 통과 건수나 실제 실행 결과가 아니다.
+- `excel_recovered`는 이전 두 실행에서 **미실행이던 Excel 6개 클래스·26개 메서드**가 이번 전체 실행에서 모두 통과했는지를 나타낸다. `projects["org.egovframe.rte.fdl.excel"]`에서 XML 수와 실패·오류·건너뜀·미실행을 확인한다. 선별 시험을 더하지 않는다. 이 값이 참이더라도 다른 프로젝트가 실패하거나 한 건이라도 건너뛰면 `complete`는 거짓이다. 서비스가 있는 대조군은 원본의 실패를 지우거나 제출·배포 보류를 해제하지 않는다.
+
 ## 기본 선택에서 빠지는 범위
 
 [루트 POM](https://github.com/eGovFramework/egovframe-runtime/blob/34c80d0f2c1dd6aaa491481e27a9961fa7222fb9/pom.xml#L958-L972)의 Surefire 3.5.2는 `**/*Test.java`만 포함하고 `**/Abstract*.java`, `**/*Suite.java`를 제외한다. `src/test/java`의 Java 395개, `src/test/resources`의 파일 283개를 확인했다. 루트·부모 POM 3개, Boot starter 3개, validation 1개에는 기본 대상이 없다.
@@ -77,8 +101,8 @@ python3 -m tools.runtime43_tests --source "$src" --kind original \
 
 ## [검사기](../../tools/runtime43_tests.py) 결과 읽기
 
-- 로그 없이 실행하면 목록만 생성한다. 루트 POM, validation 외 모듈 POM 29개와 시험 Java 395개의 경로·SHA-256을 확인한다. 리소스는 파일 수만 센다. 이 태그의 JUnit 4 선언 형식에 맞춘 목록이며 다른 릴리스의 일반 Java 분석기가 아니다.
+- 로그 없이 실행하면 목록만 생성한다. 기존 세 모드는 루트 POM, validation 외 모듈 POM 29개와 시험 Java 395개의 경로·SHA-256을 확인한다. 리소스는 위 수정안에 포함되는 Security 설정 XML의 원본 여부를 확인하고 나머지는 파일 수만 센다. 이 태그의 JUnit 4 선언 형식에 맞춘 목록이며 다른 릴리스의 일반 Java 분석기가 아니다.
 - `original`은 validation 원본 파일을 대조하고 추가 클래스가 있으면 거부한다. `derived`는 **별도 트리**의 `src/main/resources`에 `FieldChecks.class`를 보충한 31개 프로젝트 실행이다. 클래스의 출처는 [조립·복원 도구](../../tools/recovery43.py)의 입력 기록으로 따로 확인한다. `control`은 `-pl '!Presentation/spring-modules-validation'`으로 해당 모듈을 제외한 30개 프로젝트다. 이때만 센터 JAR이 있는 별도 캐시를 쓴다. 서로 다른 실행의 합계를 더하지 않는다.
 - 별도로 서버 관련 5개 모듈을 빼려면 원본에서 `-pl '!Foundation/org.egovframe.rte.fdl.access,!Persistence/org.egovframe.rte.psl.data.mongodb,!Persistence/org.egovframe.rte.psl.reactive.cassandra,!Persistence/org.egovframe.rte.psl.reactive.mongodb,!Persistence/org.egovframe.rte.psl.reactive.redis'`를 지정하고 검사기에는 `--exclude-services`를 붙인다. 모듈 전체가 빠지는 부분 실행이며 외부 URL 등의 격리는 여전히 필요하다.
-- `build`와 `reactor`는 Maven의 상태다. `classification`은 `fieldchecks-compile`(기존 MVC 오류와 일치), `compile`·`testCompile`, `test-issues`(XML 실패·오류), `environment-signal`(의존성·접속 단서), `build-failure`와 미실행을 구분한다. `exceptions`의 `environment_signal`은 예외에 나타난 단서일 뿐 원인 확정이 아니다. `missing`은 XML에 없는 **메서드** 목록이다. 매개변수 일부만 누락된 경우까지 보증하지 않는다.
+- `build`와 `reactor`는 Maven의 상태다. `classification`은 `fieldchecks-compile`(기존 MVC 오류와 일치), `compile`·`testCompile`, `test-issues`(XML 실패·오류), `environment-signal`(의존성·접속 단서), `build-failure`와 미실행을 구분한다. `exceptions`의 `environment_signal`은 예외에 나타난 단서일 뿐 원인 확정이 아니다. `missing`은 XML에 없는 **메서드** 목록이다. 기존 세 모드는 매개변수 일부만 누락된 경우까지 보증하지 않는다.
 - 종료 `0`은 목록 생성 또는 지정한 실행에서 시험 대상이 모두 통과한 경우다. `1`은 결과를 생성했지만 빌드 실패·시험 실패/오류·건너뜀·누락·서버 모듈 제외가 있는 경우다. `2`는 계획·순서·종료 코드, XML과 로그 합계, JDK·실행 경로 등 입력 불일치다. 이때 기존 출력은 새 결과가 아니다. 빈 XML이나 시험이 없는 프로젝트 성공을 시험 통과로 세지 않는다.

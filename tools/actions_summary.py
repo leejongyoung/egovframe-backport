@@ -11,13 +11,15 @@ from . import platform_results, provenance, weekly_health as actions
 CHECKS = ('catalog.yml', 'verification.yml')
 MANUAL_JOBS = {
     'windows-tests.yml': ['windows'],
+    'native.yml': [f'Original / {system} / {line}' for system in ('linux', 'macos', 'windows')
+                   for line in ('line43', 'line51')],
     'runtime.yml': ['v4.3.2-Final / Temurin 8', 'v5.1.0-Beta-2 / Temurin 17'],
     'reproducibility.yml': ['Repeat / 5.1.0-Beta-2 original', 'Repeat / 4.3.2 MVC failure control',
                             'Repeat / 4.3.2 rebuilt validation'],
     'services.yml': [f'service ({name})' for name in ('mongodb', 'redis', 'cassandra', 'r2dbc', 'boot')],
 }
 TRIGGERS = {
-    'push': CHECKS,
+    'push': (*CHECKS, 'native.yml'),
     'pull_request': CHECKS,
     'schedule': (*actions.SCHEDULE, 'weekly-health.yml'),
     'workflow_dispatch': (*actions.SCHEDULE, 'catalog.yml', 'platform.yml', 'evidence.yml', *MANUAL_JOBS),

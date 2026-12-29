@@ -24,6 +24,41 @@ class VendorInputs(unittest.TestCase):
             vendors.probe(Path('java'))
 
 
+class VendorParity(unittest.TestCase):
+    def setUp(self):
+        self.expected = {'java.vendor': 'Amazon.com Inc.', 'java.version': '17.0.21.1',
+                         'java.runtime.version': '17.0.21.1+2-LTS', 'java.vm.vendor': 'Amazon.com Inc.',
+                         'java.vm.name': 'OpenJDK 64-Bit Server VM', 'java.vm.version': '17.0.21.1+2-LTS',
+                         'java.home': '/private/jdk17'}
+        settings = '\n'.join(f'    {key} = {value}' for key, value in self.expected.items())
+        self.output = (settings + '\nJUnit version 4.13.2\nEGOV_TEST_RUNTIME 5.1.0-Beta-2 17.0.21.1\n'
+                       '..\nTime: 0.2\n\nOK (2 tests)\n\n')
+
+    def check_result(self, output):
+        vendors.check_junit(output, self.expected, '5.1.0-Beta-2', 2)
+
+    def test_runtime_marker_cannot_mask_a_different_supplier(self):
+        self.check_result(self.output)
+        with self.assertRaisesRegex(ValueError, 'JDK 불일치'):
+            self.check_result(self.output.replace('Amazon.com Inc.', 'Eclipse Adoptium'))
+
+    def test_matching_java_does_not_excuse_wrong_or_ambiguous_line(self):
+        for text in ('4.3.2', '5.1.0-Beta-2 17.0.21.1\nEGOV_TEST_RUNTIME 5.1.0-Beta-2'):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, '실행환경'):
+                self.check_result(self.output.replace('5.1.0-Beta-2', text))
+
+    def test_junit_ok_is_not_enough_if_progress_includes_an_ignored_case_or_count_drops(self):
+        for output in (self.output.replace('..', '.I.'), self.output.replace('2 tests', '1 test')):
+            with self.assertRaisesRegex(ValueError, '시험 수'):
+                self.check_result(output)
+
+    def test_identical_outer_bytecode_does_not_hide_changed_and_missing_inner_classes(self):
+        left = {'FrameworkTest.class': 'a', 'FrameworkTest$Visit.class': 'b', 'FrameworkTest$Form.class': 'c'}
+        right = {'FrameworkTest.class': 'a', 'FrameworkTest$Visit.class': 'd', 'FrameworkTest$Draft.class': 'c'}
+        self.assertEqual(vendors.class_differences(left, right),
+                         ['FrameworkTest$Draft.class', 'FrameworkTest$Form.class', 'FrameworkTest$Visit.class'])
+
+
 class VendorReports(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

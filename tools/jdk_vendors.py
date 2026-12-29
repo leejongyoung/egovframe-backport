@@ -1,4 +1,4 @@
-"""두 배포판에서 기준 JDK별 Maven 공통 시험과 실제 시험 JVM을 비교합니다."""
+"""두 배포판의 기준 JDK에서 Maven 공통 시험 또는 오프라인 FrameworkTest 결과를 대조합니다."""
 
 import argparse
 import csv
@@ -8,13 +8,15 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import mkdtemp
+from tempfile import TemporaryDirectory, mkdtemp
 
-from . import jdks, matrix
+from . import classpath_parity, jdks, matrix, sbom, sbom_diff, verification_summary
 
 PROJECT = jdks.MATRIX.parent
 ROOT = PROJECT.parent
 BUILD = ROOT / 'build/phase7/23'
+PARITY_BUILD = ROOT / 'build/phase10/28'
+FRAMEWORK = PROJECT / 'src/test/java' / matrix.PACKAGE.replace('.', '/') / 'FrameworkTest.java'
 PROPERTIES = ('java.vendor', 'java.version', 'java.runtime.version', 'java.vm.vendor', 'java.vm.name',
               'java.vm.version', 'java.home')
 
@@ -28,6 +30,19 @@ def environment(home):
     return env
 
 
+def properties(output):
+    props = {}
+    for line in output.splitlines():
+        key, _, value = line.strip().partition(' = ')
+        if key in PROPERTIES:
+            if not value or key in props:
+                raise ValueError(f'JVM 속성 누락 또는 중복: {key}')
+            props[key] = value
+    if len(props) != len(PROPERTIES):
+        raise ValueError('JVM 속성 누락')
+    return props
+
+
 def probe(home):
     if not home.is_absolute():
         raise ValueError('--home에는 JAVA_HOME 절대 경로가 필요합니다.')
@@ -38,13 +53,7 @@ def probe(home):
         return subprocess.run([home / 'bin' / executable, *opts, '-version'], env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, errors='replace', check=True, timeout=15).stdout
 
-    props = {}
-    for line in version('java', '-XshowSettings:properties').splitlines():
-        key, _, value = line.strip().partition(' = ')
-        if key in PROPERTIES:
-            props[key] = value
-    if any(not props.get(key) for key in PROPERTIES):
-        raise ValueError(f'{home}: JVM 속성 누락')
+    props = properties(version('java', '-XshowSettings:properties'))
     major = jdks.major(props['java.version'])
     compiler = jdks.JAVAC.search(version('javac'))
     if not major or not compiler or jdks.major(compiler[1]) != major:
@@ -147,12 +156,110 @@ def run(homes, offline, repository):
     return passed
 
 
+def dependencies(source, run, folder):
+    receipts = source / 'sbom'
+    if not verification_summary.receipt_row(receipts, run.line)[1]:
+        raise ValueError(f'{run.line}: 검증 SBOM·배포 근거·영수증 불일치')
+    bom = sbom_diff.load(receipts / f'verification-resolved-{run.line}.cdx.json')
+    jars = []
+
+    def isolate(path):
+        # 두 공급자가 같은 파일을 읽도록 복사본 자체를 해시한다.
+        target = folder / str(len(jars)) / path.name
+        target.parent.mkdir()
+        shutil.copyfile(path, target)
+        jars.append(str(target))
+        return sbom.sha256(target)
+
+    data = classpath_parity.snapshot(source / run.directory / classpath_parity.CLASSPATH, [run], isolate)
+    inventory = classpath_parity.modules(data)
+    if run.servlet_api not in data or not classpath_parity.baseline_matches(inventory, run.line, bom):
+        raise ValueError(f'{run.line}: Servlet API 또는 검증 SBOM과 JAR 좌표·SHA-256 불일치')
+    framework = inventory.get(('org.springframework', 'spring-core'))
+    if not framework:
+        raise ValueError(f'{run.line}: spring-core 누락')
+    return os.pathsep.join(jars), framework[0], len(jars)
+
+
+def check_junit(output, expected, line, count):
+    if properties(output) != expected:
+        raise ValueError('시험 JVM과 지정한 JDK 불일치')
+    lines = output.splitlines()
+    markers = [s for s in lines if s.startswith('EGOV_TEST_RUNTIME ')]
+    if markers != [f"EGOV_TEST_RUNTIME {line} {expected['java.version']}"]:
+        raise ValueError('FrameworkTest 실행환경 또는 JVM 버전 불일치')
+    # JUnitCore는 @Ignore로 빠진 시험이 있어도 OK를 출력할 수 있다.
+    if not count or '.' * count not in lines or not output.rstrip().endswith(f'\nOK ({count} tests)'):
+        raise ValueError('FrameworkTest 시험 수 불일치·실패 또는 생략')
+
+
+def compatibility(home, expected, run, folder, classpath, framework, count):
+    folder.mkdir()
+    env = environment(home)
+    env.update(HOME=str(folder), TMPDIR=str(folder))
+    options = [f'-Duser.home={folder}', f'-Djava.io.tmpdir={folder}']
+
+    def execute(tool, *args):
+        proc = subprocess.run([home / 'bin' / tool, *args], env=env, cwd=folder, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, errors='replace', timeout=20)
+        if proc.returncode:
+            raise ValueError(f"{run.line} · {expected['java.vendor']}: {tool} 종료 코드 {proc.returncode}")
+        return proc.stdout
+
+    execute('javac', *('-J' + opt for opt in options), '-encoding', 'UTF-8', '-proc:none',
+            '-classpath', classpath, '-d', folder, FRAMEWORK)
+    output = execute('java', *options, '-XshowSettings:properties', f'-Degov.line={run.line}',
+                     f'-Degov.framework={framework}', '-classpath', str(folder) + os.pathsep + classpath,
+                     'org.junit.runner.JUnitCore', matrix.PACKAGE + 'FrameworkTest')
+    check_junit(output, expected, run.line, count)
+    package = folder / matrix.PACKAGE.replace('.', '/')
+    return {p.name: sbom.sha256(p) for p in package.glob('FrameworkTest*.class')}
+
+
+def class_differences(left, right):
+    return sorted(name for name in left.keys() | right.keys() if left.get(name) != right.get(name))
+
+
+def parity(homes, source):
+    plan = [run for run in classpath_parity.plan() if run.scope == 'baseline']
+    groups = group(map(probe, homes), (int(run.test_jdk) for run in plan))
+    count = len(verification_summary.TEST_METHOD.findall(FRAMEWORK.read_text(encoding='utf-8')))
+    PARITY_BUILD.mkdir(parents=True, exist_ok=True)
+    passed = True
+    for run in plan:
+        with TemporaryDirectory(dir=PARITY_BUILD) as temp:
+            work = Path(temp)
+            classpath, framework, size = dependencies(source, run, work)
+            print(f'## {run.line} · JDK {run.test_jdk} · Spring {framework} · 검증 JAR {size}개')
+            results = []
+            for i, (home, props) in enumerate(groups[int(run.test_jdk)]):
+                classes = compatibility(home, props, run, work / f'jdk-{i}', classpath, framework, count)
+                results.append(classes)
+                print(f"- {props['java.vendor']} · {props['java.runtime.version']} · {count}개 통과 · "
+                      f"클래스 {len(classes)}개 · FrameworkTest.class SHA-256 `{classes['FrameworkTest.class']}`")
+            changed = class_differences(*results)
+            print('미통과: 클래스 목록 또는 SHA-256 불일치 · ' + ', '.join(changed) if changed else '클래스별 SHA-256 일치')
+            passed &= not changed
+    return passed
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--home', type=Path, required=True, action='append', help='JAVA_HOME 절대 경로 (기준 JDK별 두 번)')
+    parser.add_argument('--parity', type=Path, help='기존 공통 검증 결과 루트로 FrameworkTest만 오프라인 컴파일·실행')
     parser.add_argument('--offline', action='store_true', help='Maven 오프라인 모드')
     parser.add_argument('--repository', type=Path, help='Maven 로컬 저장소')
     args = parser.parse_args(argv)
+    if args.parity:
+        if args.repository or args.offline:
+            parser.error('--parity는 Maven을 실행하지 않습니다. --repository와 --offline을 빼세요.')
+        try:
+            return int(not parity(args.home, args.parity))
+        except ValueError as exc:
+            print(f'JDK 배포판 대조 실패: {exc}', file=sys.stderr)
+        except (OSError, subprocess.SubprocessError):
+            print('검증 입력·JDK 실행 또는 임시 파일 처리 실패', file=sys.stderr)
+        return 1
     try:
         return int(not run(args.home, args.offline, args.repository))
     except (OSError, ValueError, subprocess.SubprocessError) as exc:

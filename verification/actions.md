@@ -27,11 +27,12 @@ python3 -m tools.actions_summary "$@" --input build/phase9/33/actions.json
 
 ## 별도 수동 검증
 
-다음 항목은 `--expect 파일명:workflow_dispatch`를 명시한 경우에만 집계한다. 예약 작업이나 `main`의 필수 성공 조건으로 추가하지 않는다.
+수동 실행은 `--expect 파일명:workflow_dispatch`로 집계한다. 전용 브랜치의 자동 실행은 아래의 별도 이벤트로 구분한다. 예약 작업이나 `main`의 필수 성공 조건으로 추가하지 않는다.
 
 | 워크플로 | 판정 범위 |
 | --- | --- |
 | [windows-tests.yml](runtime/windows/README.md) | Beta-2의 Windows 전용 메서드 다섯 건. 공통 회귀 시험과 별도다. |
+| [native.yml](runtime/native/README.md) | 두 원본 태그 × 세 운영체제의 기본 시험 6개 작업. `verify/phase10-native-runners` 전용 푸시는 `--expect native.yml:push`로 조회한다. `main`의 기본 검사나 소비자 회귀 시험이 아니다. |
 | [runtime.yml](runtime/workflow.md) | 원본 두 계열. 4.3.2의 MVC 실패를 확인해도 해당 작업은 실패로 유지한다. |
 | [reproducibility.yml](runtime/reproducibility-ci.md) | 원본 Beta-2, 4.3.2 실패 대조군, 4.3.2 재컴파일 파생본. 실패 대조군의 검증 성공은 원본 빌드 성공이 아니다. |
 | [services.yml](../.github/workflows/services.yml) | MongoDB, Redis, Cassandra, R2DBC, Boot 다섯 작업. 일부만 실행한 결과로 채울 수 없다. |

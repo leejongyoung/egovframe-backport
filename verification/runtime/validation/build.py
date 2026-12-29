@@ -65,7 +65,7 @@ def dependencies(repository, fetch):
         yield path
 
 
-def compile_sources(temp, javac, jars, sources):
+def compile_sources(temp, javac, jars, sources, *, debug=('-g',)):
     # project.properties와 build.xml의 compile.tiger.source: 마지막 핸들러만 다시 1.3.
     java = {name for name in sources if name.endswith('.java')}
     tiger = {name for name in java if name.startswith(CONF + 'loader/annotation/') or name == PARSER}
@@ -80,7 +80,7 @@ def compile_sources(temp, javac, jars, sources):
     (temp / 'empty').mkdir()
     classpath = os.pathsep.join(['classes', *map(str, jars)])
     for level, files in batches:
-        subprocess.run([javac, '-g', '-proc:none', '-encoding', 'UTF-8', '-source', level, '-target', level,
+        subprocess.run([javac, *debug, '-proc:none', '-encoding', 'UTF-8', '-source', level, '-target', level,
                         '-sourcepath', 'empty', '-extdirs', 'empty', '-endorseddirs', 'empty',
                         '-classpath', classpath, '-d', 'classes', *('src/' + name for name in sorted(files))],
                        cwd=temp, env={'JAVA_HOME': str(javac.parent.parent)}, check=True)

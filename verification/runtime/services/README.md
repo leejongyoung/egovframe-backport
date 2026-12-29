@@ -1,0 +1,50 @@
+# 실행환경 4.3.2 · 일회용 서비스 통합 시험
+
+[run.sh](run.sh)는 **한 번의 Maven 실행**에만 쓰는 MySQL, MongoDB, Redis, Cassandra를 준비한다. 기존 서버나 호스트의 포트를 사용하지 않는다. [기존 원본 시험 결과](../tests43.md)를 대체하지 않으며 제출·배포 **HOLD**는 유지한다.
+
+## 전체 대조군 실행
+
+저장소 루트에서 root가 아닌 계정으로 실행한다. 로컬 Linux 컨테이너를 실행할 수 있는 Docker, Bash, Git, OpenSSL, rsync, Python 3.12가 필요하다. 원격 Docker 데몬을 지정하지 않는다. `build/phase5/runtime/objects.git`에 `34c80d0f2c1dd6aaa491481e27a9961fa7222fb9`가 있어야 한다. [조립 JAR과 영수증](../recovery/README.md), `build/phase7/maven43` 및 `build/phase7/maven-control43`은 읽기 전용 입력이다.
+
+시험 전에 Maven과 아래 표의 서버 이미지를 각 스크립트에 고정한 다이제스트로 확보한다. Maven 이미지는 네트워크 보유용으로도 사용하며 실행 중에는 가져오지 않는다. 서버 이미지가 없으면 Docker가 준비 단계에서 내려받을 수 있다.
+
+```bash
+docker pull maven:3.9.16-eclipse-temurin-8@sha256:0f402712b7a469189cfea5ec69cdcadcb32b22aaf1ea62777ab925c3d8470175
+```
+
+| 준비 순서 | 내부 포트 | 시험 대상 |
+|---|---:|---|
+| [MySQL](mysql.md) | 3306 | `fdl.access` 권한 조회 |
+| [MongoDB](mongodb.md) | 27017 | `psl.data.mongodb`와 `psl.reactive.mongodb`의 익명·인증 연결 |
+| [Redis](redis.md) | 6379 | `psl.reactive.redis`의 인증 및 목록 쓰기 |
+| [Cassandra](cassandra.sh) | 9042 | `psl.reactive.cassandra`의 인증과 `com.sample` 조회·변경 |
+
+전체 판정에는 [회귀 시험 스크립트](../controls/regression.sh)를 사용한다. 아래의 `build/phase9/03`은 조립 영수증 폴더 예시다.
+
+```bash
+export PATH="$(mise where python@3.12.16)/bin:$PATH"
+bash verification/runtime/controls/regression.sh build/phase9/03
+```
+
+이 명령은 새 작업 폴더에 validation 복원본과 전용 Maven 캐시를 준비하고, 세 시험 수정안 적용과 입력 대조를 마친 뒤 `run.sh`를 호출한다. Maven 실패가 있어도 [전체 로그·Surefire XML 대조](../tests43.md) 결과를 확인한다. 서버 준비나 Maven 종료 코드 0만으로 전체 시험 통과를 선언하지 않는다.
+
+## 준비된 사본으로 직접 실행
+
+```bash
+bash verification/runtime/services/run.sh SOURCE REPO OUTPUTDIR [artifactId ...]
+```
+
+- 세 경로 모두 **절대 경로**로 지정하고 서로 겹치지 않게 한다. 저장소 안에서는 `build/phase10/` 아래에서만 실행한다. 쉼표·큰따옴표·줄바꿈은 사용할 수 없다.
+- `SOURCE`는 `target`이 없는 새 4.3.2 시험 사본, `REPO`는 오프라인 의존성과 Surefire JUnit 4 제공자를 갖춘 별도의 쓰기 가능한 캐시 사본이다. 둘 다 변경되므로 원본·공용 캐시·사용자 홈을 지정하지 않는다. `run.sh`는 조립이나 시험 수정안을 적용하지 않는다.
+- `OUTPUTDIR`의 상위 폴더만 미리 만든다. 출력 폴더가 이미 있으면 중단한다. 소스와 결과를 옮기기 전에 판정한다. `SOURCE`의 실제 절대 경로를 컨테이너에서도 그대로 사용해 모듈별 `target/surefire-reports/TEST-*.xml`의 `basedir`를 대조할 수 있다.
+- 모듈을 생략하면 전체를 실행한다. 선별 실행은 예를 들어 위 세 경로 뒤에 `org.egovframe.rte.fdl.access org.egovframe.rte.psl.reactive.redis`를 붙인다. `-pl`과 `-am`으로 의존 모듈도 포함하고 네 서버 모두 준비한다. 선별 결과는 전체 판정에 합산하지 않는다.
+
+## 격리와 결과 보존
+
+`--network none`으로 시작한 보유 컨테이너에서 `sleep`으로 네트워크 공간을 유지한다. 서버별 준비 스크립트에 이번 실행의 컨테이너 이름과 보유 컨테이너 ID를 차례로 전달한다. 준비 확인을 모두 마친 뒤 Maven도 같은 `--network container:ID`로 실행한다. 루프백만 공유하며 호스트에 포트를 게시하지 않는다. 익명 쓰기와 데이터 삭제가 있는 시험이므로 이 구성을 외부에 노출하지 않는다.
+
+Maven 3.9.16·Temurin 8은 읽기 전용 루트 파일시스템에서 임시 홈과 전용 캐시를 사용한다. [설정 파일](../../web-sample/settings.xml)을 읽기 전용으로 연결하고 사용자·전역 설정에 모두 지정한다. `-V -B -ntp -o -fae -Dstyle.color=never clean test`로 실행하며 시험을 생략하지 않는다.
+
+- `OUTPUTDIR/maven.log`는 버전 배너를 포함한 Maven 표준 출력·오류 원문이다. `maven.status`에는 종료 코드 한 줄을 쓴다. 원시 로그, XML, 캐시와 시험용 데이터는 로컬에만 보관한다.
+- 준비 실패나 Maven 시작 실패로 `maven.status`가 없거나 실행기 종료 코드와 다르면 정상적인 시험 결과로 판정하지 않는다. 준비 메시지는 Maven 로그와 별도로 터미널에 출력된다.
+- 정상 종료·실패·HUP/INT/TERM에서 이번 실행의 Maven, 서버, 보유 컨테이너 순으로 정리한다. 강제 종료나 Docker 장애로 정리가 중단되면 시작 시 출력한 **해당 실행의 접두사**로 `docker container ls -a`에서 잔여물을 확인하고 그 컨테이너만 같은 순서로 제거한다. 호스트의 작업 사본과 결과는 남긴다.
