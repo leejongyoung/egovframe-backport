@@ -19,6 +19,9 @@ jobs:
           - {os: linux, runner: ubuntu-24.04, profile: line51, java: '17'}
           - {os: windows, runner: windows-2025, profile: line43, java: '8'}
           - {os: windows, runner: windows-2025, profile: line51, java: '17'}
+          # Use native x64 for both baselines: Temurin 8 has no macOS arm64 JDK.
+          - {os: macos, runner: macos-15-intel, profile: line43, java: '8'}
+          - {os: macos, runner: macos-15-intel, profile: line51, java: '17'}
     defaults:
       run:
         shell: pwsh

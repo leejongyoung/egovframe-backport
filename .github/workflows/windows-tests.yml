@@ -1,8 +1,7 @@
 name: Windows original file tests
 
 on:
-  push:
-    branches: [verify/phase9-native-runners]
+  workflow_dispatch:
 
 permissions:
   contents: read
