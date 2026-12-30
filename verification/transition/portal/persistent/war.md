@@ -41,3 +41,7 @@ python3 -B -m verification.transition.portal.persistent.run --run "$RUN" --verif
 세 DB 모두 통과하면 종료 0이다. `--engine postgres`, `--engine mysql`, `--engine mariadb`로 한 종류만 실행하면 성공해도 불완전하므로 종료 1이다. 입력·기동·업무·근거 오류는 종료 2다. 실패한 실행에 다른 실행의 기록을 보충하지 않는다.
 
 합성 데이터와 일회성 계정만 사용한다. 원본 DB와 복원 DB는 시험 컨테이너를 제거할 때 함께 사라지며, 덤프는 실행 중에만 사용한다. 로컬 결과와 로그를 공개하지 않는다. 실제 장애 때 전환 이후의 쓰기를 어떻게 회수할지, 운영 DB의 복구 시점·시간을 보장하는지까지 입증하지 않는다. **두 계열과 `egov.3`의 배포는 계속 보류(HOLD)**한다.
+
+## 2026-12-30 미착수 그룹 재실행
+
+네 스타터를 현재 소리로 다시 빌드하고(`build/phase12/starters/run-f6s2z0ho`) 포털 두 판을 다시 만들었다(`build/phase13/portal/run-k54h0p73`, 시험 68건씩 통과). 외부 Tomcat과 세 DB 시험을 다시 돌려 종료 0을 받았다: PostgreSQL 17.6·MySQL 8.0.46·MariaDB 11.4 각각 기준→이행→백업 복귀 3단계 모두 통과(`build/phase14/persistent/run-gx30pomd`). 근거 재대조도 종료 0이다. 판정(HOLD)은 그대로다.
