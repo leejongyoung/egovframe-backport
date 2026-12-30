@@ -219,3 +219,5 @@ mise exec python@3.12.16 -- python -B -m verification.runtime.mvc43.run \
 | `reconstructed` | 같은 10개와 조립 클래스 418개 | 5/5 성공(종료 0), MVC 소스 26개 컴파일, `RteFieldChecks.class` 포함 29개 클래스 패키징 |
 
 도구 종료 0은 **누락된 클래스를 보충한 파생본**에서만 같은 리액터 선택으로 MVC를 만들었다는 뜻이다. `supplement`는 별도 컴파일한 입력, `validation`은 이번 리액터가 만든 JAR, `mvc.differences`는 센터 MVC와의 차이다. 이는 원본만으로 빌드 성공, 센터의 실제 조립 명령 확인, 전체 모듈 복원 또는 회귀 시험 통과가 아니다. **4.3.2·5.1.0-Beta-2와 `egov.3` 모두 HOLD**다.
+
+2026-12-30 재실행(`build/phase14/12/run-zym7gdjn`)에서 `original`은 MVC `RteFieldChecks.java` 21·43행 실패로 종료 1, `reconstructed`는 5/5 성공(종료 0)·MVC 클래스 29개 패키징이 재확인됐다. 판정은 HOLD 그대로다.

@@ -101,6 +101,8 @@ mise exec python@3.12.16 -- python -B -m tools.beta_coverage \
 
 기본과 서비스를 함께 실행한 경우 `--linux`에 두 폴더의 상위 경로를 준다. 이전 두 실행은 위 명령에서 `--linux build/phase11/16/services-GcY6UAhj --services build/phase12/21/services-SV09aNP7`로 바꿔 대조한다. 이때는 `--services`로 지정한 실행의 `scope=services`와 모듈별 `case_ids`를 대조하고 기본 사본과 함께 보관된 서비스 결과는 읽지 않는다. 이전 기본 대조군도 원본과 사례 ID 3,104개와 생략 ID 5개가 일치했다.
 
+2026-12-30 재집계(`build/phase16/24/run-95PzWknR`, 위 명령 그대로)에서 판정 HOLD, baseline 24/24 프로젝트·XML 374개·통과 3,099/3,104·생략 5, 서비스 37/37(실패·오류·생략 0)이 재확인됐다. 종료 0·판정 HOLD 그대로다.
+
 `baseline`, `default_linux`, `service_only`, `native`의 실행·OS별 결과를 따로 출력한다. 종료 0은 **재집계 완료**로 Maven 실패도 그대로 포함한다. 필수 근거가 없거나 불일치하면 종료 2다.
 
 한 번의 실행에서 네 모듈 도달 여부만 판정하려면 `--local` 또는 `--result`를 쓴다. `--result`는 [native](native/README.md) 결과 한 파일만 읽으므로 실행·시도·OS·커밋과 아티팩트 무결성은 별도로 확인한다.

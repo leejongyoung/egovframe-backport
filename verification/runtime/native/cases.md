@@ -51,6 +51,7 @@ mise exec python@3.12.16 -- python -B -m tools.native_cases \
 ```
 
 - 이번 `--strict` 실행은 보고서를 쓴 뒤 **종료 1**이다. 각 작업의 서로 다른 메서드 수가 XML 사례 수에 못 미치기 때문이다. `--strict` 없이 종료 0은 대조 완료일 뿐이다. 원장·ZIP·추출본·프로젝트 집계 불일치, 필수 사례 파일 누락, 기존 출력 경로는 종료 2다. 원본에 애초에 없는 사례 파일과, 대조군에서 분실한 파일을 구분한다.
+- 2026-12-30 재실행(`build/phase16/23/run-uwT8hocF`)에서도 `--strict`는 보고서를 쓴 뒤 **종료 1**·판정 HOLD였다. 기존 `build/phase15/native.json` 보관본 대조 결과와 같다.
 - `jobs[산출물명]`의 `reported`와 `unavailable`은 결과별 기록·미보관 수다. `without_xml`은 프로젝트 생략·컴파일 실패 등으로 XML이 없는 사유다. 해당 프로젝트의 사례 수를 추정해 분모에 보태지 않는다.
 - `--linux43`·`--linux51`은 둘 다 생략하면 호스팅끼리만 대조한다. 두 경로를 각각 `build/phase10/services-GTnJkDkc`·`build/phase11/16/services-GcY6UAhj`로 바꿔도 전체 ID 지문과 메서드별 결과가 같았다. `lines[계열].linux`는 기준 사본의 출처·집계, `methods`의 `linux`는 해당 메서드의 기준 결과별 횟수다. `null`은 기준 밖이다.
 - `lines[계열].suites[모듈:최상위클래스].jobs[산출물명]`과 `jobs[산출물명].reference`의 `matched`·`unreported`·`outside_reference`는 기준과 겹침·기준에만 있음·호스팅에만 있음의 메서드 수다. `same_outcomes`는 겹친 것 중 결과별 횟수도 같은 수다. `reported_cases`·`reported_passed`는 기록된 사례·통과 건수다. `module_xml`은 그 프로젝트에 XML이 하나라도 있다는 뜻이지 그 클래스가 실행됐다는 뜻이 아니다. 호스팅의 이름 없는 통과는 `jobs[산출물명].projects[모듈].unavailable.passed`까지만 집계하고 클래스별로 배분하지 않는다.

@@ -88,6 +88,8 @@ cp -R build/phase9/03/deps "$work/deps"
 
 위 예시는 오프라인 실행이다. **최초 수집**은 `repository`를 새 전용 경로로 지정하고 `cp` 대신 실행 명령에 `--fetch`를 붙인다. 누락된 센터 기본·소스 JAR과 선별 컴파일 입력은 `--repository`, [전체 조립기](../validation/build.py)의 의존성 12종은 `$work/deps`에 받는다. 기존 파일의 해시가 다르면 중단한다. 다음 실행은 새 작업 경로에 `deps`만 복사하고 같은 `--repository`를 지정한다. Maven이나 `~/.m2`를 쓰지 않는다.
 
+2026-12-30 재실행(`build/phase16/11/full-jkYY64np`, 위 명령 그대로)에서 전체 검사가 통과했다. 이어 `test_check` 7건이 모두 OK다. 판정(HOLD)은 그대로다.
+
 `--work`는 저장소 `build/` 아래 입력과 분리된 새 경로다. 기존 조립본은 받지 않는다. 센터 Java 314개를 `-g`로 다시 컴파일하고 Git 리소스를 더한다. [기록된 조립본](../recovery/module-results.json)의 JAR SHA-256 `b3c06ac97846a959057ab1ae196ee5f534ff9f7acb5a3f2373a351b4bc9f50a8` 및 [복원 도구](../../../tools/recovery43.py)의 영수증 조건을 모두 요구한다. 센터 클래스 대체나 다른 컴파일 조건은 허용하지 않는다. 각 컴파일은 빈 출력 경로, `-proc:none`, 빈 소스·확장·endorsed 경로와 명시한 클래스 경로만 사용한다.
 
 - `spring-modules-validation-0.9.jar`와 `receipt.json`은 조립 단계 출력이다. 이것만으로 MVC 성공을 판정하지 않는다.

@@ -19,6 +19,8 @@ jq '.controls | {jdks, runs: (.runs | map_values({identical_repeats, classes,
 
 첫 JDK가 이미 Corretto면 `base`에 다른 공급자의 경로를 직접 지정한다. 아래 다섯 대조의 왼쪽은 모두 `baseline`이다. 센터 Java 314개, 의존성 12개와 순서, 3단계의 `source`·`target`, UTF-8, `-proc:none`, 빈 소스·확장·승인 디렉터리와 첫 JDK의 `jre/lib/rt.jar`를 고정한다. 센터 기본 JAR은 컴파일 경로에 없다.
 
+2026-12-30 재실행(`build/phase16/10/run-y9rNakE8`)에서 여섯 조건이 각각 두 번씩 같은 결과를 냈다. 기준 대비 변경은 `jdk_runtime` 0개, ECJ 418개, 지역변수·행 번호·소스 파일명 제외가 각각 333·335·418개였고, 이전 `javac 1.8.0_514`의 `-g`·기본·`-g:none`은 센터와 각각 209·84·0개 일치였다. 위 표와 같은 값이 재확인됐다.
+
 | `controls.runs` | 기준에서 바꾼 조건 |
 | --- | --- |
 | `baseline` | 첫 JDK의 `java`로 첫 JDK `lib/tools.jar`의 `com.sun.tools.javac.Main` 실행, `-g` |

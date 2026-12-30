@@ -47,6 +47,8 @@ python3 -m tools.runtime43_tests --kind services --source "$work/input/source43"
 
 **보관분 재판정 · HOLD.** Phase 13과 14의 각 실행에서 XML 180개와 사례 1,957개를 확인했다. 통과 1,953건, Windows 조건부 생략 4건이며 실패·오류·미실행 메서드는 0건이다. 클래스 1,411개와 사례별 결과가 같고 서버 격리·제거 기록도 각각 확인됐다. 두 Maven 실행은 종료 0이지만 아래 두 명령은 모두 **종료 1**이다. 재현과 전건 통과는 다르다.
 
+**2026-12-30 재실행(`build/phase16/15/run-ohPSgUXf`).** 이번 라운드에서 `services-op13w64r` 대조군과 조립본을 다시 대조했다. `assembly_equal`·`isolated_repeat`·`paired_match`·`full_inventory`·`windows_only_skips`가 모두 참이고, `case_groups`에서 통과 → 통과 1,953건, 31개 프로젝트 전부 SUCCESS였다. 대조 종료 코드는 아래 두 명령과 같은 **1**이다. 판정(HOLD)은 그대로다.
+
 ```bash
 mkdir -p build/phase15/28
 out=$(mktemp -d build/phase15/28/check-XXXXXXXX)

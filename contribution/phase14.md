@@ -44,6 +44,8 @@
 
 ## 07–14 · 45–48 — 원본에서 같은 JAR을 만들었는가
 
+**2026-12-30 미착수 그룹 재실행.** 그룹 09~13을 각 문서 명령 그대로 다시 돌렸다: [Ant 릴리스](../verification/runtime/validation/ant/release.md) `build/phase16/09/run-kgC4UQO7`(원본 Ivy 중단·사본 JAR 생성, 클래스 209/418·리소스 3/10), [입력 대조](../verification/runtime/validation/ant/inputs.md) `build/phase16/10/run-y9rNakE8`(조건별 변경 0·418·333·335·418개), [전체 검사](../verification/runtime/fieldchecks/README.md) `build/phase16/11/full-jkYY64np`(검사 통과·테스트 7건 OK), [MVC 리액터](../artifacts/fieldchecks.md) `build/phase14/12/run-zym7gdjn`(원본 종료 1·복원본 5/5), [읽기 전용 재현](../artifacts/mvc-delta.md) `build/phase16/13/run-HI7ceqJC`(HOLD·클래스 9개·메서드 3개). 판정은 HOLD 그대로다.
+
 **14 [4.3.2 독립 반복 빌드](../artifacts/reproduction43.md)** — 새 macOS 원본 두 번 모두 MVC 미생성·종료 1이다. 누락 클래스를 독립 조립해 넣은 파생본 두 번은 모두 종료 0이다. 파생본은 **빌드 장애를 좁힌 대조군**이지 원본을 대체하지 않는다.
 
 | 비교 대상 | A ↔ B 전체 해시 일치 / 대상 | 센터와 전체 해시 일치 / 생성 | 센터와 ZIP 표준화 후 일치 / 생성 |
@@ -62,6 +64,8 @@
 - **46 [ZIP 표준화](../artifacts/reproducibility.md) · 48 [독립 환경 대조](../artifacts/jar-comparison.md)** — 표의 마지막 열은 양쪽의 순서·시각·권한을 사후 통일한 계산값이다. 원본을 고치지 않았다. 별도로 Linux 빌드 **전** 복사 권한을 맞춘 기록과 macOS의 원본을 각각 두 벌씩 비교하면 네 벌 일치는 27/28·31/31이다. 이전 Linux 입력은 0/28·0/31이며 이미지 등도 달라 권한만의 효과로 볼 수 없다. Linux Beta-2 별도 컴파일과 재포장 간 31/31 일치는 독립 빌드 횟수에 더하지 않는다.
 
 ## 15–24 — 회귀 시험은 어디까지 다시 실행했는가
+
+**2026-12-30 미착수 그룹 재실행.** 그룹 15·22·23·24를 각 문서 명령 그대로 다시 돌렸다: [서비스 대조](../verification/runtime/tests43.md) `build/phase16/15/run-ohPSgUXf`(통과 1,953건·종료 1), [오프라인 대조](../verification/runtime/controls/offline-io/README.md) `build/phase16/22/run-JtuJOnfc`(191개 ID·변경 1건), [세 OS 사례](../verification/runtime/native/cases.md) `build/phase16/23/run-uwT8hocF`(strict 종료 1·HOLD), [Beta-2 재집계](../verification/runtime/beta-coverage.md) `build/phase16/24/run-95PzWknR`(통과 3,099/3,104·서비스 37/37). 판정은 HOLD 그대로다.
 
 | 새 Linux arm64 격리 실행 | 실제 통과 / XML 사례 | 남은 조건 |
 | --- | ---: | --- |

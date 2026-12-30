@@ -72,6 +72,8 @@
 
 저장소 루트에서 보관한 실행 디렉터리의 소스·JAR·기록과 `build/phase7/center`를 사용한다. [분석 도구](../tools/mvc_delta.py)는 원장과 빌드 기록, 각 JAR 해시, 소스 트리와 대조군끼리의 클래스 일치를 확인한다. `--reconstructed`와 `--repeat`를 모두 생략하면 13차 두 대조군만 비교한다. `paths`의 `source`에는 명령 차이가 있는 클래스의 파일 경로·해시와 메서드별 대응이 담긴다.
 
+2026-12-30 읽기 전용 재실행(`build/phase16/13/run-HI7ceqJC`)에서도 위 명령과 같은 입력으로 **HOLD**, 명령 차이가 남는 클래스 9개·메서드 3개, 대조군 바이트 일치(`controls_bytecode_match`)가 재확인됐다. 판정은 바뀌지 않았다.
+
 ```bash
 mise exec python@3.12.16 -- python -B -m tools.mvc_delta \
   --run build/phase13/10/run-j3a_jdve \

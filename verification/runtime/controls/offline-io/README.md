@@ -24,6 +24,8 @@ mise exec python@3.12.16 -- python -B -m verification.runtime.controls.offline-i
 
 `comparison.case_ids`는 공통 ID, `changed`는 결과가 달라진 ID와 `[원본, 대조군]` 결과다. `unexpected`에는 양쪽 모두 같은 실패인 경우도 포함한다. 종료 0은 위 차이만 확인했다는 뜻이며 **원본 통과가 아니다**. 다른 결과는 1, 소스·환경·ID·집계 불일치나 원본 외부 오류 근거 불일치는 2다. 두 실행의 대상 모듈 구성이 달라 파일 처리 밖의 결과는 비교하지 않는다.
 
+2026-12-30 재실행(`build/phase16/22/run-JtuJOnfc`, 위 명령 그대로)에서 공통 ID 191개, 변경 1건(`testIOUtils`만 외부 조회 실패 → 통과), `unexpected` 0건, 종료 0이 재확인됐다.
+
 ## 새 사본 두 벌의 모듈 전체 대조
 
 ```bash
