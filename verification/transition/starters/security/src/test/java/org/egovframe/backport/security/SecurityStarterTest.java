@@ -2,6 +2,7 @@ package org.egovframe.backport.security;
 
 import java.security.Principal;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import jakarta.servlet.Filter;
@@ -32,7 +33,9 @@ import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.json.JsonMapper;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -100,6 +103,18 @@ class SecurityStarterTest {
             jdbc.update("update secured_resources_role set authority = 'ROLE_APPROVER' where resource_id = 1");
             context.getBean(EgovReloadableFilterInvocationSecurityMetadataSource.class).reload();
             mvc.perform(get("/draft").session(session)).andExpect(forwardedUrl("/accessDenied"));
+        });
+    }
+
+    @Test
+    void jsonMapperRoundTripsPayloadWithoutCheckedExceptions() {
+        application.run(context -> {
+            var mapper = JsonMapper.builderWithJackson2Defaults().build();
+            var json = mapper.writeValueAsString(Map.of("userId", "editor", "roles", List.of("ROLE_EDITOR")));
+            assertEquals("{\"roles\":[\"ROLE_EDITOR\"],\"userId\":\"editor\"}", json);
+            var back = mapper.readValue(json, Map.class);
+            assertEquals("editor", back.get("userId"));
+            assertEquals(List.of("ROLE_EDITOR"), back.get("roles"));
         });
     }
 

@@ -56,6 +56,24 @@ Boot **4.2.1** → Framework **7.1.1** · Security **7.2.1** · Integration **7.
 
 **보정 검증**: 세 예외 처리기에 `WebRequest` 파라미터를 받아 `setInstance`를 명시적으로 호출하도록 수정했다(커밋 `a8c2596`). 수정 후 포털 WAR 시험이 Boot 4.2.1에서 **통과한다** — 기준(3.5.16) 71/71, 이행(4.2.1) 71/71. 스타터 4종도 전부 통과.
 
+## Security 스타터의 Jackson 3 직렬화 검증 (파생 실행)
+
+**2026-12-31 실행** · `run_boot421_jackson.py`(파생 스크립트)
+
+Security 스타터 시험(`SecurityStarterTest`)에 Jackson 3 직렬화 회귀 검증을 추가하고 체인에서 대조했다.
+
+| 단계 | Boot | 시험 | 결과 |
+| --- | --- | --- | --- |
+| 기준 | 3.5.16 | 0/3 | **실패** — BOM에 `tools.jackson` 버전이 없어 POM 파싱 실패 |
+| 무수정 + 최소 수정 | 4.2.1 | 3/3 | **통과** — 회귀 검증 포함 전부 통과 |
+
+**확인한 사실**:
+- 기준(3.5.16) 체인에는 Jackson 3이 없다 — 스타터 POM의 `tools.jackson.core:jackson-databind`(test) 의존성이 BOM 관리 버전을 찾지 못해 POM 파싱 자체가 실패한다. 이것이 전환 대조의 증거다.
+- 무수정 4.2.1(최소 수정 적용) 체인에서 Jackson 3(`JsonMapper`) 직렬화·역직렬화가 체크드 예외 없이 통과한다. 시험은 `writeValueAsString` 후 `readValue`로 필드값을 복원한다(`run-4xp_d2ex`).
+- Boot 4.2.1의 `spring-boot-jackson`은 `tools.jackson.core:jackson-databind:3.1.9`에 의존하며, Jackson 3은 `jackson-annotations` 2.21을 함께 사용한다(세션 저장소 JAR로 사전 확인).
+
+**결론**: Security 스타터는 Boot 4.2.1 체인에서 Jackson 3 직렬화 계약이 성립한다. 스타터 범위에서 Jackson 2 → 3 전환에 따른 추가 소스 수정은 필요하지 않다(스타터 코드는 Jackson 2 API를 그대로 유지 — 3.5.16·4.2.1 체인에서 모두 통과). 단, 소비자가 직렬화 계층(예: 커스텀 메시지 컨버터)을 직접 쓰는 앱은 Jackson 3 API(`tools.jackson`) 이수로의 전환을 별개 검증해야 한다.
+
 ## 한계
 
 - 시험은 스타터 단위이며 4종을 함께 쓰는 앱의 무수정 호환을 입증하지 않는다.
