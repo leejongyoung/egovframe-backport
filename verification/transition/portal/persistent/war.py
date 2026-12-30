@@ -130,8 +130,9 @@ def deploy(launch, work, jdk, url, password, demo, *, paused=False, control=None
         raise ValueError('배포 직전 WAR가 변경됐습니다.')
     with session(work, 'tomcat', jdk) as (env, _):
         home = Path(env['HOME'])
-        env.update(PORTAL_JDBCURL=url, PORTAL_USER='portal_reader' if paused else 'portal',
-                   PORTAL_PASSWORD=password, PORTAL_DEMOPASSWORD=demo, PORTAL_PAUSED=str(paused).lower())
+        # 전환 중에도 대기 기록을 남기므로 쓰기 계정을 유지한다. 읽기 전용 계정은 기록을 막는다.
+        env.update(PORTAL_JDBCURL=url, PORTAL_USER='portal',
+                  PORTAL_PASSWORD=password, PORTAL_DEMOPASSWORD=demo, PORTAL_PAUSED=str(paused).lower())
         command = [jdk / 'bin/java', '-cp', cp, 'WarServer', war, home / 'server', str(major)]
         log = work / 'server.log'
         with log.open('xb') as out, subprocess.Popen(command, cwd=home, env=env, stdin=subprocess.PIPE,
