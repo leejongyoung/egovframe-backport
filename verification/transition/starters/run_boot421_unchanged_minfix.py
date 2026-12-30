@@ -56,6 +56,22 @@ def prepare_minimal_fix(src, name, phase, module):
         # Security: 인가 API 변경 — 이행 사본(migrate)과 동일한 수정
         from verification.transition.starters.security.migrate import migrate as security_migrate
         security_migrate(module)
+    elif phase == 'unchanged' and name == 'logging':
+        # Logging: 후처리기의 import 경로 교체와 등록 키 수정을 함께 적용한다 —
+        # 둘 중 하나만 고치면 기동 증빙대로 패턴 주입이 유실된다.
+        java = module / 'src/main/java/org/egovframe/boot/logging/env/EgovLoggingCorrelationEnvironmentPostProcessor.java'
+        factories = module / 'src/main/resources/META-INF/spring.factories'
+        old = b'org.springframework.boot.env.EnvironmentPostProcessor'
+        new = b'org.springframework.boot.EnvironmentPostProcessor'
+        source = java.read_bytes()
+        registration = factories.read_bytes()
+        if source.count(b'import ' + old + b';') != 1 or source.count(old) != 1 or new in source:
+            raise ValueError(f'{name}: 소스 수정 실패')
+        java.write_bytes(source.replace(old, new))
+        if not registration.startswith(old + b'=') or registration.count(old) != 1 or new in registration:
+            raise ValueError(f'{name}: 등록 키 수정 실패')
+        factories.write_bytes(registration.replace(old, new))
+    # Crypto: 최소 수정 없음 — 무수정으로 통과해야 한다
 
 run.prepare = prepare_minimal_fix
 
@@ -72,7 +88,7 @@ def main():
     parser.add_argument('--maven', type=Path, required=True)
     parser.add_argument('--source', type=Path, required=True)
     args = parser.parse_args()
-    args.module = ['access', 'security']  # 실패한 두 스타터만
+    args.module = None  # 4종 전체 — 무수정 최소 수정 판정
     args.online = True
     if os.environ.get('JAVA_HOME', '').find('temurin-17') < 0:
         os.environ['JAVA_HOME'] = str(Path.home() / '.local/share/mise/installs/java/temurin-17.0.21.1+2')

@@ -27,7 +27,7 @@ Boot **4.2.1** → Framework **7.1.1** · Security **7.2.1** · Integration **7.
 
 **원인 규명** (`run_boot421_unchanged_fix.py`): 무수정 4.2.1 Logging 실패의 원인은 핵심 JAR 의존성 누락이 아니라 **패키지 이동**이다. `EnvironmentPostProcessor`·`ConfigDataEnvironmentPostProcessor`가 `org.springframework.boot.env`에서 `org.springframework.boot`로 옮겨갔다. 무수정 사본에 이 import 경로 교체와 등록 키 수정(이행 사본과 동일한 최소 수정)만 적용하면 **무수정 4.2.1이 통과한다** — 무수정 단계가 컴파일 성공(exit 0)이다.
 
-**최소 수정 검증** (`run_boot421_unchanged_minfix.py`, 2026-12-31): 무수정 4.2.1 Access·Security도 **소스 수정만** 통한다 — Access는 JDBC 자동설정 참조 이동만, Security는 인가 API 변경(`check` 제거 등)만 적용하면 컴파일 통과(exit 0). 무수정 4.2.1을 쓸 때 필요한 것은 핵심 JAR 교체가 아니라 이 최소 수정들이다.
+**최소 수정 검증** (`run_boot421_unchanged_minfix.py`, 2026-12-31): 스타터 4종 전체가 **최소 수정만으로** 통과한다 — Access는 JDBC 자동설정 참조 이동(import 경로 교체), Security는 인가 API 변경(`check` 제거 등), Logging은 소스 import 교체와 등록 키 수정을 함께 적용하고, Crypto는 수정 없이 통과. 전부 기준(3.5.16)과 동일 JAR SHA·컴파일 통과(exit 0)다. 무수정 4.2.1을 쓸 때 필요한 것은 핵심 JAR 교체가 아니라 이 최소 수정들이다. 무수정 최소 수정 판정 **4/4**.
 
 **대조군** (`run_boot421_registration.py`, 2026-12-31): 무수정 4.2.1 Logging에 소스 수정 + 등록 키 수정을 함께 적용하면 원본 기동 시험을 포함해 **18/18 통과**다 — 등록 키가 구 경로를 참조할 때만 기동 증빙(패턴 주입 유실)이 재현된다.
 
