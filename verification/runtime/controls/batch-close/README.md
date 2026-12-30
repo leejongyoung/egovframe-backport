@@ -30,6 +30,8 @@
 
 Windows x64는 두 ZIP을 [원장](../../native/runs.csv)·패치 지문·미통과 목록과 재대조했다. 양쪽 모두 48 XML, 171건, 건너뜀 0이며 **Batch 전체는 실패**다. 추가 진단의 `retry_issue: null`은 재시도 시험이 미통과 목록에 없다는 뜻이다. 안내문 패치도 함께 달라져 Windows에서 단일 변경의 효과나 핸들 상태를 확정하지 않는다.
 
+2026-12-30 재대조(`build/phase16/19/windows-history.json`, `--windows-history` 명령 그대로)에서 대조군 169/171·재시도 오류 유지, 추가 진단 170/171·오류 1·`retry_issue` 없음이 ZIP 해시와 함께 재확인됐다. 판정(HOLD) 변화 없음.
+
 ## Spring Batch가 관리하는 Step (Phase 14 · 19)
 
 `StepBuilder`로 한 건씩 처리하는 Step을 실행한다. `ResourcelessJobRepository`를 사용하며 제품 writer를 별도 리스너로 등록하거나 시험이 직접 열고 닫지 않는다. 첫 항목을 읽을 때 임시 파일은 0 B, 두 번째 항목을 읽을 때 첫 커밋 `LINE-1` + LF는 7 B다. 두 시점 모두 같은 파일 핸들이 열려 있고 기존 산출물은 그대로여야 한다.
