@@ -94,3 +94,7 @@ python3 -m tools.boot_watch --online --strict
 - **중단:** 두 질문이 모두 해소됐거나 센터가 다른 논의로 통합했다면 #505에 게시하지 않습니다. 새 이슈로 반복하지 않습니다.
 - **보류:** [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)가 닫히거나 잠겼을 때, 센터 공지·FAQ·답변을 확인할 수 없을 때, 지원표·발표·권고 또는 대상 릴리스의 변경을 아직 대조하지 못했을 때는 게시하지 않습니다. 한쪽만 해소됐다면 그 질문과 불필요한 배경을 삭제하고 다시 검토합니다.
 - **게시 가능 조건:** 제출 직전 이슈가 열려 있고 잠기지 않았으며 공식 안내를 대조해도 질문이 남아 있어야 합니다. [원문 대조 절차](package.md)를 거쳐 `python3 -m tools.document_reviews check contribution/issue-505.md --require-approved`로 **최종 원문의 내부 동의**를 확인합니다. 제출자가 같은 SHA-256의 최종 문안과 공개 대상 `eGovFramework/egovframe-runtime#505` 댓글 한 건을 [별도로 승인](approval.md)하고 게시 직전 미리보기까지 일치할 때만 게시합니다.
+
+### 2026-12-30 미착수 그룹 재실행
+
+공개 상태를 다시 조회했다. 열림이고 공식 댓글 0건이다. 저장소에서 센터 문의의 접수·회신 근거를 찾지 못한 상태는 그대로다.
