@@ -8,6 +8,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.servlet.support.SpringBootServletInitializer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
@@ -34,6 +35,7 @@ public class PortalApplication extends SpringBootServletInitializer {
 
     @Bean
     @Primary
+    @Profile("!managed")
     DataSource dataSource(Environment environment) throws Exception {
         String url = environment.getProperty("portal.jdbcUrl");
         DataSource source;

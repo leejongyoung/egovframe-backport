@@ -48,6 +48,13 @@
       <section id="users" class="panel" hidden>
         <div class="section-head"><h2>사용자와 업무 권한</h2></div>
         <ul class="rows" id="user-list"></ul>
+        <form id="codes" hidden>
+          <h2>신청 상태 표시명</h2>
+          <p>공통상세코드의 이름만 바뀝니다. 신청 상태와 승인 권한은 그대로 유지됩니다.</p>
+          <label>PENDING<input name="pending" maxlength="20" required data-write></label>
+          <label>APPROVED<input name="approved" maxlength="20" required data-write></label>
+          <div class="actions"><button class="primary" data-write>표시명 저장</button></div>
+        </form>
       </section>
     </div>
   </main>

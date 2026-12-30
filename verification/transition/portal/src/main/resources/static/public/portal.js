@@ -6,8 +6,7 @@ const feedback = byId('feedback');
 const root = new URL(login ? '../' : './', location.href);
 const titles = {home: '업무 홈', board: '게시판', requests: '업무 신청함', users: '사용자 관리'};
 const roles = {EDITOR: '신청 담당자', APPROVER: '승인 담당자'};
-const statusNames = {PENDING: '승인 대기', APPROVED: '승인 완료'};
-let profile, sections, requests, csrf;
+let profile, sections, requests, csrf, statusNames;
 let filter = 'ALL';
 let writable = false;
 
@@ -158,7 +157,7 @@ function bindTools() {
     aggregate.disabled = true;
     try {
       const result = await read('api/summary', {});
-      feedback.textContent = `${result.day} 집계 · 승인 대기 ${result.pending}건 · 승인 완료 ${result.approved}건`;
+      feedback.textContent = `${result.day} 집계 · ${statusNames.PENDING} ${result.pending}건 · ${statusNames.APPROVED} ${result.approved}건`;
     } catch (error) {
       feedback.textContent = error.message;
     } finally {
@@ -257,17 +256,45 @@ function showRequests(selected) {
   else location.hash = 'requests';
 }
 
+function showCodes(codes) {
+  statusNames = codes.names;
+  for (const button of document.querySelectorAll('[data-filter]')) {
+    if (button.dataset.filter !== 'ALL') {
+      (button.querySelector('span') || button).textContent = statusNames[button.dataset.filter];
+    }
+  }
+  const form = byId('codes');
+  form.hidden = !codes.editable;
+  if (!codes.editable) return;
+  form.elements.pending.value = statusNames.PENDING;
+  form.elements.approved.value = statusNames.APPROVED;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const save = form.querySelector('button');
+    save.disabled = true;
+    try {
+      showCodes(await read('api/codes', Object.fromEntries(new FormData(form))));
+      feedback.textContent = '신청 상태 표시명을 저장했습니다.';
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      save.disabled = !writable;
+    }
+  };
+}
+
 async function init() {
   if (login && new URLSearchParams(location.search).has('error')) {
     feedback.textContent = '시험 계정과 비밀번호를 확인하세요.';
   }
   await bindSession();
   if (login) return;
-  const [me, menu, rows, posts, availability] = await Promise.all([
+  const [me, menu, rows, posts, codes, availability] = await Promise.all([
     read('api/me'), read('api/menu'), read('api/requests'), read('api/board'),
-    read('api/availability').catch(() => null)
+    read('api/codes'), read('api/availability').catch(() => null)
   ]);
   setAvailability(availability?.paused);
+  showCodes(codes);
   profile = me;
   sections = menu;
   requests = rows;

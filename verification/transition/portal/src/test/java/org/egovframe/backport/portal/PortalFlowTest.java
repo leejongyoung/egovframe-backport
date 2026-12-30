@@ -33,6 +33,8 @@ class PortalFlowTest {
             editor.login("editor", password, "EDITOR");
             approver.login("approver", password, "APPROVER");
             editor.availability(false);
+            assertEquals("승인 대기", JsonPath.<String>read(editor.get("/api/codes", 200).body(), "$.names.PENDING"));
+            assertEquals(Boolean.FALSE, JsonPath.<Boolean>read(approver.get("/api/codes", 200).body(), "$.editable"));
             assertEquals(List.of("home", "board", "requests"), editor.list("/api/menu"));
             assertEquals(List.of("home", "board", "requests", "users"), approver.list("/api/menu"));
             editor.get("/api/users", 403);

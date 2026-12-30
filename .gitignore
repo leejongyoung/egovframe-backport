@@ -10,6 +10,7 @@ __pycache__/
 .gradle/
 .m2/
 build/
+/data/
 target/
 *.jar
 *.war

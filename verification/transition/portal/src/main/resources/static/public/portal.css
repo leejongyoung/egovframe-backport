@@ -109,6 +109,11 @@ dialog {border: none; width: min(430px,92%); padding: 28px; border-radius: 16px;
 dialog::backdrop {background: #06283466}
 dialog p {margin-top: 10px}
 .actions {margin-top: 24px; justify-content: flex-end; gap: 10px}
+#codes {border-top: 1px solid var(--line); padding: 20px 0}
+#codes label {display: block; margin-top: 16px}
+#codes p {line-height: 1.6}
+.tag {max-width: 35%}
+.tag, [data-filter] {overflow-wrap: anywhere}
 .actions .quiet {padding: 11px 17px}
 .login {min-height: 100vh; min-height: 100svh; padding: 28px 16px; display: grid; place-items: center}
 .login-card {display: grid; grid-template-columns: .95fr 1.05fr; width: min(900px,100%); border-radius: 22px; border: 1px solid var(--line); background: white; overflow: hidden; box-shadow: 0 20px 45px #17374a0c}
