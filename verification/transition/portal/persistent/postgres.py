@@ -109,7 +109,14 @@ def reader(container: str, password: str, reader_password: str):
         \getenv secret READER_PASSWORD
         CREATE ROLE portal_reader LOGIN PASSWORD :'secret';
         ALTER ROLE portal_reader SET default_transaction_read_only = on;
-        REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;
+        DO $do$
+        DECLARE db record;
+        BEGIN
+            FOR db IN SELECT datname FROM pg_database WHERE datname <> 'portal' LOOP
+                EXECUTE format('REVOKE CONNECT ON DATABASE %I FROM PUBLIC', db.datname);
+            END LOOP;
+        END
+        $do$;
         REVOKE CONNECT, TEMP ON DATABASE portal FROM PUBLIC;
         GRANT CONNECT ON DATABASE portal TO portal_reader;
         GRANT USAGE ON SCHEMA public TO portal_reader;

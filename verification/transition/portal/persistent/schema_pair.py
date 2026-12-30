@@ -19,7 +19,7 @@ def _sql(adapter):
 
 
 def snapshot(adapter, container, password):
-    rows = backup._readback(adapter, container, password, 'portal').state
+    rows = backup.readback(adapter, container, password, 'portal')
     version = next((line.partition('\t')[2] for line in rows.splitlines() if line.startswith('schema\t')), None)
     if version != '2':
         raise ValueError('포털 DB의 스키마 버전이 2가 아닙니다.')

@@ -2,6 +2,7 @@
 
 from collections import Counter
 
+from . import flow
 from .flow import require
 
 FIELDS = ('id', 'title', 'owner', 'status')

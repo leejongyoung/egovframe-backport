@@ -16,14 +16,9 @@ def _snapshot(session, number):
             'attachment_sha256': session.request(f'api/requests/{number}/attachment')}
 
 
-def capture(green, demo, boot, before):
-    """이행판 승인 직후의 커밋을 기록한다."""
-    flow.check_stage('before', before, {})
-    number = before['id']
-    approver = flow.Session(green, demo, 'approver', boot)
-    require(approver.request('api/approve', form={'id': number})
-            == flow.item(number, flow.TITLE, 'APPROVED'), '이행판 승인 응답 불일치')
-    return _snapshot(approver, number)
+def capture(session, number):
+    """승인 직후의 커밋을 기록한다. 복귀 대조는 복원본에서 별도 수행한다."""
+    return _snapshot(session, number)
 
 
 def check(result, before):

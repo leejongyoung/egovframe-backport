@@ -16,8 +16,8 @@ def _used(pid):
     return int(match[1]) * 1024 ** b'KMG'.index(match[2]) if match[2] else int(match[1])
 
 
-def exercise(blue, green, demo, active, standby):
-    return {'blue': _used(active.pid), 'green': _used(standby.pid)}
+def exercise(blue, green, demo, active_pid, standby_pid):
+    return {'blue': _used(active_pid), 'green': _used(standby_pid)}
 
 
 def check(result):

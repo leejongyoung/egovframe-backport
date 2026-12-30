@@ -10,11 +10,11 @@
 RUN=build/verification/run-xitezqam
 TRANSITION=build/phase11/transition/recompile-jufx2mam
 STARTERS=build/phase12/starters/run-8f2mgjx7
-: "${PORTAL:?현재 소스의 포털 실행 경로}" "${FREEZE_RUN:?같은 포털의 쓰기 중지 후 복귀 실행 경로}"
+: "${PORTAL:?현재 소스의 포털 실행 경로}" "${FREEZE_RUN:?같은 포털의 쓰기 중지 후 복귀 실행 경로}" "${LIVE:?공유 DB 전환·장애 복귀 실행 경로}"
 mise exec python@3.12.16 -- python -B -m tools.candidate --input "$RUN" \
   --repository build/phase3/maven --rebuild build/phase8/12/original.json \
   --transition "$TRANSITION" --starters "$STARTERS" --portal "$PORTAL" \
-  --freeze-run "$FREEZE_RUN" --output build/phase15/62/candidate.md --strict
+  --freeze-run "$FREEZE_RUN" --live-run "$LIVE" --output build/phase16/candidate.md --strict
 ```
 
 - 권리 담당자가 [최신 비공개 검토표와 근거 문서](../upstream/permissions.md)를 제공한 경우에만 `--reviews "$REVIEWS"`를 추가한다. 이전 결과 CSV나 승인 건수는 입력이 아니다. 캐시와 재빌드 JSON은 각각 생략할 수 있지만 해당 항목은 **미대조·보류**다.
@@ -25,6 +25,7 @@ mise exec python@3.12.16 -- python -B -m tools.candidate --input "$RUN" \
 - `--portal`에는 [포털](../verification/transition/portal/)의 기준·이행 후 결과가 함께 있는 `run-*` 한 곳을 지정한다. 단계별 `repository`와 영수증에 기록된 스타터 실행도 필요하다. 생략하면 **Beta-2만 포털 미대조·보류**다. 포털을 지정해도 `--starters`를 생략하면 스타터 항목은 보류다. 둘 다 지정할 때 다른 스타터 실행을 고르거나 포털 근거 일부만 제공하면 입력 오류(`2`)다.
 - `--persistence`에는 같은 `--portal`의 두 WAR로 [영속 DB 전환·복원](../verification/transition/portal/)을 실행한 `receipt.json`의 **상위 폴더**를 지정한다. 생략하거나 일부 DB만 검증한 경우 Beta-2의 이 항목은 보류다. `--portal` 누락, 다른 포털 실행·WAR 해시, 실행 기록과 영수증의 불일치는 입력 오류(`2`)다.
 - `--freeze-run "$FREEZE_RUN"`에는 [복귀 시험](../verification/transition/portal/persistent/freeze.py) 한 실행의 `receipt.json` 상위 폴더를 지정한다. 해당 시험에 사용한 `--portal`을 지정하고 `--starters`·`--persistence`도 같은 포털에 맞추거나 생략한다. 포털 누락, 실행 또는 기준·이행 후 WAR 해시 불일치, 기록과 영수증의 불일치는 입력 오류(`2`)다. `--freeze-run`을 생략하면 **Beta-2 쓰기 중지 후 복귀 미대조**다.
+- `--live-run "$LIVE"`에는 같은 두 WAR로 [공유 DB 전환 시험](../verification/transition/portal/README.md#공유-db에서-이행판만-멈춘-경우)을 실행한 `run-*` 한 곳을 지정한다. 생략하거나 두 JDK와 세 DB를 모두 확인하지 않으면 **Beta-2 포털 공유 DB 전환·장애 복귀 미대조·부분 대조**다. 다른 포털 실행과 WAR 해시가 다르면 입력 오류(`2`)다.
 - [오프라인 후보 현황판](candidate-board.md)도 같은 후보 판정을 사용한다. 전환 입력을 주지 않은 검토의 전환 상태는 미대조다.
 
 ## 자동 대조 범위

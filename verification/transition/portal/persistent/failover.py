@@ -6,11 +6,10 @@ from .flow import require
 
 def exercise(blue, green, demo, before):
     flow.check_stage('before', before, {})
-    approver = flow.Session(green, demo, 'approver', flow.BOOTS['switch'])
-    approved = approver.request('api/approve', form={'id': before['id']})
-    rows = approver.request('api/requests')
-    result = {'rows': rows, 'audit': approver.request(f"api/requests/{before['id']}/audit"),
-              'attachment_sha256': approver.request(f"api/requests/{before['id']}/attachment")}
+    session = flow.Session(blue, demo, 'approver', flow.BOOTS['before'])
+    result = {'rows': session.request('api/requests'),
+              'audit': session.request(f"api/requests/{before['id']}/audit"),
+              'attachment_sha256': session.request(f"api/requests/{before['id']}/attachment")}
     check(result, before)
     return result
 

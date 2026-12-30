@@ -108,9 +108,11 @@ python3 -m tools.candidate_board \
 ```sh
 mise exec python@3.12.16 -- python -B -m tools.candidate_board \
   --input build/verification/run-xitezqam \
-  --portal "$RUN" --freeze-run "$FREEZE_RUN" \
-  --output build/phase15/61/candidate.html --strict
+  --portal "$RUN" --freeze-run "$FREEZE_RUN" --live-run "$LIVE" \
+  --output build/phase16/candidate.html --strict
 ```
+
+`LIVE`는 [공유 DB 전환 시험](../verification/transition/portal/README.md#공유-db에서-이행판만-멈춘-경우)으로 같은 두 WAR를 시험한 실행 폴더다. `--portal`과 같은 실행의 WAR 해시여야 하며 `--live-run`을 생략하면 공유 DB 전환·장애 복귀는 **미대조**다.
 
 - **기존 영속 DB 전환·복원**은 전환한 DB에서 승인·집계 후 전환 전 상태로 되돌리는 시험이다. **쓰기 중지·복귀**는 백업 전부터 쓰기를 막고 별도 DB에 복원한 뒤 기준 WAR로 쓰기를 재개하는 시험이다. 중지 중 들어온 작업을 기록해 재적용한 결과가 아니다.
 - JDK 21·25 카드에서 PostgreSQL·MySQL·MariaDB별로 **백업 직후**와 **조회 전용 전환 후**를 따로 읽는다. 전자는 이행 후 WAR를 기동하지 않는다. 좁은 화면에서는 JDK 21부터 아래로 읽는다. 한 실행의 12개 조합만 전체 대조로 표시한다. 미대조는 실패도 성공도 아니다.

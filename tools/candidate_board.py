@@ -478,16 +478,14 @@ def live_comparison(proof):
     for row in trials:
         items = []
         for name, label in (('blue', '기준판'), ('green', '이행판')):
-            stats = row['resources'][name]
+            rss_bytes = row['resources'][name]
             items.append(f'<h4>{label}</h4><dl>'
-                         + metric('누적 CPU 증가', seconds(stats['cpu_ns']))
-                         + metric('표본 중 최대 RSS', f'{stats["rss_bytes"] / 2**20:.1f} MiB')
-                         + metric('응답 중앙값', f'{stats["median_ns"] / 1e6:.3f} ms') + '</dl>')
+                         + metric('JVM RSS', f'{rss_bytes / 2**20:.1f} MiB') + '</dl>')
         cards.append(f'''<article><h3>JDK {row['jdk']} · {candidate.DB_LABELS[row['engine']]}</h3>
 <dl>{metric('예열한 조회판 첫 읽기', seconds(row['read_ns']))}
 {metric('이행판 중단 → 기준판 조회', seconds(row['recovery_ns']))}
 {metric('손실 / 중복 / 변경', f"{row['lost']} / {row['duplicates']} / {row['changed']}")}</dl>
-<details><summary>두 JVM의 요청 표본 비교</summary>{''.join(items)}</details></article>''')
+<details><summary>두 JVM의 메모리 사용량</summary>{''.join(items)}</details></article>''')
     return f'''<p><span class="badge hold">배포 보류</span> 공유 DB 복귀 {len(trials)}/{len(live.MATRIX)}조합</p>
 <p class="guide">같은 DB에 연결한 두 WAR에서 동시 신청과 승인을 대조합니다. 이행판이 승인한 뒤 해당 JVM을
 강제 종료하고 기준판에서 다시 로그인해 조회합니다. 이미 확정된 업무만 비교하며 쓰기를 자동 재전송하지 않습니다.</p>

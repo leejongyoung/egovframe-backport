@@ -79,6 +79,12 @@ def _digests(rows):
     return _Fingerprints(sha256(rows.encode()).hexdigest(), requests.digest())
 
 
+def readback(adapter, container, password, database) -> str:
+    # 업무 지문과 별개로 원본 조회 결과를 돌려준다. 스키마 버전 확인에만 쓴다.
+    sql = 'SET SESSION information_schema_stats_expiry = 0;\n' if adapter is mysql else ''
+    return adapter.query(container, password, database, _business_sql(adapter))
+
+
 def fingerprint(adapter, container, password, database) -> str:
     return _readback(adapter, container, password, database).state
 

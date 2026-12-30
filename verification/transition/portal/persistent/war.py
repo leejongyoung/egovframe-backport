@@ -124,7 +124,7 @@ def await_port(process, log):
 
 
 @contextmanager
-def deploy(launch, work, jdk, url, password, demo, *, paused=False):
+def deploy(launch, work, jdk, url, password, demo, *, paused=False, control=None):
     war, expected, cp, phase, major = launch
     if sha256(war) != expected:
         raise ValueError('배포 직전 WAR가 변경됐습니다.')
@@ -141,7 +141,10 @@ def deploy(launch, work, jdk, url, password, demo, *, paused=False):
             try:
                 await_port(server, log)
                 yield check_log(log, major, phase, paused)
-                if server.poll() is not None:
+                if control is not None:
+                    # 강제 중단 시험은 이 시점에 이미 중단된 서버를 수습한다.
+                    server.poll()
+                elif server.poll() is not None:
                     raise ValueError('업무 대조 중 WAR 서버가 종료됐습니다.')
             finally:
                 server.stdin.close()
@@ -150,6 +153,6 @@ def deploy(launch, work, jdk, url, password, demo, *, paused=False):
                 except subprocess.TimeoutExpired:
                     server.kill()
                     raise ValueError('Tomcat 정상 종료 시간 초과') from None
-            if server.returncode != 0:
+            if server.returncode not in (0, -15, -9):
                 raise ValueError(f'Tomcat 종료 실패: {log}')
             check_log(log, major, phase, paused)

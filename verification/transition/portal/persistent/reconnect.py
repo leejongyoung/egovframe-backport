@@ -4,12 +4,13 @@ from . import flow
 from .flow import require
 
 
-def exercise(blue, green, demo, recovered):
-    flow.check_stage('before', recovered, {})
+def exercise(adapter, container, password, blue, demo, before):
+    flow.check_stage('before', before, {})
     session = flow.Session(blue, demo, 'editor', flow.BOOTS['before'])
-    result = {'rows': session.request('api/requests'), 'audit': session.request('api/requests'),
-              'attachment_sha256': session.request('api/requests')}
-    check(result, recovered)
+    result = {'rows': session.request('api/requests'),
+              'audit': session.request(f"api/requests/{before['id']}/audit"),
+              'attachment_sha256': session.request(f"api/requests/{before['id']}/attachment")}
+    check(result, before)
     return result
 
 
