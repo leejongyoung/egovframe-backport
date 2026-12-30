@@ -48,20 +48,32 @@ final class PortalSchema {
                     script(source, product, "portal-security.sql");
                     script(source, product, "portal-work.sql");
                 }
-                Integer version = jdbc.queryForObject("select version from portal_schema", Integer.class);
-                boolean upgrade = allowMigration && Integer.valueOf(1).equals(version);
-                if (!upgrade && !Integer.valueOf(2).equals(version)) {
+                // 버전 행이 여러 개면 단일 값을 읽는 경로우회가 통과시키므로 전체 집합을 검사한다.
+                var versions = jdbc.queryForList("select version from portal_schema", Integer.class);
+                if (versions.size() != 1) {
+                    throw new IllegalStateException("포털 스키마 버전 정보가 정상이 아닙니다: " + versions);
+                }
+                Integer version = versions.get(0);
+                if (!Integer.valueOf(1).equals(version) && !Integer.valueOf(2).equals(version)
+                        && !Integer.valueOf(3).equals(version)) {
                     throw new IllegalStateException("지원하지 않는 포털 스키마 버전: " + version);
                 }
                 checkBase(jdbc);
-                if (upgrade) {
+                if (allowMigration && Integer.valueOf(1).equals(version)) {
                     script(source, product, "portal-upgrade.sql");
+                    // MySQL 계열과 H2의 DDL은 암묵적으로 커밋되므로 모든 확인을 마친 뒤에만 버전을 올린다.
+                    if (jdbc.update("update portal_schema set version = 2 where version = 1") != 1) {
+                        throw new IllegalStateException("이행 중 포털 스키마 버전이 변경됐습니다.");
+                    }
+                }
+                // 버전 1에서 온 DB도 같은 이행에서 버전 3까지 올린다. 다시 읽지 않는다.
+                if (allowMigration && (Integer.valueOf(1).equals(version) || Integer.valueOf(2).equals(version))) {
+                    script(source, product, "portal-replay.sql");
+                    if (jdbc.update("update portal_schema set version = 3 where version = 2") != 1) {
+                        throw new IllegalStateException("이행 중 포털 스키마 버전이 변경됐습니다.");
+                    }
                 }
                 checkUpgrade(jdbc, product);
-                // MySQL 계열과 H2의 DDL은 암묵적으로 커밋되므로 모든 확인을 마친 뒤에만 버전을 올린다.
-                if (upgrade && jdbc.update("update portal_schema set version = 2 where version = 1") != 1) {
-                    throw new IllegalStateException("이행 중 포털 스키마 버전이 변경됐습니다.");
-                }
             });
         } catch (DataAccessException ex) {
             throw new IllegalStateException("포털 스키마 또는 버전 정보를 확인할 수 없습니다.", ex);
@@ -114,6 +126,8 @@ final class PortalSchema {
         jdbc.execute("select request_id, filename, content from work_attachment where 1 = 0");
         jdbc.execute("select id, request_id, actor, action, created_at from work_audit where 1 = 0");
         jdbc.execute("select report_day, pending_count, approved_count from work_summary where 1 = 0");
+        jdbc.execute("select id, actor, action, title, request_key, request_id, filename, content, created_at "
+                + "from pending_request where 1 = 0");
     }
 
     private static void script(DataSource source, String product, String name) {

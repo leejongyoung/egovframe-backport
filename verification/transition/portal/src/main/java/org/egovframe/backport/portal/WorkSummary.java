@@ -21,11 +21,13 @@ public class WorkSummary {
     private final Clock clock;
     private final String reserve;
     private final WriteWindow window;
+    private final PendingQueue pending;
 
-    public WorkSummary(JdbcTemplate jdbc, Clock clock, WriteWindow window) {
+    public WorkSummary(JdbcTemplate jdbc, Clock clock, WriteWindow window, PendingQueue pending) {
         this.jdbc = jdbc;
         this.clock = clock;
         this.window = window;
+        this.pending = pending;
         String product = jdbc.execute((ConnectionCallback<String>) connection ->
                 connection.getMetaData().getDatabaseProductName());
         this.reserve = switch (product) {
@@ -41,7 +43,11 @@ public class WorkSummary {
 
     @Transactional
     public Report refresh() {
-        window.requireOpen();
+        if (window.paused()) {
+            // 전환 중에는 거부만 하지 않고 기록한다. 재기동 뒤 기록 순서대로 다시 적용된다.
+            pending.record("system", "SUMMARY", null, null, null, null, null);
+            throw new IllegalStateException("업무 변경이 일시 중단되었습니다.");
+        }
         LocalDate day = LocalDate.now(clock);
         // 정기·수동 실행이 겹쳐도 같은 날짜의 행을 먼저 잠근 뒤 최신 현황을 한 번에 읽는다.
         jdbc.update(reserve, day);

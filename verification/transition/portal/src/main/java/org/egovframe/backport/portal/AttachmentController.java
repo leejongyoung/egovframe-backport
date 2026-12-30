@@ -35,11 +35,13 @@ public class AttachmentController {
     private final EgovAccessService access;
     private final JdbcTemplate jdbc;
     private final WriteWindow window;
+    private final PendingQueue pending;
 
-    public AttachmentController(EgovAccessService access, JdbcTemplate jdbc, WriteWindow window) {
+    public AttachmentController(EgovAccessService access, JdbcTemplate jdbc, WriteWindow window, PendingQueue pending) {
         this.access = access;
         this.jdbc = jdbc;
         this.window = window;
+        this.pending = pending;
     }
 
     // 승인 UPDATE와 같은 신청 행을 잠근 상태에서 대기 여부를 확인하고 첨부·감사 기록까지 마친다.
@@ -64,9 +66,27 @@ public class AttachmentController {
     @Transactional
     public void upload(Authentication actor, @PathVariable long id,
                        @RequestParam MultiValueMap<String, MultipartFile> files) throws Exception {
-        window.requireOpen();
         if (!PortalController.currentRole(actor, access.getAuthorityUser()).equals("EDITOR")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        if (window.paused()) {
+            var parts = files.get("file");
+            if (files.size() != 1 || parts == null || parts.size() != 1) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+            var file = parts.get(0);
+            if (file.getSize() > MAX_BYTES) {
+                throw new ResponseStatusException(HttpStatus.valueOf(413));
+            }
+            String name = file.getOriginalFilename();
+            if (file.isEmpty() || name == null || name.length() > 150 || !FILENAME.matcher(name).matches()
+                    || name.endsWith(".") || name.endsWith(" ") || DEVICE.matcher(name).matches()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+            requireOwner(id, actor.getName(), true);
+            // 전환 중에는 거부만 하지 않고 기록한다. 재기동 뒤 기록 순서대로 다시 적용된다.
+            pending.record(actor.getName(), "ATTACH", null, null, id, name, file.getBytes());
+            throw new IllegalStateException("업무 변경이 일시 중단되었습니다.");
         }
         var parts = files.get("file");
         if (files.size() != 1 || parts == null || parts.size() != 1) {

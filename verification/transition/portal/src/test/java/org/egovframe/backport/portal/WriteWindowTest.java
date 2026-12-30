@@ -1,5 +1,6 @@
 package org.egovframe.backport.portal;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -50,6 +51,7 @@ class WriteWindowTest {
             var summary = context.getBean(WorkSummary.class);
             var jdbc = context.getBean(JdbcTemplate.class);
             var window = context.getBean(WriteWindow.class);
+            var pending = context.getBean(PendingQueue.class);
             var before = store.list("approver", true);
             long id = before.stream().filter(item -> item.status().equals("PENDING") && item.owner().equals("editor"))
                     .findFirst().orElseThrow().id();
@@ -72,6 +74,10 @@ class WriteWindowTest {
             assertTrue(store.list("editor", false, before.size()).stream().anyMatch(item -> item.id() == id));
             assertEquals(0, jdbc.queryForObject("select count(*) from work_audit", Integer.class));
             assertEquals(0, jdbc.queryForObject("select count(*) from work_summary", Integer.class));
+            // 거부만 하는 게 아니라 기록도 남는다. 재기동 뒤 재적용의 근거다.
+            assertEquals(4, jdbc.queryForObject("select count(*) from pending_request", Integer.class));
+            assertEquals(List.of("APPLY", "APPLY", "APPROVE", "SUMMARY"),
+                    pending.pending().stream().map(PendingQueue.Request::action).toList());
         }
     }
 }

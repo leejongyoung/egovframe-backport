@@ -42,7 +42,8 @@ public class PortalApplication extends SpringBootServletInitializer {
                     .build();
             source = embedded;
         } else {
-            if (!url.matches("jdbc:(postgresql|mysql|mariadb)://127\\.0\\.0\\.1:[0-9]+/(portal|restored)(\\?.*)?")) {
+            if (!url.matches("jdbc:(postgresql|mysql|mariadb)://127\\.0\\.0\\.1:[0-9]+/(portal|restored)(\\?.*)?")
+                    && !url.matches("jdbc:h2:mem:[a-z0-9-]+;DB_CLOSE_DELAY=-1")) {
                 throw new IllegalArgumentException("격리된 로컬 시험 DB만 사용할 수 있습니다.");
             }
             var database = new DriverManagerDataSource(url, environment.getRequiredProperty("portal.user"),
@@ -52,6 +53,7 @@ public class PortalApplication extends SpringBootServletInitializer {
                 case "postgresql" -> "org.postgresql.Driver";
                 case "mysql" -> "com.mysql.cj.jdbc.Driver";
                 case "mariadb" -> "org.mariadb.jdbc.Driver";
+                case "h2" -> "org.h2.Driver";
                 default -> throw new IllegalArgumentException("지원하지 않는 JDBC 드라이버입니다.");
             });
             source = database;

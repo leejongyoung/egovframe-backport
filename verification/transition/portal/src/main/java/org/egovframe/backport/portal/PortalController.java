@@ -37,11 +37,14 @@ public class PortalController {
 
     private final EgovAccessService access;
     private final WorkStore store;
+    private final WriteWindow window;
 
-    public PortalController(EgovAccessService access, WorkStore store) {
+    public PortalController(EgovAccessService access, WorkStore store, WriteWindow window) {
         this.access = access;
         this.store = store;
+        this.window = window;
     }
+
 
     // 로그인 후 권한이 회수되거나 바뀌었다면 이전 세션으로 메뉴와 업무를 이용할 수 없다.
     static String currentRole(Authentication actor, List<Map<String, Object>> rows) {
@@ -150,6 +153,10 @@ public class PortalController {
         try {
             return store.approve(id, actor.getName());
         } catch (IllegalStateException conflict) {
+            // 전환 중 쓰기는 대기 기록을 남기고 같은 예외를 던진다. 재기동 뒤 재적용된다.
+            if (window.paused()) {
+                throw conflict;
+            }
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
     }

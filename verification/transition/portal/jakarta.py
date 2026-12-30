@@ -262,7 +262,8 @@ def jdbc_drivers(jar, origin, entries):
 
 def assess(target, repository, boot):
     tomcat, servlet, annotation = {'3.5.16': ('10.1.55', '6.0', '2.1.1'),
-                                   '4.1.4': ('11.0.30', '6.1', '3.0.0')}[boot]
+                                   '4.1.4': ('11.0.30', '6.1', '3.0.0'),
+                                   '4.2.1': ('11.0.30', '6.1', '3.0.0')}[boot]
     providers, scans, issues = {}, {}, []
     parent, web = {}, {}
     usages = defaultdict(list)

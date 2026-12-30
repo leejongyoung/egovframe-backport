@@ -49,7 +49,7 @@ class PortalSchemaTest {
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("delete from work_request where id = 6"));
 
         PortalSchema.migrate(db);
-        assertEquals(2, jdbc.queryForObject("select version from portal_schema", Integer.class));
+        assertEquals(3, jdbc.queryForObject("select version from portal_schema", Integer.class));
         assertEquals(0, jdbc.queryForObject("select count(*) from work_request where id = 1", Integer.class));
         assertArrayEquals(content, jdbc.queryForObject("select content from work_attachment where request_id = 6", byte[].class));
         assertEquals("APPLY", jdbc.queryForObject("select action from work_audit where created_at is not null", String.class));
@@ -65,7 +65,7 @@ class PortalSchemaTest {
         jdbc.update("update work_request set status = 'APPROVED', approved_by = 'manager' where id = 3");
 
         PortalSchema.migrate(db);
-        assertEquals(2, jdbc.queryForObject("select version from portal_schema", Integer.class));
+        assertEquals(3, jdbc.queryForObject("select version from portal_schema", Integer.class));
         assertEquals("ROLE_EDITOR", jdbc.queryForObject("select authority from authorities where user_id = 'library'", String.class));
         assertEquals("manager", jdbc.queryForObject("select approved_by from work_request where id = 3", String.class));
         assertEquals("기존 신청", jdbc.queryForObject("select title from work_request where id = 6 and request_key is null", String.class));
@@ -89,9 +89,9 @@ class PortalSchemaTest {
         assertThrows(IllegalStateException.class, () -> PortalSchema.migrate(db));
         jdbc.update("insert into portal_schema values (0)");
         assertThrows(IllegalStateException.class, () -> PortalSchema.migrate(db));
-        jdbc.update("update portal_schema set version = 3");
+        jdbc.update("update portal_schema set version = 4");
         assertThrows(IllegalStateException.class, () -> PortalSchema.migrate(db));
-        assertEquals(3, jdbc.queryForObject("select version from portal_schema", Integer.class));
+        assertEquals(4, jdbc.queryForObject("select version from portal_schema", Integer.class));
         jdbc.update("insert into portal_schema values (1)");
         assertThrows(IllegalStateException.class, () -> PortalSchema.migrate(db));
         assertEquals(0, jdbc.queryForObject("select count(*) from information_schema.columns "
@@ -120,5 +120,31 @@ class PortalSchemaTest {
         assertThrows(IllegalStateException.class, () -> PortalSchema.migrate(db));
         assertEquals(0, jdbc.queryForObject("select count(*) from information_schema.tables "
                 + "where table_name = 'WORK_AUDIT'", Integer.class));
+    }
+
+    @Test
+    void currentVersionCannotHidePendingWriteRecords() {
+        PortalSchema.migrate(db);
+        jdbc.execute("drop table pending_request");
+        assertThrows(IllegalStateException.class, () -> PortalSchema.migrate(db));
+        assertEquals(0, jdbc.queryForObject("select count(*) from information_schema.tables "
+                + "where table_name = 'PENDING_REQUEST'", Integer.class));
+    }
+
+    @Test
+    void versionTwoUpgradeAddsQueueWithoutTouchingRequests() {
+        installV1();
+        jdbc.update("insert into work_request (applicant, title) values ('library', '기존 신청')");
+        // 버전 2는 이미 1차 이행이 끝난 DB다. 중복 신청 방지 열과 제약도 함께 있다.
+        var upgrade = new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                new org.springframework.core.io.ClassPathResource("portal-upgrade.sql"));
+        upgrade.setSqlScriptEncoding("UTF-8");
+        upgrade.execute(db);
+        jdbc.update("update portal_schema set version = 2");
+        PortalSchema.migrate(db);
+        assertEquals(3, jdbc.queryForObject("select version from portal_schema", Integer.class));
+        assertEquals("기존 신청", jdbc.queryForObject("select title from work_request where id = 6", String.class));
+        jdbc.update("insert into pending_request (actor, action, title, request_key) values ('editor', 'APPLY', '대기 신청', 'key-1')");
+        assertEquals(1, jdbc.queryForObject("select count(*) from pending_request where action = 'APPLY'", Integer.class));
     }
 }

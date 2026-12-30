@@ -42,13 +42,15 @@ public class SpreadsheetController {
     private final WorkStore store;
     private final TransactionTemplate transaction;
     private final WriteWindow window;
+    private final PendingQueue pending;
 
     public SpreadsheetController(EgovAccessService access, WorkStore store, PlatformTransactionManager manager,
-                                 WriteWindow window) {
+                                 WriteWindow window, PendingQueue pending) {
         this.access = access;
         this.store = store;
         this.transaction = new TransactionTemplate(manager);
         this.window = window;
+        this.pending = pending;
     }
 
     @GetMapping
@@ -83,7 +85,6 @@ public class SpreadsheetController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     Map<String, Integer> upload(Authentication actor, @RequestParam("file") List<MultipartFile> files) throws Exception {
-        window.requireOpen();
         if (!PortalController.currentRole(actor, access.getAuthorityUser()).equals("EDITOR")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
@@ -91,6 +92,13 @@ public class SpreadsheetController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         var titles = readTitles(files.get(0));
+        if (window.paused()) {
+            // 전환 중에는 거부만 하지 않고 행마다 기록한다. 재기동 뒤 기록 순서대로 다시 적용된다.
+            for (var title : titles) {
+                pending.record(actor.getName(), "APPLY", title, null, null, null, null);
+            }
+            throw new IllegalStateException("업무 변경이 일시 중단되었습니다.");
+        }
         // 검증을 끝낸 뒤에만 DB 연결을 점유한다. 신청과 감사 기록 모두 한 번에 커밋한다.
         transaction.executeWithoutResult(status -> titles.forEach(title -> store.apply(actor.getName(), title)));
         return Map.of("imported", titles.size());

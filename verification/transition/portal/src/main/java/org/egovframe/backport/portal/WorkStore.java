@@ -20,10 +20,16 @@ public class WorkStore {
     private static final String MINE = SELECT + " where applicant = ? order by id desc";
     private final JdbcTemplate jdbc;
     private final WriteWindow window;
+    private final PendingQueue pending;
 
-    public WorkStore(JdbcTemplate jdbc, WriteWindow window) {
+    public WorkStore(JdbcTemplate jdbc, WriteWindow window, PendingQueue pending) {
         this.jdbc = jdbc;
         this.window = window;
+        this.pending = pending;
+    }
+
+    public WriteWindow window() {
+        return window;
     }
 
     @Transactional(readOnly = true)
@@ -46,7 +52,11 @@ public class WorkStore {
     // 제목은 중복 가능하다. 신청자별 재전송만 DB의 고유 제약으로 거부한다.
     @Transactional
     public Item apply(String username, String title, String key) {
-        window.requireOpen();
+        if (window.paused()) {
+            // 전환 중에는 거부만 하지 않고 기록한다. 재기동 뒤 기록 순서대로 다시 적용된다.
+            pending.record(username, "APPLY", title, key, null, null, null);
+            throw new IllegalStateException("업무 변경이 일시 중단되었습니다.");
+        }
         var keys = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             var statement = connection.prepareStatement(
@@ -64,7 +74,10 @@ public class WorkStore {
 
     @Transactional
     public Item approve(long id, String approver) {
-        window.requireOpen();
+        if (window.paused()) {
+            pending.record(approver, "APPROVE", null, null, id, null, null);
+            throw new IllegalStateException("업무 변경이 일시 중단되었습니다.");
+        }
         int changed = jdbc.update("""
                 update work_request set status = 'APPROVED', approved_by = ?
                 where id = ? and status = 'PENDING'

@@ -66,9 +66,12 @@ class ReadOnlySchemaTest {
     @Test
     void invalidVersionRecordsAreNotRewritten() {
         PortalSchema.migrate(db);
-        jdbc.update("insert into portal_schema values (3)");
+        // 잘못된 버전 행이 공존해도 거부만 하고 덮어쓰지 않는다.
+        jdbc.update("insert into portal_schema values (4)");
         assertRejectedWithoutChanges();
-        jdbc.update("delete from portal_schema where version = 2");
+        jdbc.update("insert into portal_schema values (2)");
+        assertRejectedWithoutChanges();
+        jdbc.update("delete from portal_schema where version = 4");
         assertRejectedWithoutChanges();
         jdbc.update("delete from portal_schema");
         assertRejectedWithoutChanges();

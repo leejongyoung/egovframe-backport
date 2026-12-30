@@ -21,8 +21,18 @@ public class PortalErrors {
     // 읽기 전용 전환과 달리 DB 연결 중단 시에는 조회도 불가능하다. SQL이나 접속 정보를 보내지 않는다.
     @ExceptionHandler({CannotGetJdbcConnectionException.class, CannotCreateTransactionException.class})
     ResponseEntity<ProblemDetail> unavailable() {
+        return unavailable("업무 DB에 연결할 수 없습니다. 복구 후 처리 내역을 확인하세요.");
+    }
+
+    // 전환 중 쓰기 거부도 같은 경로로 남긴다. 대기 기록은 이미 커밋된 뒤라 재기동 뒤 재적용된다.
+    @ExceptionHandler(IllegalStateException.class)
+    ResponseEntity<ProblemDetail> paused() {
+        return unavailable("업무 변경이 일시 중단되었습니다.");
+    }
+
+    private static ResponseEntity<ProblemDetail> unavailable(String detail) {
         var status = HttpStatus.SERVICE_UNAVAILABLE;
-        var problem = ProblemDetail.forStatusAndDetail(status, "업무 DB에 연결할 수 없습니다. 복구 후 처리 내역을 확인하세요.");
+        var problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setType(BLANK);
         problem.setProperty("timestamp", OffsetDateTime.now().toString());
         return ResponseEntity.status(status).body(problem);

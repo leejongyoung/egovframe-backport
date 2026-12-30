@@ -27,7 +27,7 @@ public class AvailabilityController {
         return Map.of("paused", window.paused());
     }
 
-    // 기본 순서로 Security의 인증·권한·CSRF 검사 뒤, MVC의 multipart 처리 전에 차단한다.
+    // 전환 중에는 기본 순서로 Security의 인증·권한·CSRF 검사 뒤, MVC의 multipart 처리 전에 차단한다.
     @Bean
     FilterRegistrationBean<HttpFilter> portalWriteInterceptor() {
         var registration = new FilterRegistrationBean<HttpFilter>(new WriteInterceptor());

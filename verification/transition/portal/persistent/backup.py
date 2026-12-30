@@ -66,7 +66,7 @@ def _digests(rows):
             if not following.isdecimal() or not maximum.isdecimal() or int(following) <= int(maximum):
                 raise ValueError('포털 DB의 다음 발급 번호가 유효하지 않습니다.')
         elif kind == 'schema':
-            if value != '2' or kind not in required:
+            if value != '3' or kind not in required:
                 raise ValueError('포털 DB의 스키마 버전이 일치하지 않습니다.')
         elif kind in ('request', 'attachment', 'audit', 'summary') and re.fullmatch('[0-9a-f]{64}', value):
             if kind == 'request':
