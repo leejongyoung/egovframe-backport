@@ -176,3 +176,7 @@ python3 -m tools.candidate_board \
 | 5.1.0-Beta-2 | 31/31 | 0/31 | 0/38 | 0/99 | 3건 | 3건 |
 
 서로 다른 사유는 7건이다. 이 중 [MVC JAR 누락](../verification/runtime/line43.md)은 4.3.2만 해당한다. 누락 파일은 해시 대조 분모에 넣지 않지만 보류에서 제외하지 않는다. 관리 모듈 캐시가 일치해도 소스 대응·라이선스·재배포 권리가 확인된 것은 아니다. [핵심 권고 검토](../reviews/README.md)는 CVE와 계열별로 세며 Boot는 별도다. 시험 통과나 권고 독립 승인으로 빌드 출처 확인, 패치 검토, 후보 채택·외부 전달·배포 결정을 대신할 수 없다.
+
+### 2026-12-30 미착수 그룹 재실행
+
+새 실행 쌍으로 현황판을 다시 만들었다: 포털 `build/phase13/portal/run-k54h0p73`, 쓰기 중지 `build/phase15/freeze/run-67dtcb72`(복귀 12/12), 공유 DB `build/phase16/live/run-ux526v95`(복귀 6/6). 현황판 생성은 `--strict` 기대대로 종료 1(HOLD)이며 두 계열 보류는 그대로다. 현황판은 `build/phase16/candidate-board-recheck-1798625364.html`에 남겼다.
