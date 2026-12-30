@@ -118,3 +118,7 @@ gradle --no-daemon -Pline=line43 clean test exportClasspath
 ```
 
 각각 `target/test-classpath.txt`, `build/test-classpath.txt`에 **시험 런타임 의존 JAR의 절대 경로**를 운영체제 경로 구분자(Unix `:`, Windows `;`)로 연결해 쓴다. `line51`도 같은 방식이다. 이 목록은 로컬 SBOM 입력용이며 운영 배포물 목록이 아니다. 경로 파일·캐시·JAR을 커밋하거나 게시하지 않는다. 버전 차이는 `mvn -B -ntp -Pline43 dependency:tree`와 `gradle --no-daemon -Pline=line43 dependencies --configuration testRuntimeClasspath`에서 확인한다.
+
+## 2026-12-30 미착수 그룹 재실행
+
+오프라인 검사를 두 모드 모두 다시 돌렸다. 기본 실행은 종료 0(`build/verification/run-d0vvz5t5`), 통합 실행도 종료 0이다(`build/verification/run-sa2awa1o`, Tomcat·메모리 DB·렌더러와 두 도구 JAR 대조 포함). 캐시 해시 대조도 통과했다. 판정(HOLD)은 그대로다.
