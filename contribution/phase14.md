@@ -119,6 +119,8 @@ mise exec python@3.12.16 -- python -B -m verification.transition.portal.upgrade 
   --run "$RUN" --persistent-run "$DB_RUN" --verify build/phase14/37/upgrade.json
 ```
 
+**2026-12-30 미착수 그룹 재실행.** 그룹 37을 새 실행 쌍으로 다시 돌렸다: 네 스타터를 현재 소리로 빌드(`build/phase12/starters/run-f6s2z0ho`)하고 포털 두 판을 새로 만들었다(`build/phase13/portal/run-k54h0p73`, 시험 68건씩 통과). 세 DB 전환·복귀 시험을 다시 돌려 종료 0을 받았다(`build/phase14/persistent/run-gx30pomd`). 통합 영수증을 새 쌍으로 생성(`build/phase16/37/upgrade-1798623811.json`)하고 `--verify`도 종료 0이다. 공통 시험 68건·WAR 의존성 변경 62건·DB 복원 `RESTORED`, 판정(HOLD)은 그대로다.
+
 ## 60 — Phase 15에서 보류를 다시 판단할 순서
 
 1. **기존 계열 유지: 공급자 기록으로 원본을 다시 만든다.** 4.3.2는 Validation 소스 개정판·생성 입력·컴파일러와 MVC 조립 명령, Beta-2는 게시 시점별 커밋과 포장 명령을 먼저 확보한다. 대체 파일 없이 두 번씩 빌드해 28개·31개 모두 생성되고 원본 그대로 센터 해시와 일치하는지 판정한다. 사후 ZIP 표준화는 원인 분석에만 쓴다.
