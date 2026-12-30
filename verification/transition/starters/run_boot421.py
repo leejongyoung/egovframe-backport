@@ -45,9 +45,18 @@ run.PHASES = {'baseline': '3.5.16', 'unchanged': '4.1.4', 'migrated': '4.2.1'}
 def main():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--maven', type=Path, required=True)
-    parser.add_argument('--source', type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--verify', type=Path, help='기존 실행 디렉터리 대조')
+    mode.add_argument('--maven', type=Path)
+    parser.add_argument('--source', type=Path)
     args = parser.parse_args()
+    if args.verify:
+        data = run.verify(args.verify)
+        for row in data['runs']:
+            print(json.dumps(row))
+        return int(not all(row['passed'] for row in data['runs']))
+    if not args.maven or not args.source:
+        parser.error('--maven과 --source가 필요합니다')
 
     import os
     if os.environ.get('JAVA_HOME', '').find('temurin-17') < 0:

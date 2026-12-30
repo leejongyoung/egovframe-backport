@@ -21,6 +21,8 @@ Boot **4.2.1** → Framework **7.1.1** · Security **7.2.1** · Integration **7.
 - Access: `org.springframework.boot.autoconfigure.jdbc` 패키지 부재 (Boot 4에서 `boot.jdbc`로 이동)
 - Security: 분리 JAR·인가 API 변경 (`check` 제거, 생성자 주입, 자동설정 순서)
 
+**무수정 4.2.1 실측** (`run_boot421_unchanged.py`, 2026-12-31): Access·Security·**Logging 컴파일 실패**, Crypto만 성공. 4.1.4 무수정과 다른 지점은 Logging이다 — 무수정 4.1.4에서는 성공했으나 4.2.1에서는 실패한다. 원인은 `EnvironmentPostProcessor`·`ConfigDataEnvironmentPostProcessor` 클래스가 Boot 4.2.1에서 **핵심 JAR로 이동**했고, 무수정 스타터의 Beta-2 호환 POM이 아직 이 핵심 JAR을 요구하지 않기 때문이다. 즉 **4.2.1 전환 시 Logging 스타터의 POM에 핵심 JAR을 추가해야 한다.**
+
 **Boot 4.1.4에서 만든 이행 사본이 4.2.1에서도 그대로 통과한다** — 4.2.1 전용 추가 이행 수정은 확인되지 않았다. 단, 이 결론은 스타터 4종의 시험(JUnit) 범위다. 포털·소비 앱·배포 WAR는 별개 검증이다.
 
 ## 포털 WAR 시험 (파생 실행)
