@@ -68,3 +68,7 @@ mise exec python@3.12.16 -- python -B -m tools.candidate --input "$RUN" \
 1. [4.3.2 원본 A](../verification/runtime/line43.md)는 `FieldChecks` 누락으로 MVC JAR이 없다. 센터 validation 0.9를 쓴 대조군과 합산하지 않는다. [5.1.0-Beta-2](../verification/runtime/line51.md)도 Maven 버전만으로 출처를 단정하지 않는다. JSON은 작업 트리 전체·도구·실행 명령·시험 결과를 인증하지 않는다. 실제 후보 해시와 빌드 기록을 연결한다.
 2. [기여 기준](../CONTRIBUTING.md#향후-패치와-배포-준비-조건)에 따라 수정 권한, 원본·수정 커밋과 이식 차이, 변경 전후 회귀 결과, 실제 후보의 SHA-256·배포 SBOM·[서명된 출처](../artifacts/attestation.md)를 독립 검토한다. 검증용 SBOM, 미서명 관측서나 README 패치로 대체하지 않는다.
 3. 담당자 권한과 철회 여부를 확인하고, 대상·용도·해시별로 후보 채택·외부 전달·배포를 따로 결정한다. [문서 제출 동의](approval.md)나 도구 옵션으로 이 보류를 해제할 수 없다.
+
+## 2026-12-30 미착수 그룹 재실행
+
+새 실행 쌍으로 검토서를 다시 만들었다: 통합 시험까지 마친 `build/verification/run-sa2awa1o`, 스타터 `build/phase12/starters/run-f6s2z0ho`, 포털 `build/phase13/portal/run-k54h0p73`, 영속 DB `build/phase14/persistent/run-gx30pomd`. `--strict`는 기대대로 종료 1(HOLD)이며 4.3.2 차단 28/28(전체 해시 불일치 27)·Beta-2 차단 31/31(불일치 31)로 기존 결론과 같다. 검토서는 `build/phase16/`에 남겼다.
