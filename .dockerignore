@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!portal/prepare.py
+!portal/pom.xml
+!portal/start.sh
+!portal/src/**
+!verification/transition/pom.xml
+!verification/transition/portal/src/main/**
+!verification/transition/portal/src/test/java/org/egovframe/backport/portal/PortalFlowTest.java
+!verification/transition/starters/*/pom.xml
+!verification/transition/starters/*/src/test/**
