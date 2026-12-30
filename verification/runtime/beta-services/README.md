@@ -34,3 +34,5 @@ mise exec python@3.12.16 -- python -B -m tools.beta_coverage --verify "$run"
 [판독기](report.py)는 `expected.json`과 `services/`의 `maven.status`, `maven.log`, Surefire XML을 대조한다. `results.json`의 `scope=services`에서 `totals`는 선행 모듈 포함, `service_totals`는 네 모듈만이다. 모듈별 `case_ids`에 중복·누락·예상 밖 사례가 있거나 건너뛴 경우도 미통과다. **종료 0은 이 범위만 통과**이며 기본 시험은 실행하지 않는다. 종료 1은 시험·준비 실패 등을 포함하며 판독 오류·중단 등 다른 비정상 종료도 통과가 아니다. 원시 로그·XML은 제출하지 않는다.
 
 위 표는 Phase 13에서 실행한 `build/phase12/21/services-hBnrZkS3` 기록이다. 기본 사본의 `partial`과 `pom_skips` 때문에 엄격 종료 **1**이었다.
+
+**2026-12-30 재실행.** 같은 명령으로 두 사본을 다시 실행했다(`build/phase14/24/services-ZOPRwX0y`). 기본 사본은 통과 3,099/3,104·XML 374·건너뜀 5(Windows 전용)로 위 표와 같다. 서비스 사본은 선행 모듈 포함 200/200·서비스 4개 모듈만 37/37(모두 MongoDB 3·Reactive MongoDB 1·Cassandra 5·Redis 28)으로 같은 표의 결과를 재현했다. 각 `results.json`의 `exit_code`는 0이고 `services` 범위에서 `case_ids`에 중복·누락이 없다. 기본 사본의 `partial`(건너뜀 5건) 때문에 전체 실행은 종료 1이며 판독(HOLD)은 그대로다.
