@@ -75,6 +75,8 @@
 
 **16–21의 Windows·Intel macOS 신규 시험은 미실행이다.** 아래 왼쪽은 과거 호스팅 작업의 원본 → 대조군 → 진단 순서다. 오른쪽의 다른 OS 결과로 미실행을 채우지 않았다.
 
+**2026-12-30 호스팅 재실행 시도 기록.** 원본(`96f9c04`)·대조군(`20bfeca`) 빈 커밋 push와 재시도(시도 2)·재프로브(`d9c40d3`)까지 네 번 모두 **러너 미배정**(단계 0개·로그 없음·수초 내 실패)이다. 그룹 01의 결제 실패·지출 한도 차단과 같은 패턴으로 BILLING 정정이 필요한 상태다. 과거 호스팅 산출물 15개 ZIP은 원장 SHA-256과 전부 일치함을 다시 확인했다(`build/phase10/hosted-M3p5dBem`·`build/phase11/hosted-NO5kPZz7`). BILLING 해소 후 브랜치 push로 즉시 재실행할 수 있다.
+
 | 항목 | 대상 OS 보관본 | 이번 로컬 대조와 한계 |
 | --- | --- | --- |
 | **16** [Windows MyBatis](../verification/runtime/controls/windows-data.md) | 세 번 모두 128/130. 진단에만 `sql-execute`, 원본 메서드 ID 없음 | Linux 4회 모두 2/2 반환·8열 확인. Windows 원인 미확인 |
