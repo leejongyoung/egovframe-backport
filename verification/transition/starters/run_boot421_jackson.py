@@ -46,9 +46,58 @@ run.PHASES = {'baseline': '3.5.16', 'unchanged': '4.2.1'}
 
 orig_prepare = run.prepare
 
+JACKSON_TEST_DEP = '''    <dependency>
+      <groupId>tools.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <scope>test</scope>
+    </dependency>
+'''
+
+def inject_jackson_dep(pom):
+    """Security POM에 시험용 tools.jackson 의존성을 주입한다."""
+    anchor = '''    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-annotations</artifactId>
+    </dependency>
+'''
+    if pom.count(anchor) != 1:
+        raise ValueError('Security POM: 의존성 삽입 기준을 찾을 수 없습니다.')
+    if JACKSON_TEST_DEP in pom:
+        return pom
+    return pom.replace(anchor, anchor + JACKSON_TEST_DEP, 1)
+
+JACKSON_TEST_SOURCE = '''package org.egovframe.backport.security;
+
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class JacksonSerializationStarterTest {
+    @Test
+    void jsonMapperRoundTripsPayloadWithoutCheckedExceptions() {
+        var mapper = JsonMapper.builderWithJackson2Defaults().build();
+        // Jackson 3은 Map 직렬화 순서를 보장하지 않는다 — 역직렬화 복원만 검증한다.
+        var json = mapper.writeValueAsString(Map.of("userId", "editor", "roles", List.of("ROLE_EDITOR")));
+        var back = mapper.readValue(json, Map.class);
+        assertEquals("editor", back.get("userId"));
+        assertEquals(List.of("ROLE_EDITOR"), back.get("roles"));
+    }
+}
+'''
+
 def prepare_jackson_probe(src, name, phase, module):
     """무수정 단계에 Security 최소 수정을 적용한다 — 이행 사본과 동일한 수정."""
     orig_prepare(src, name, phase, module)
+    if name == 'security':
+        pom = module / 'pom.xml'
+        pom.write_bytes(inject_jackson_dep(pom.read_text(encoding='utf-8')).encode())
+        test_dir = module / 'src' / 'test' / 'java' / 'org' / 'egovframe' / 'backport' / 'security'
+        test_dir.mkdir(parents=True, exist_ok=True)
+        (test_dir / 'JacksonSerializationStarterTest.java').write_text(JACKSON_TEST_SOURCE, encoding='utf-8')
     if phase == 'unchanged' and name == 'security':
         from verification.transition.starters.security.migrate import migrate as security_migrate
         security_migrate(module)

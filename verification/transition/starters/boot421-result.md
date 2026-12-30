@@ -60,7 +60,7 @@ Boot **4.2.1** → Framework **7.1.1** · Security **7.2.1** · Integration **7.
 
 **2026-12-31 실행** · `run_boot421_jackson.py`(파생 스크립트)
 
-Security 스타터 시험(`SecurityStarterTest`)에 Jackson 3 직렬화 회귀 검증을 추가하고 체인에서 대조했다.
+Jackson 3 직렬화 회귀 시험(`JacksonSerializationStarterTest`)을 파생 스크립트가 주입하고 체인에서 대조한다. 원본 스타터 템플릿 POM과 시험은 Jackson 2 API 상태(원본)를 유지한다 — 기준 체인의 POM 파싱 실패가 전환 대조의 증거이므로, `tools.jackson` 의존성과 시험은 파생 실행에서 사본에 주입한다.
 
 | 단계 | Boot | 시험 | 결과 |
 | --- | --- | --- | --- |
@@ -68,11 +68,30 @@ Security 스타터 시험(`SecurityStarterTest`)에 Jackson 3 직렬화 회귀 �
 | 무수정 + 최소 수정 | 4.2.1 | 3/3 | **통과** — 회귀 검증 포함 전부 통과 |
 
 **확인한 사실**:
-- 기준(3.5.16) 체인에는 Jackson 3이 없다 — 스타터 POM의 `tools.jackson.core:jackson-databind`(test) 의존성이 BOM 관리 버전을 찾지 못해 POM 파싱 자체가 실패한다. 이것이 전환 대조의 증거다.
-- 무수정 4.2.1(최소 수정 적용) 체인에서 Jackson 3(`JsonMapper`) 직렬화·역직렬화가 체크드 예외 없이 통과한다. 시험은 `writeValueAsString` 후 `readValue`로 필드값을 복원한다(`run-4xp_d2ex`).
+- 기준(3.5.16) 체인에는 Jackson 3이 없다 — 파생 실행이 주입한 `tools.jackson.core:jackson-databind`(test) 의존성이 BOM 관리 버전을 찾지 못해 POM 파싱 자체가 실패한다. 이것이 전환 대조의 증거다.
+- 무수정 4.2.1(최소 수정 적용) 체인에서 Jackson 3(`JsonMapper`) 직렬화·역직렬화가 체크드 예외 없이 통과한다. 시험은 `writeValueAsString` 후 `readValue`로 필드값을 복원한다(`run-cvads06i`, 주입한 회귀 시험 1/1 + 원본 기동 시험 포함 3/3). Jackson 3은 `Map.of()` 직렬화 순서를 JVM 실행마다 보장하지 않으므로 순서 어설션은 두지 않는다.
 - Boot 4.2.1의 `spring-boot-jackson`은 `tools.jackson.core:jackson-databind:3.1.9`에 의존하며, Jackson 3은 `jackson-annotations` 2.21을 함께 사용한다(세션 저장소 JAR로 사전 확인).
 
 **결론**: Security 스타터는 Boot 4.2.1 체인에서 Jackson 3 직렬화 계약이 성립한다. 스타터 범위에서 Jackson 2 → 3 전환에 따른 추가 소스 수정은 필요하지 않다(스타터 코드는 Jackson 2 API를 그대로 유지 — 3.5.16·4.2.1 체인에서 모두 통과). 단, 소비자가 직렬화 계층(예: 커스텀 메시지 컨버터)을 직접 쓰는 앱은 Jackson 3 API(`tools.jackson`) 이수로의 전환을 별개 검증해야 한다.
+
+## 포털 WAR의 실전 DB 전환·백업 복귀 검증 (원본 하네스)
+
+**2026-12-31 실행** · 원본 하네스(`verification.transition.portal.persistent.run`) · 외부 Tomcat · 임시 컨테이너 DB
+
+포털 WAR를 외부 Tomcat에 배포해 세 DB(PostgreSQL 17.6·MySQL 8.0.46·MariaDB 11.4.14)에서 기준→이행→백업 복귀 3단계를 실행했다.
+
+| 엔진 | 기준(before) 3.5.16 | 이행(switch) 4.1.4 | 복귀(restore) 3.5.16 | 결과 |
+| --- | --- | --- | --- | --- |
+| PostgreSQL 17.6 | 통과 | 통과 | 통과 | **통과** |
+| MySQL 8.0.46 | 통과 | 통과 | 통과 | **통과** |
+| MariaDB 11.4.14 | 통과 | 통과 | 통과 | **통과** |
+
+**실행 근거** (`build/phase14/persistent/run-2zjpzv_i`, 재대조 종료 0):
+- 포털 빌드: 기준(3.5.16) 71/71, 이행(4.1.4) 71/71 (`run-as2uj6dl`).
+- 기준 WAR가 신청·첨부를 남긴 뒤 지문과 DB 백업을 확보하고, 이행판이 같은 DB에서 기존 데이터를 조회·승인하며, 최초 기준 WAR가 백업을 별도 `restored` DB에 복원한다. 복원 지문이 기준 지문과 일치해야 통과한다.
+- 스타터 체인: 원본 하네스 스타터 빌드(`run-ak0uuqb5`)를 현재 템플릿으로 새로 만들어 포털 빌드에 연결했다.
+
+**결론**: 포털 WAR는 세 실전 DB에서 Boot 3.5.16 → 4.1.4 전환과 백업 복귀가 동작한다. 전환 이후의 쓰기를 운영 DB에서 어떻게 회수할지는 별개 과제다.
 
 ## 스타터 4종 동시 기동 검증 (파생 실행)
 
