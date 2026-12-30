@@ -63,6 +63,21 @@ Boot 3.5.16과 4.1.4가 JDK 17·21·25에서 각각 같은 업무 시험 **68건
 
 동일한 로컬 실행을 다시 읽으려면 위 `--verify`에 `RUN=build/phase13/portal/run-ibqgiqz7`, `FREEZE=build/phase15/freeze/run-seqfze2f`를 쓴다. 포털·스타터 사본, DB별 기록과 기동 로그, 전용 캐시가 필요하다. [검토서](../../../contribution/candidate.md)와 [현황판](../../../contribution/candidate-board.md)은 같은 두 해시의 12개 조합을 확인했지만 모두 엄격 모드 종료 1이다. [관측서](../../../artifacts/portal-observation.md)는 두 판 모두 서명 번들이 없어 **UNSIGNED · HOLD**다.
 
+## Phase 16 실측 · 공유 DB 전환과 장애 복귀
+
+동일한 스키마를 공유하는 두 WAR 사이에서 기준판 → 이행판 → 기준판으로 전환할 때, **이행판 JVM을 강제 종료**한 뒤 기준판이 확정 업무를 대조하는 방식이다. 2026-12-30 실행(`build/phase16/live/run-fvoum8g3`)에서 여섯 조합 모두 **공유 DB 복귀 6/6**, 배포는 보류다. 모든 조합에서 손실·중복 0건, 변경 1건(이행판이 승인한 최초 신청)이다.
+
+| JDK | DB | 예열 조회판 첫 읽기 | 이행판 중단 → 기준판 조회 |
+| --- | --- | ---: | ---: |
+| 21 | PostgreSQL 17.6 | 0.078초 | 162.486ms |
+| 21 | MySQL 8.0.46 | 0.092초 | 114.189ms |
+| 21 | MariaDB 11.4 | 0.081초 | 118.938ms |
+| 25 | PostgreSQL 17.6 | 0.090초 | 179.129ms |
+| 25 | MySQL 8.0.46 | 0.146초 | 164.880ms |
+| 25 | MariaDB 11.4 | 0.090초 | 148.329ms |
+
+복귀 시간은 JVM 중단 요청부터 기준판 인증 조회까지다. DB 장애 복구 시간이나 원격 사용자 체감 시간이 아니다. 이 시험도 판정 자체는 **HOLD**를 바꾸지 않는다. [검토서](../../../contribution/candidate.md)와 [현황판](../../../contribution/candidate-board.md)에 `--live-run`을 지정하면 이 관측이 반영된다.
+
 ## Phase 14 실측
 
 | 공개 Boot | 외부 Tomcat | 공통 시험 | WAR 내장 JAR | 시험 경로에만 있는 JAR | 로그인한 JDK |
