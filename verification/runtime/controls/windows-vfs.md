@@ -77,3 +77,7 @@ python -B -m verification.runtime.controls.windows_vfs --diagnostic $zip --windo
 각 단계에서 로컬 공급자의 실제 파일과 목표 파일을 `Files.isSameFile`·실제 경로로 대조한다. VFS로 이전 내용 전체와 파일 끝을 읽고 표기 이름을 한 줄 덧붙인 뒤 NIO로 다시 읽는다. 한글까지 이스케이프한 ASCII URI는 JDK에서 경로로 되돌려 같은 파일인지 확인한다. VFS에 ASCII URI를 전달한 시험은 아니다.
 
 `runs.<입력>.files.roundtrip`은 네 표기가 모두 성공하고 실행 폴더·드라이브까지 포함한 URI와 최종 바이트가 맞아야 남는다. `files.created`와 `same_file_verified=true`는 **별도** `testfolder/file1.txt`가 원래 생성 단계에서 정확히 그 위치에 빈 파일로 생긴 경우다. 두 파일 모두 상대 경로·이스케이프 경로·크기·SHA-256을 기록한다. 따라서 왕복을 마쳐도 이후 `resolve`가 실패할 수 있고, 두 파일이 일치해도 인증 객체가 빠지면 여전히 종료 1이다. Windows에서는 Maven 종료 뒤 남은 파일도 대조한다. Windows 전용 명령은 다른 OS에서 종료 2이며 로컬 결과를 Windows 판정에 더하지 않는다.
+
+### 2026-12-30 미착수 그룹 재실행
+
+원본 실행 52731384594(커밋 `d97a3d0`, 빈 커밋 push)의 `line43` Windows는 과거 원본과 같은 통과 1,812/1,846·오류 2·종료 1이다. 대조군 진단 실행 52731499380(커밋 `19374a7`)의 `line43` Windows도 과거 진단과 같은 통과 1,826/1,846·오류 1·종료 1이다. 원장 9행 추가(`build/phase16/stage2-zip/`). 판정 HOLD 그대로다.

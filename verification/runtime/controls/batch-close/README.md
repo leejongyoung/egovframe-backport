@@ -66,3 +66,7 @@ mise exec python@3.12.16 -- python -B -m verification.runtime.controls.batch-clo
 ```
 
 [실행기](run.py)는 `build/phase8/05/source51`의 Batch 입력 지문을 [기존 검사](../windows_batch.py)로 대조하고 해당 시험 XML의 `repo` 의존성과 JUnit Platform Launcher 1.12.2를 쓴다. `build/phase9/12/line51-arm64.iid`의 로컬 이미지에서 네트워크 없이 필요한 소스만 컴파일한다. `build/phase15/20` 아래 임시 사본과 컨테이너 임시 공간만 쓴다. 종료 0은 선택한 대조 결과 일치, 1은 JVM 실행·단언 실패, 2는 입력·준비·컴파일 오류다.
+
+### 2026-12-30 미착수 그룹 재실행
+
+원본 실행 52731384594(커밋 `d97a3d0`, 빈 커밋 push)의 `line51` Windows는 과거 원본과 같은 통과 2,816/2,827·종료 1이다. 대조군 진단 실행 52731499380(커밋 `19374a7`)의 `line51` Windows도 과거 진단과 같은 방향이다. 원장 9행 추가(`build/phase16/stage2-zip/`). 핸들 해제는 기존 단언을 유지한 채 재실행 대상이다.

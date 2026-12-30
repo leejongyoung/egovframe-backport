@@ -109,3 +109,7 @@ mise exec python@3.12.16 -- python -B -m verification.runtime.controls.macos_ai 
 ```
 
 원본 시험 파일의 상대 경로와 바이트를 SHA-256으로 확인하고 134개 메서드를 식별한다. `--reference`는 보존된 22개 XML의 전체 사례와 JVM을 대조한다. `--control`은 `revision.json`, `work/result.json`, `work/cases.json`에서 원본 커밋·Intel·[파일 처리 패치](beta-offline-io.md) 해시·집계와 미통과 목록을 대조한다. 대조군에는 통과 메서드별 시간은 없다. 종료 2는 판독 불가, 1은 AI 미통과 또는 전체 Maven 실패, 0은 선택 자료의 대조 성공이다. 대조군의 실패 식별자를 과거 원본에 소급하지 않는다. 제한 완화·생략·재시도 없이 **HOLD**를 유지한다.
+
+### 2026-12-30 미착수 그룹 재실행
+
+원본 실행 52731384594(커밋 `d97a3d0`, 빈 커밋 push)의 `line51` macOS Intel은 과거 원본과 같은 2,697/2,710·실패 1·오류 7·종료 1이다. 대조군 진단 실행 52731499380(커밋 `19374a7`)은 macOS line51 전체 통과(3,099/3,104·종료 0)다. 원장 9행 추가(`build/phase16/stage2-zip/`). 제한 완화·생략·재시도 없이 HOLD를 유지한다.
