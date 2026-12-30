@@ -32,3 +32,7 @@ portal_sbom --output && portal_sbom --verify
 `--verify`는 영수증을 신뢰하지 않고 WAR와 각 실행 입력부터 다시 계산해 파일 집합과 바이트를 대조한다. 두 문서를 똑같이 잘못 고치거나 영수증의 해시까지 갱신해도 실제 WAR와 다르면 실패한다. 이전 형식은 보존하고 새 경로에 생성한다. 생성·일치는 종료 `0`, 입력·출력 오류나 불일치는 `1`, 명령 인자 오류는 `2`다. 일치는 시험 통과·출처 서명·배포 승인과 별개다.
 
 오프라인 시험: `mise exec python@3.12.16 -- python -B -m unittest discover -s tests -p 'test_portal_sbom.py'`.
+
+### 2026-12-30 미착수 그룹 재실행
+
+새 실행 쌍(`RUN=build/phase13/portal/run-k54h0p73`)으로 SBOM을 새로 만들고(`build/phase15/50/portal-run-k54h0p73`) `--verify`로 재생성 대조했다. 두 단계 모두 종료 0이며 WAR 의존 관계는 기존과 같은 규모다. 일치는 시험 통과·출처 서명·배포 승인과 별개이며 HOLD를 바꾸지 않는다.
