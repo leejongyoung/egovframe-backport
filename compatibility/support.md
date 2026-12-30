@@ -70,3 +70,7 @@ diff -u compatibility/support.csv "$out/support-proposed.csv"
 - **Spring:** [네 제품의 공개 지원표](calendar-update.md)와 위 Enterprise 문서 목록의 지원표에서 각각 20개 계열의 최초 공개·OSS 종료·Enterprise 종료 월 60개 값이 원장과 일치했다. 종료 공지 5건과 Enterprise 문서 예시 8개도 확인했다. Boot 4.0.x는 12월 17일 종료를 발표했지만 Security·Integration 7.0.x는 **종료 월**까지만 확인된다. 같은 BOM의 Framework 7.0.x는 OSS 종료 월이 2027-07이다.
 - **센터 EOS:** [2026-11-13 오픈커뮤니티 사무국 공지](https://open.egovframe.org/oc/support/noticeItem.do?nttId=21217)에서 3.x 이하 **2026-12-31**, 4.x **2029-06**, 5.x **2032-06**과 종료되는 서비스 범위를 확인했다. 3.x 이하와 달리 4.x·5.x에 일자를 덧붙이지 않는다. 센터 원문과 배포·후속 공지 직접 조회는 HTTP 400이었다. 사무국 요약에 없는 기술 문의·전환 안내 지속은 [기존 원문 확인 기록](../contribution/phase13.md)을 따랐다.
 - **실행환경:** [4.3.2-Final](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v4.3.2-Final)과 [5.1.0-Beta-2](https://github.com/eGovFramework/egovframe-runtime/releases/tag/v5.1.0-Beta-2)는 모두 2026-11-17 공개됐고 제품별 관리 버전 8개가 원장과 일치했다. [공식 릴리스 목록](https://api.github.com/repos/eGovFramework/egovframe-runtime/releases)의 Beta-2는 `prerelease: false`이지만 태그와 [11월 26일 베타 안내](https://www.egovframe.go.kr/home/ntt/nttRead.do?pagerOffset=0&searchKey=&searchValue=&menuNo=74&bbsId=6&nttId=1975)를 무시하고 정식판이나 Boot 4 지원으로 판정하지 않는다.
+
+### 2026-12-30 미착수 그룹 재실행
+
+기준일 표 생성을 다시 돌렸다. 오프라인 대조는 종료 0(`build/phase15/55/run-YIPzACo1/support.md`)이고 온라인 갱신 대조도 변경 제안 0항목으로 원장과 차이가 없다. HOLD와 재개 조건은 그대로다.
