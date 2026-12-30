@@ -1,6 +1,6 @@
 # Linux·Windows·macOS 공통 회귀 시험
 
-**현행 기준은 한 번의 비공개 Actions 실행에서 같은 시도·커밋의 여섯 조합이 모두 통과하는 것이다.** `v2-linux-windows-macos`는 각 OS에서 `line43` / Temurin 8과 `line51` / Temurin 17을 대조한다. [보관본](platform-results.json)은 `python -m tools.platform_results check`로 확인한다. 과거 네 조합, 로컬 실행, 공개 포크 결과로 빠진 조합을 채우지 않는다.
+**현행 기준은 한 번의 호스팅 Actions 실행에서 같은 시도·커밋의 여섯 조합이 모두 통과하는 것이다.** `v2-linux-windows-macos`는 각 OS에서 `line43` / Temurin 8과 `line51` / Temurin 17을 대조한다. [보관본](platform-results.json)은 `python -m tools.platform_results check`로 확인한다. 과거 네 조합, 로컬 실행, 공개 포크 결과로 빠진 조합을 채우지 않는다.
 
 [공통 시험](regression.md)은 신청서 바인딩, 한글 MVC 요청과 UTF-8 응답, 권한 위임·복원, 메시지 순서, H2 트랜잭션을 비교한다. [기준 JDK](jdks.csv)와 Maven 3.9.16을 사용한다. 같은 계열의 OS별 결과만 비교하며 [배포판 비교](vendors.md), Gradle 탐색, 실제 웹 서버·외부 DB 시험, [원본의 Windows 전용 시험](runtime/windows/README.md)과 구분한다.
 
@@ -39,7 +39,7 @@ python -m tools.platform_results check --historical --input build/phase9/33/phas
 
 저장소 루트에서 `python -m tools.platform_results check`로 여섯 영수증의 무결성, 범위·시도·조합, JVM·시험 결과를 오프라인으로 확인한다. 현행 입력 해시에는 위 세 경로와 [워크플로](../.github/workflows/platform.yml), [집계 도구](../tools/platform_results.py)가 들어간다. 커밋의 파일과 현재 파일의 SHA-256을 대조할 때 CRLF는 LF로 통일한다. 건수가 같아도 입력이 바뀌면 다시 실행해야 한다. 후보 검토에서는 보관본이 없거나 다른 시도의 자료가 섞이면 교차 OS 근거를 보류한다. 이 검사는 운영 환경 지원이나 배포 승인이 아니다.
 
-새 결과는 성공한 **한 시도**의 실행 번호, 시도 번호, 전체 커밋 ID를 순서대로 공백으로 구분해 입력한다. 해당 커밋이 로컬 저장소에 있어야 하며 GitHub CLI에 비공개 저장소의 Actions 읽기 권한이 필요하다.
+새 결과는 성공한 **한 시도**의 실행 번호, 시도 번호, 전체 커밋 ID를 순서대로 공백으로 구분해 입력한다. 해당 커밋이 로컬 저장소에 있어야 하며 GitHub CLI에 공개 저장소의 Actions 읽기 권한이 필요하다.
 
 ```sh
 read -r RUN ATTEMPT REVISION

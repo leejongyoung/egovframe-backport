@@ -4,6 +4,8 @@
 
 [대조군 #52474598740 · 시도 1](https://github.com/leejongyoung/egovframe-backport/actions/runs/52474598740/attempts/1)에서는 Intel에서도 AI core가 **134/134**로 집계되고 연동 모듈 두 개가 각각 57/57·60/60 통과했다. AI 코드와 제한 시간은 바꾸지 않았다. 같은 실패가 재현되지 않았으므로 시간 초과나 URL 교체의 효과라고 결론 내리지 않는다. 다른 모듈 오류로 전체 Maven은 실패했다.
 
+**2026-12-30 재실행.** BILLING 정정 후 대조군 진단 실행 52712635527(커밋 `60e0aec`)의 `line51` macOS Intel은 **전체 통과**(통과 3,099/3,104·오류 0·Maven 종료 0)였다. 과거 진단(통과 2,981·실패 1·오류 1·종료 1)과 다르고 과거 대조군(전체 통과)과 같은 방향이다. AI 코드는 바꾸지 않았으므로 시간 초과나 URL 교체의 효과로 결론 내리지 않는다. 원본 실행 52710166389(커밋 `b2c6606`)의 `line51`은 과거 원본과 같은 통과 2,697/2,710·실패 1·오류 7·종료 1이다. 근거 `build/phase16/16`·원장 행 추가.
+
 [추가 진단 #52477356831](https://github.com/leejongyoung/egovframe-backport/actions/runs/52477356831/attempts/1)은 **133/134**였다. `EgovMarkdownTextExtractorTest.linkPatternsAreLinear` 55행에서 `AssertionFailedError` → `AssertTimeoutPreemptively$ExecutionTimeoutException`이 확인됐다. 이 실행의 단일 호출 제한은 3초다. 연동 두 프로젝트는 미실행이다. 최초 원본의 실패 ID는 여전히 알 수 없다. 다른 세 모듈의 시험 계측을 바꾼 실행이므로 머신 부하나 특정 구현을 원인으로 단정하지 않으며 제한 시간도 연장하지 않는다.
 
 ## 15단계 22 · 메서드 시간과 제한 초과 판정

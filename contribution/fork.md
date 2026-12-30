@@ -18,7 +18,7 @@
 
 [공식 기여 안내](https://github.com/eGovFramework/egovframe-runtime/blob/89b47b26edfc57d2033fe04412ddd9e45960fd31/README.md#L472-L479)는 이슈 논의 → 포크에서 분기 → 테스트 작성·전체 통과 확인 → PR 순서입니다. 먼저 [#503](https://github.com/eGovFramework/egovframe-runtime/issues/503)에서 기존 저장소 설정에 덧붙일 소스 JAR 예시, 대상 `main`, 문서 변경의 시험 범위를 협의합니다. `docs/503-maven-sources`는 조회 당시 포크에 없던 제안명이지 공식 규칙이 아닙니다. [#505](https://github.com/eGovFramework/egovframe-runtime/issues/505)는 별도 논의입니다.
 
-아래는 **합의 후** 이 비공개 저장소 루트에서 실행할 예시입니다. 임시 디렉터리에 공식 `main`만 복제하고 기존 공개 포크를 `origin`으로 등록합니다. 새 사본의 인덱스에 [검토한 패치](runtime-readme.patch)만 적용하며 커밋·푸시는 하지 않습니다.
+아래는 **합의 후** 이 공개 저장소 루트에서 실행할 예시입니다. 임시 디렉터리에 공식 `main`만 복제하고 기존 공개 포크를 `origin`으로 등록합니다. 새 사본의 인덱스에 [검토한 패치](runtime-readme.patch)만 적용하며 커밋·푸시는 하지 않습니다.
 
 ```sh
 (

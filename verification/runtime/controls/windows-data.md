@@ -51,6 +51,8 @@ Windows는 [전용 격리 작업](../native/windows.md)의 `line43` x64에서 �
 
 **2026-12-29 KST · 새 Windows 실행은 미실행이다.** Windows x64 러너가 없어 세 보관 ZIP을 원장과 다시 대조했다. 세 작업 각각 Data Access 128/130, 오류 2, Maven 종료 1이었다. 원본에는 사례 목록이 없어 `cases: null`이다. 대조군·추가 진단에서만 다음 오류 ID가 일치했다. `sql-execute`는 추가 진단에서만 확인됐다. 과거의 삽입 반환·8열 일치 근거는 없으며, `native_repeat: null`을 재실행 성공으로 세지 않는다.
 
+**2026-12-30 BILLING 정정 후 재실행.** 원본 실행 52710166389(커밋 `b2c6606`)의 `line43` Windows는 과거 원본과 같은 통과 1,812/1,846·오류 2·종료 1이다. 대조군 진단 실행 52712635527(커밋 `60e0aec`)의 `line43` Windows도 과거 진단과 같은 통과 1,826/1,846·오류 1·종료 1이다. 두 조합 모두 Data Access 128/130을 유지한다. 근거 `build/phase16/16`·원장 행 추가. Windows 러너 미배정 기록은 해소됐다.
+
 - `org.egovframe.rte.psl.dataaccess.mybatis.ParameterMapTest#testParameterMapInsert`
 - `org.egovframe.rte.psl.dataaccess.mybatis.ParameterMapTest#testParameterMapInsertWithNullValue`
 

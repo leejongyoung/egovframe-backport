@@ -4,7 +4,7 @@
 
 ## 실행과 판정
 
-비공개 저장소의 **Actions → Runtime JAR reproducibility → Run workflow**에서 검토한 리비전을 선택한다. 기본 브랜치에 워크플로가 등록되어 있어야 한다. `workflow_dispatch`만 받으며 세 작업은 별도 Ubuntu 24.04 x64 러너에서 독립적으로 진행한다. 한 작업의 실패로 다른 작업을 취소하지 않는다.
+공개 저장소의 **Actions → Runtime JAR reproducibility → Run workflow**에서 검토한 리비전을 선택한다. 기본 브랜치에 워크플로가 등록되어 있어야 한다. `workflow_dispatch`만 받으며 세 작업은 별도 Ubuntu 24.04 x64 러너에서 독립적으로 진행한다. 한 작업의 실패로 다른 작업을 취소하지 않는다.
 
 | 작업 이름 | 입력 | 정상 관측 조건 |
 | --- | --- | --- |

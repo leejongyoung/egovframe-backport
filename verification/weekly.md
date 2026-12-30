@@ -32,7 +32,7 @@ gh api "repos/$repo/commits/main" --jq .sha
 gh workflow view "$wf" -R "$repo" --ref main --yaml
 ```
 
-수동 실행은 별도 허가가 있을 때만 한다. 비공개 저장소·대상 커밋·작업 이름을 확인하고, 입력 없는 `workflow_dispatch`, `contents: read`(관측은 추가로 `actions: read`), 게시 단계가 없는지 대조한다. 승인 범위와 다르면 중단한다.
+수동 실행은 별도 허가가 있을 때만 한다. 대상 저장소·커밋·작업 이름을 확인하고, 입력 없는 `workflow_dispatch`, `contents: read`(관측은 추가로 `actions: read`), 게시 단계가 없는지 대조한다. 승인 범위와 다르면 중단한다.
 
 ```sh
 gh workflow run "$wf" -R "$repo" --ref main

@@ -4,7 +4,7 @@
 
 ## 실행과 기준
 
-기본 브랜치에 워크플로가 등록된 뒤 비공개 저장소의 **Actions → Original runtime builds → Run workflow**에서 검토한 브랜치를 선택한다. `workflow_dispatch` 전용이며 push·PR·예약 실행은 없다. 아래는 판독 기준이지 이 워크플로의 원격 실행 실적이 아니다.
+기본 브랜치에 워크플로가 등록된 뒤 공개 저장소의 **Actions → Original runtime builds → Run workflow**에서 검토한 브랜치를 선택한다. `workflow_dispatch` 전용이며 push·PR·예약 실행은 없다. 아래는 판독 기준이지 이 워크플로의 원격 실행 실적이 아니다.
 
 | 작업 | 명령과 범위 | 판독 기준 |
 | --- | --- | --- |

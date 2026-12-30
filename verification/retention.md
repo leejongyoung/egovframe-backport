@@ -8,7 +8,7 @@
 
 [Java verification](../.github/workflows/verification.yml)은 매주 월요일 09:17 KST(00:17 UTC)에 기본 브랜치를 검증한다. 예약 시각과 실제 실행 시각은 다를 수 있다. 실행이 없거나 실패한 주는 **미확인**이다. 이전 통과 기록으로 채우지 않는다.
 
-| 범위 | 비공개 Actions 산출물 | 보관 설정 |
+| 범위 | Actions 산출물 | 보관 설정 |
 | --- | --- | --- |
 | PR·`main` 변경·수동·예약 실행 | 조합별 집계용 XML, 공통 시험의 `parity.json`, `classpath-line43`·`classpath-line51`, `verification-reports` | 14일 |
 | **성공한 예약 실행만** | `compatibility-YYYY-MM-DD-실행ID-시도번호` | 90일 |
@@ -29,7 +29,7 @@
 
 ## 특정 실행을 다시 받기
 
-비공개 저장소에 읽기 권한이 있는 사용자가 저장소 루트에서 실행한다. GitHub CLI로 성공한 예약 실행을 찾고, 해당 실행의 **시도별 작업 요약**에서 보관본 이름과 `SHA256SUMS`의 SHA-256을 따로 확인한다. `RUN`은 화면의 순번이 아니라 `databaseId`다. 여러 시도의 파일을 섞지 않는다.
+공개 저장소에 읽기 권한이 있는 사용자가 저장소 루트에서 실행한다. GitHub CLI로 성공한 예약 실행을 찾고, 해당 실행의 **시도별 작업 요약**에서 보관본 이름과 `SHA256SUMS`의 SHA-256을 따로 확인한다. `RUN`은 화면의 순번이 아니라 `databaseId`다. 여러 시도의 파일을 섞지 않는다.
 
 ```sh
 gh run list --workflow verification.yml --event schedule --status success --limit 20 \

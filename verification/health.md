@@ -1,6 +1,6 @@
 # 주간 예약 실행과 실패 알림
 
-[Weekly health](../.github/workflows/weekly-health.yml)는 월요일 **13:17 KST**(04:17 UTC)에 비공개 저장소 `leejongyoung/egovframe-backport`의 `main`에서 아래 네 워크플로의 **현재 활성 상태와 최근 2주 예약**을 점검한다. 점검이 한 주 빠져도 다음 주에 직전 주의 누락·실패가 드러난다. [점검 실행 목록](https://github.com/leejongyoung/egovframe-backport/actions/workflows/weekly-health.yml)의 **Summary**에서 예약·생성 시각, 실행 링크와 시도 번호, 실패·누락 작업을 확인한다.
+[Weekly health](../.github/workflows/weekly-health.yml)는 월요일 **13:17 KST**(04:17 UTC)에 공개 저장소 `leejongyoung/egovframe-backport`의 `main`에서 아래 네 워크플로의 **현재 활성 상태와 최근 2주 예약**을 점검한다. 점검이 한 주 빠져도 다음 주에 직전 주의 누락·실패가 드러난다. [점검 실행 목록](https://github.com/leejongyoung/egovframe-backport/actions/workflows/weekly-health.yml)의 **Summary**에서 예약·생성 시각, 실행 링크와 시도 번호, 실패·누락 작업을 확인한다.
 
 | 월요일 KST | 필수 작업 | 실행 성공 후 별도로 읽을 자료 |
 | --- | --- | --- |
