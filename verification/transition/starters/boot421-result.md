@@ -23,14 +23,20 @@ Boot **4.2.1** → Framework **7.1.1** · Security **7.2.1** · Integration **7.
 
 **무수정 4.2.1 실측** (`run_boot421_unchanged.py`, 2026-12-31): Access·Security·**Logging 컴파일 실패**, Crypto만 성공. 4.1.4 무수정과 다른 지점은 Logging이다 — 무수정 4.1.4에서는 성공했으나 4.2.1에서는 실패한다.
 
-**원인 규명** (`run_boot421_unchanged_fix.py`): 무수정 4.2.1 Logging 실패의 원인은 핵심 JAR 의존성 누락이 아니라 **패키지 이동**이다. `EnvironmentPostProcessor`·`ConfigDataEnvironmentPostProcessor`가 `org.springframework.boot.env`에서 `org.springframework.boot`로 옮겨갔다. 무수정 사본에 이 import 경로 교체와 등록 키 수정(이행 사본과 동일한 최소 수정)만 적용하면 **무수정 4.2.1이 통과한다** — 무수정 단계가 컴파일 성공(exit 0)이다. Access·Security는 여전히 실패(이행 사본과 동일한 원인: JDBC 자동설정 패키지 이동, 인가 API 변경).
+**기동 증빙** (`run_boot421_registration.py`, 2026-12-31): 무수정 4.2.1 Logging에서 등록 키가 구 경로를 참조하면 **기동 시 `logging.pattern.correlation` 주입이 조용히 유실된다**. 무수정 사본(소스 import만 수정, 등록 키는 구 경로 유지)에 원본 기동 시험을 붙여 실행하면 패턴이 주입되지 않아 기동 시험이 실패한다. 등록 키까지 수정하면 원본 기동 시험을 포함해 **18/18 통과**다. 무수정 4.2.1을 쓸 때 등록 키 수정이 함께 필요하다는 결정적 증거다.
+
+**원인 규명** (`run_boot421_unchanged_fix.py`): 무수정 4.2.1 Logging 실패의 원인은 핵심 JAR 의존성 누락이 아니라 **패키지 이동**이다. `EnvironmentPostProcessor`·`ConfigDataEnvironmentPostProcessor`가 `org.springframework.boot.env`에서 `org.springframework.boot`로 옮겨갔다. 무수정 사본에 이 import 경로 교체와 등록 키 수정(이행 사본과 동일한 최소 수정)만 적용하면 **무수정 4.2.1이 통과한다** — 무수정 단계가 컴파일 성공(exit 0)이다.
+
+**최소 수정 검증** (`run_boot421_unchanged_minfix.py`, 2026-12-31): 무수정 4.2.1 Access·Security도 **소스 수정만** 통한다 — Access는 JDBC 자동설정 참조 이동만, Security는 인가 API 변경(`check` 제거 등)만 적용하면 컴파일 통과(exit 0). 무수정 4.2.1을 쓸 때 필요한 것은 핵심 JAR 교체가 아니라 이 최소 수정들이다.
+
+**대조군** (`run_boot421_registration.py`, 2026-12-31): 무수정 4.2.1 Logging에 소스 수정 + 등록 키 수정을 함께 적용하면 원본 기동 시험을 포함해 **18/18 통과**다 — 등록 키가 구 경로를 참조할 때만 기동 증빙(패턴 주입 유실)이 재현된다.
 
 **Boot 4.1.4에서 만든 이행 사본이 4.2.1에서도 그대로 통과한다** — 4.2.1 전용 추가 이행 수정은 확인되지 않았다. 단, 이 결론은 스타터 4종의 시험(JUnit) 범위다. 포털·소비 앱·배포 WAR는 별개 검증이다.
 
 **4.2.1 전환 시 필요한 수정 목록** (이행 사본 검증으로 확인됨):
 - Access: JDBC 자동설정 패키지 이동 대응 (`org.springframework.boot.autoconfigure.jdbc` → `org.springframework.boot.jdbc`)
 - Security: 분리 JAR 도입(`spring-boot-security`), 인가 API 변경(`check` 제거, 생성자 주입, 자동설정 순서)
-- Logging: 환경 후처리기 인터페이스의 패키지 이동(`org.springframework.boot.env` → `org.springframework.boot`) 및 등록 키 수정(`META-INF/spring.factories`)
+- Logging: 환경 후처리기 인터페이스의 패키지 이동(`org.springframework.boot.env` → `org.springframework.boot`) 및 등록 키 수정(`META-INF/spring.factories`). **등록 키가 구 경로를 참조하면 후처리기가 등록되지 않는다** — 4.2.1 핵심 JAR에 구 경로 클래스가 없고, 등록 키 해석은 인터페이스 FQCN으로 수행되기 때문이다. 무수정 사본은 컴파일은 통과하지만 기동 시 `logging.pattern.correlation` 주입이 조용히 유실된다. 무수정 4.2.1을 쓸 때 등록 키 수정도 함께해야 하는 이유다.
 - 포털(소비 앱): `PortalErrors`에서 `setInstance` 호출 추가 (문제 상세 응답의 `instance` 필드 유지)
 
 ## 포털 WAR 시험 (파생 실행)
