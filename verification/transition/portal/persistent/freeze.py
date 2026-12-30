@@ -44,7 +44,9 @@ def trial(work, key, jdk, launches, hashes):
         if cut == 'switch':
             reader = secrets.token_hex(24)
             with adapter.reader(container, password, reader):
-                with war.deploy(launches['migrated'], folder / 'switch', jdk, url, reader, demo, paused=True) as http:
+                # 쓰기중지 기동도 쓰기 계정으로 기동한다. 대기 기록은 INSERT가 필요하기 때문이다.
+                with war.deploy(launches['migrated'], folder / 'switch', jdk, url, password, demo,
+                                paused=True) as http:
                     switched = pause.exercise(http, demo, before)
         marks['restoring'] = monotonic_ns()
         proof = backup.restore_frozen(adapter, container, password, data, baseline)

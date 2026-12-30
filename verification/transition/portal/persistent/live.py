@@ -87,7 +87,9 @@ def trial(work, key, jdk, launches, hashes):
             obs['reconnect'] = reconnect.exercise(*db, blue, demo, before)
             reader = secrets.token_hex(24)
             with adapter.reader(container, password, reader):
-                with war.deploy(launches['migrated'], folder / 'reader', jdk, url, reader, demo, paused=True) as http:
+                # 쓰기중지 기동도 쓰기 계정으로 기동한다. 대기 기록은 INSERT가 필요하기 때문이다.
+                with war.deploy(launches['migrated'], folder / 'reader', jdk, url, password, demo,
+                                paused=True) as http:
                     obs['warm'] = warm.exercise(blue, http, demo, before)
             with war.deploy(launches['migrated'], folder / 'green', jdk, url, password, demo, control=standby) as green:
                 exercise_pair(obs, blue, green, demo, active, standby, fingerprint)
