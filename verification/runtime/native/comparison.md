@@ -95,3 +95,7 @@ mise exec python@3.12.16 -- python -B -m tools.native_compare \
 - `pairs[].first_divergence`는 원본→대조군, `matrix[].diagnostic_vs_control`은 대조군→진단이다. `position`·`project`와 달라진 `fields`별 `[전, 후]`가 남는다. 차이가 없으면 `null`, 진단 미편성이면 해당 비교 키가 없다. 작업별 `first_failure`·`failure_reasons`는 첫 실패와 전체 실패 분류, `unexecuted`는 기준 순서의 미실행 목록, `xml_skips`는 실패 여부와 무관한 프로젝트별 XML 건너뜀 수다.
 - 원본·대조군 `actions.json`이나 진단 `execution.json`이 있으면 별도 작업 결론을 `hosted_conclusion`에 표시한다. ZIP 원장에 포함되지 않은 보조 기록이며, 진단 기록에는 시도 번호가 없다. 기록 파일이 없으면 `null`(미확인)이지 취소나 성공이 아니다. 작업 취소(`cancelled`)·작업 생략(`skipped`)은 보관된 Maven 결과와 별개다. 취소로 Maven 보고서가 없으면 비교를 중단한다.
 - 출력은 입력 폴더 밖의 **새 JSON**이어야 한다. 누락·불일치나 기존 출력 경로는 종료 2다. 종료 0은 보관본 사이의 일치를 뜻하며, 서명된 출처 증명이나 원본 XML 재검증이 아니다. **HOLD 유지.**
+
+### 2026-12-30 미착수 그룹 재실행
+
+보관본 15건으로 오프라인 대조(`tools.native_compare`)를 다시 돌렸다. 종료 0(`build/phase14/06/run-vSglFDRh`)이며 원본·대조군·진단의 ZIP·추출본이 모두 일치했고 Maven 성공은 원본 0/6·대조군 1/6·진단 0/3 그대로다. 신규 호스팅 실행은 0건, HOLD 유지다.
