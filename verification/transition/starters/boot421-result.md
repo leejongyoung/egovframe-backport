@@ -31,6 +31,8 @@ Boot **4.2.1** → Framework **7.1.1** · Security **7.2.1** · Integration **7.
 
 **대조군** (`run_boot421_registration.py`, 2026-12-31): 무수정 4.2.1 Logging에 소스 수정 + 등록 키 수정을 함께 적용하면 원본 기동 시험을 포함해 **18/18 통과**다 — 등록 키가 구 경로를 참조할 때만 기동 증빙(패턴 주입 유실)이 재현된다.
 
+**Security 인가 API는 이미 Boot 4 경로를 쓴다** — 베타 소스(`EgovSecurityConfiguration`)가 `authorizeHttpRequests` + Lambda DSL과 `PathPatternRequestMatcher`를 이미 사용하고, 이행 수정은 이 체인을 건드리지 않는다(`check` 제거·생성자 주입만 다룬다). Security 6.5→7의 Lambda DSL 이행은 이 스타터 범위에서 추가 수정이 필요하지 않다.
+
 **Boot 4.1.4에서 만든 이행 사본이 4.2.1에서도 그대로 통과한다** — 4.2.1 전용 추가 이행 수정은 확인되지 않았다. 단, 이 결론은 스타터 4종의 시험(JUnit) 범위다. 포털·소비 앱·배포 WAR는 별개 검증이다.
 
 **4.2.1 전환 시 필요한 수정 목록** (이행 사본 검증으로 확인됨):
