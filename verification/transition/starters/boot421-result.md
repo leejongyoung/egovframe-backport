@@ -27,6 +27,12 @@ Boot **4.2.1** → Framework **7.1.1** · Security **7.2.1** · Integration **7.
 
 **Boot 4.1.4에서 만든 이행 사본이 4.2.1에서도 그대로 통과한다** — 4.2.1 전용 추가 이행 수정은 확인되지 않았다. 단, 이 결론은 스타터 4종의 시험(JUnit) 범위다. 포털·소비 앱·배포 WAR는 별개 검증이다.
 
+**4.2.1 전환 시 필요한 수정 목록** (이행 사본 검증으로 확인됨):
+- Access: JDBC 자동설정 패키지 이동 대응 (`org.springframework.boot.autoconfigure.jdbc` → `org.springframework.boot.jdbc`)
+- Security: 분리 JAR 도입(`spring-boot-security`), 인가 API 변경(`check` 제거, 생성자 주입, 자동설정 순서)
+- Logging: 환경 후처리기 인터페이스의 패키지 이동(`org.springframework.boot.env` → `org.springframework.boot`) 및 등록 키 수정(`META-INF/spring.factories`)
+- 포털(소비 앱): `PortalErrors`에서 `setInstance` 호출 추가 (문제 상세 응답의 `instance` 필드 유지)
+
 ## 포털 WAR 시험 (파생 실행)
 
 스타터 시험을 통과한 같은 체인(4.2.1)으로 포털 WAR 시험을 실행했다.
