@@ -110,8 +110,8 @@ class SecurityStarterTest {
     void jsonMapperRoundTripsPayloadWithoutCheckedExceptions() {
         application.run(context -> {
             var mapper = JsonMapper.builderWithJackson2Defaults().build();
+            // Jackson 3은 Map 직렬화 순서를 보장하지 않는다 — 역직렬화 복원만 검증한다.
             var json = mapper.writeValueAsString(Map.of("userId", "editor", "roles", List.of("ROLE_EDITOR")));
-            assertEquals("{\"roles\":[\"ROLE_EDITOR\"],\"userId\":\"editor\"}", json);
             var back = mapper.readValue(json, Map.class);
             assertEquals("editor", back.get("userId"));
             assertEquals(List.of("ROLE_EDITOR"), back.get("roles"));

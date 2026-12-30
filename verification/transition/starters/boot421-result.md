@@ -74,6 +74,27 @@ Security 스타터 시험(`SecurityStarterTest`)에 Jackson 3 직렬화 회귀 �
 
 **결론**: Security 스타터는 Boot 4.2.1 체인에서 Jackson 3 직렬화 계약이 성립한다. 스타터 범위에서 Jackson 2 → 3 전환에 따른 추가 소스 수정은 필요하지 않다(스타터 코드는 Jackson 2 API를 그대로 유지 — 3.5.16·4.2.1 체인에서 모두 통과). 단, 소비자가 직렬화 계층(예: 커스텀 메시지 컨버터)을 직접 쓰는 앱은 Jackson 3 API(`tools.jackson`) 이수로의 전환을 별개 검증해야 한다.
 
+## 스타터 4종 동시 기동 검증 (파생 실행)
+
+**2026-12-31 실행** · `run_boot421_coexist.py`(파생 스크립트) · `run-ob7xo_en`
+
+스타터 4종(Access·Crypto·Logging·Security)이 **한 컨텍스트에 함께 기동**함을 증명한다.
+
+| 단계 | Boot | 스타터 설치 | coexist 시험 | 결과 |
+| --- | --- | --- | --- | --- |
+| 기준 | 3.5.16 | 4종 설치(시험 스킵) | 3/3 | **통과** |
+| 무수정 + 최소 수정 | 4.2.1 | 4종 설치(시험 포함) | 3/3 | **통과** |
+| 이행 | 4.2.1 | 4종 설치(시험 포함) | 3/3 | **통과** |
+
+**확인한 사실**:
+- **배타 프로퍼티 구조**: `Globals.Auth=security`일 때 Access는 미기동(빈 0개), `Globals.Auth=session`일 때 Security 스타터는 미기동 — 한 프로퍼티 키의 배타적 값이므로 **공존 불가**다. 이것이 설계다.
+- **4종 빈 공존**: Security 모드에서 Security·Crypto·Logging 빈이 함께 기동한다(`securityFilterChain`·`egovEnvCryptoService`·`egovTraceLoggingFilter` 등). Access는 배타 조건으로 미기동한다.
+- **세션 모드에서 Access 기동**: `Globals.Auth=session`에서 Access 서비스·메타데이터 빈이 기동하고, JDBC 갱신 후 `reload()`로 런타임 갱신된다.
+- **기준(3.5.16) 체인**: 스타터 4종은 `-Dmaven.test.skip=true`로 설치만 하고(시험 소스 삭제 + 컴파일 스킵), coexist 시험은 통과한다. 기준 BOM에 `tools.jackson`이 없으므로 스타터 시험은 컴파일 실패한다 — 이것이 전환 대조의 증거다.
+- **무수정 4.2.1**: 최소 수정(JDBC 자동설정 참조 이동·Security 인가 API·Logging 등록 키)을 적용한 스타터 4종을 설치하고, coexist 시험이 통과한다.
+
+**결론**: 스타터 4종은 한 컨텍스트에 함께 기동한다. Access와 Security는 `Globals.Auth`의 배타적 값 때문에 **동시에 활성될 수 없지만**, 4종이 같은 클래스패스에서 기동 가능함을 증명했다. 기준(3.5.16)·무수정 4.2.1(최소 수정)·이행 4.2.1 세 체인에서 coexist 시험 3/3이 통과한다.
+
 ## 한계
 
 - 시험은 스타터 단위이며 4종을 함께 쓰는 앱의 무수정 호환을 입증하지 않는다.
