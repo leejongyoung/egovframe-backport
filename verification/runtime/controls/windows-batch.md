@@ -123,3 +123,5 @@ run=build/phase8/05
 3. **셸·동시성:** `TaskletShellStepTest` 4건은 고정 `echo` 입력의 `FINISHED`를 본다. [Windows 분기](https://github.com/eGovFramework/egovframe-runtime/blob/617153f5854ed707b93a3783f2b95743035460b1/Batch/org.egovframe.rte.bat.core/src/main/java/org/egovframe/rte/bat/core/step/ShellScriptSupport.java#L101-L124)의 프로세스 시작 예외와 양수 종료 코드를 구분한다. `ShellScriptSupportOsTest` 2건은 AIX·Linux 판별값만 바꿨다가 복원한다. `EgovResourceVariableConcurrencyTest`라면 10초 안의 `BLOCKED` 도달·종료와 맵 내용 검증을 나눈다. `EgovJdbcResourceLockTest`는 메모리 HSQLDB다. 실제 메서드가 다른 경우 해당 소스부터 다시 본다.
 
 대조할 환경은 같은 시험 JVM의 JDK 패치·`en_US`·UTF-8·`Asia/Seoul`, 작업 디렉터리와 임시 드라이브, 파일·줄 구분자다. `os.name`을 바꾼 로컬 시험이나 네트워크 격리 해제, 재시도 성공으로 Windows 근거를 대신하지 않는다. 수정 여부는 해당 단계가 특정된 뒤 결정한다. 같은 격리·기본 선택에서 Batch 리액터 성공, 48개 XML의 동일한 171건과 실패·오류·건너뜀 0을 함께 확인하기 전에는 해결로 기록하지 않는다.
+
+**2026-12-30 단계 2 호스팅 재실행.** 원본 실행 52731384594(커밋 `d97a3d0`, 빈 커밋 push)와 대조군 진단 실행 52731499380(커밋 `19374a7`)이 완료됐다. 원본 `line51` Windows는 과거 원본과 같은 통과 2,816/2,827·종료 1이다. 대조군 진단도 과거와 같은 방향이다. 원장 9행 추가(`build/phase16/stage2-zip/`). UNC 조건 시험은 별도 실행 대상이다.
