@@ -37,10 +37,10 @@ upgrade.SHA256.update(EXTENDED_SHA)
 upgrade.TARGETS = ('4.1.3', '4.1.4', '4.2.1')
 run.PHASES = {'baseline': '3.5.16', 'unchanged': '4.1.4', 'migrated': '4.2.1'}
 
-# 스타터 리더 감싸기: 파생 저장소를 캐시 검색 경로에 추가
+# 스타터 리더 감싸기: 파생 저장소를 캐시 검색 경로에 추가 (스타터 파생 스크립트와 동일 위치)
 orig_reader = upgrade.reader
 def reader_with_extra(repositories, online):
-    extra = HERE.parent / 'starters' / 'boot421-repo'
+    extra = REPO / 'build' / 'phase12' / 'starters' / 'boot421-repo'
     return orig_reader(list(repositories) + [extra], online)
 upgrade.reader = reader_with_extra
 
