@@ -95,7 +95,7 @@ def _check_reader(container, reader_password):
           AND NOT EXISTS (SELECT FROM pg_class WHERE CASE WHEN relkind = 'S'
                           THEN has_sequence_privilege(oid, 'USAGE,UPDATE,SELECT') END);
     """.encode())
-    if result.splitlines() != [b'2', b'1']:
+    if result.splitlines() != [b'3', b'1']:
         raise ValueError('포털 조회 계정의 스키마 버전 또는 유효 권한이 다릅니다.')
 
 

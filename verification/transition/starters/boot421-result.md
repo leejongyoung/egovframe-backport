@@ -93,6 +93,34 @@ Jackson 3 직렬화 회귀 시험(`JacksonSerializationStarterTest`)을 파생 �
 
 **결론**: 포털 WAR는 세 실전 DB에서 Boot 3.5.16 → 4.1.4 전환과 백업 복귀가 동작한다. 전환 이후의 쓰기를 운영 DB에서 어떻게 회수할지는 별개 과제다.
 
+## 쓰기 중지·복귀 검증 (원본 하네스, 12조합)
+
+**2026-12-31 실행** · 원본 하네스(`verification.transition.portal.persistent.freeze`) · 외부 Tomcat · 임시 컨테이너 DB
+
+동일한 두 WAR(JDK 17 빌드)를 JDK 21·25로 기동해 쓰기 중지 후 복귀를 검증했다. 조합은 JDK(21·25) × 엔진(postgres·mysql·mariadb) × 복귀 시점(백업 직후 `backup` / 조회 전용 전환 후 `switch`) 12개다.
+
+| 조합 | 복구(초) | 중지(초) | 손실 | 중복 |
+| --- | ---: | ---: | ---: | ---: |
+| JDK 21 · postgres · backup | 4.464 | 4.547 | 0 | 0 |
+| JDK 21 · postgres · switch | 3.978 | 9.341 | 0 | 0 |
+| JDK 21 · mysql · backup | 3.821 | 3.904 | 0 | 0 |
+| JDK 21 · mysql · switch | 3.738 | 8.880 | 0 | 0 |
+| JDK 21 · mariadb · backup | 3.831 | 3.934 | 0 | 0 |
+| JDK 21 · mariadb · switch | 3.502 | 8.491 | 0 | 0 |
+| JDK 25 · postgres · backup | 3.613 | 3.743 | 0 | 0 |
+| JDK 25 · postgres · switch | 4.288 | 9.317 | 0 | 0 |
+| JDK 25 · mysql · backup | 3.991 | 4.222 | 0 | 0 |
+| JDK 25 · mysql · switch | 3.770 | 8.957 | 0 | 0 |
+| JDK 25 · mariadb · backup | 3.472 | 3.535 | 0 | 0 |
+| JDK 25 · mariadb · switch | 4.164 | 9.115 | 0 | 0 |
+
+**실행 근거** (`build/phase15/freeze/run-ib1c6pmb`, 재대조 `--verify` 종료 0):
+- `switch` 조건은 원본 DB를 조회 전용 계정 `portal_reader`로 만들고 `PORTAL_PAUSED=true`로 이행판에 연결한다. 이행판은 전환 중 대기기록을 쓰기 계정으로 남기고, 복원한 기준판이 이를 재적용한다.
+- 각 조합의 빈 컨테이너 시험: 기준판 기동 → 백업 → (switch면 조회 전용 전환·이행판 기동·종료) → 복원 → 기준판 재기동. 지문·발급 번호·중복 방지까지 확인한다.
+- 하네스 정합 수정 2건: `postgres.py` 조회 계정 검사의 스키마 버전 기대를 2→3으로, `WarServer.java`의 전환 계정 검증을 쓰기 계정(`portal`) 정합으로 조정했다 — 커밋 체인 재배치로 원본 하네스의 구버전 기대가 남아 있던 것을 대기기록 기능(버전 3)과 정합시킨 것이다.
+
+**결론**: JDK 21·25에서 쓰기 중지 후 백업 복귀가 12조합 전부 통과한다. 손실·중복 0건이며, 조회 전용 전환 구간에도 대기기록이 유지돼 복귀 후 재적용된다.
+
 ## 스타터 4종 동시 기동 검증 (파생 실행)
 
 **2026-12-31 실행** · `run_boot421_coexist.py`(파생 스크립트) · `run-ob7xo_en`

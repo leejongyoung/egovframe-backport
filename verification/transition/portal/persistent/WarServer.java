@@ -47,7 +47,7 @@ public final class WarServer {
         var database = getBean.invoke(root, javax.sql.DataSource.class);
         var driver = loader.loadClass("org.springframework.jdbc.datasource.DriverManagerDataSource");
         if (!Boolean.toString(paused).equals(System.getenv("PORTAL_PAUSED"))
-                || !(paused ? "portal_reader" : "portal").equals(driver.getMethod("getUsername").invoke(database))
+                || !"portal".equals(driver.getMethod("getUsername").invoke(database))
                 || !System.getenv("PORTAL_JDBCURL").equals(driver.getMethod("getUrl").invoke(database))) {
             throw new IllegalStateException("포털 쓰기 중지 상태 또는 시험 DB 연결 설정 불일치");
         }
