@@ -308,18 +308,20 @@ Jackson 3 직렬화 회귀 시험(`JacksonSerializationStarterTest`)을 파생 �
 
 ## Modulith 생성물의 Boot 4.2.1 체인 기동 검증 (파생 실행)
 
-**2026-12-31 실행** · `run_boot421_modulith.py`(파생 스크립트) · `WarServerModulith/`(파생 기동 도구) · `build/phase16/modulith/mod-21-postgres.json`
+**2027-01-01 실행** · `run_boot421_modulith.py`(파생 스크립트) · `WarServerModulith/`(파생 기동 도구) · `build/phase16/modulith/mod-*.json`
 
 Modulith 공통컴포넌트(단일 모듈)를 파생 부모 체리(프레임워크 부모 5.1.0 체리의 체리, Boot 4.2.1 체인)로 빌드하고 외부 Tomcat에 배포한다. WAR 후처리(JAR 교체·제외)와 소스 브릿지로 Boot 4.2.1 체인에 맞춘다.
 
-| 관찰 | 값 |
-| --- | --- |
-| 빌드 | BUILD SUCCESS(파생 리포 온라인 빌드) |
-| WAR 기동 | `ServletInitializer` 시작(4.3초) |
-| 미인증 업무 API(`cop/brd/bbsMasterList`) | 401 |
-| 로그인(`login`, 데모 비밀번호) | 401(기본 인증 사용자 불일치) |
-| 세션 쿠키 속성 | `JSESSIONID` · `HttpOnly` · 경로 `/` · 세션 쿠키 |
-| 인증 업무 API | 401 |
+6조합(JDK 21·25 × 세 DB) 전부에서 빌드 성공과 WAR 기동(`ServletInitializer`)이 관찰된다.
+
+| 조합 | 빌드 | WAR 기동 | 미인증 업무 API | 로그인 | 인증 업무 API | 세션 쿠키 |
+| --- | --- | --- | --- | --- | --- | --- |
+| JDK 21 · postgres | 성공 | 시작 | 401 | 401 | 401 | `JSESSIONID` · `HttpOnly` · `/` |
+| JDK 21 · mysql | 성공 | 시작 | 401 | 401 | 401 | 동일 |
+| JDK 21 · mariadb | 성공 | 시작 | 401 | 401 | 401 | 동일 |
+| JDK 25 · postgres | 성공 | 시작 | 401 | 401 | 401 | 동일 |
+| JDK 25 · mysql | 성공 | 시작 | 401 | 401 | 401 | 동일 |
+| JDK 25 · mariadb | 성공 | 시작 | 401 | 401 | 401 | 동일 |
 
 **확인한 사실**:
 - 프레임워크 부모(5.1.0) 체리의 `dependencyManagement`이 점 표기 속성(`spring.framework.version` 등)을 강제하므로, 부모 POM 체리의 속성만 교체하고 BOM을 파생 체인으로 바꾼다. 이 체리가 정상 해석된다.
