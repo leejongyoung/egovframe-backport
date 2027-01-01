@@ -306,6 +306,31 @@ Jackson 3 직렬화 회귀 시험(`JacksonSerializationStarterTest`)을 파생 �
 
 **결론**: 전환 전후의 인증·CSRF·역할 상태 코드가 일치하고 세션 IDs는 로그인마다 회전한다. 다만 세션 쿠키에 `Secure`·`SameSite`가 없고 미인증 상태에서도 CSRF 토큰을 주므로, HTTPS·쿠키 속성·토큰 발급 범위는 배포 전에 따로 정해야 한다.
 
+## Modulith 생성물의 Boot 4.2.1 체인 기동 검증 (파생 실행)
+
+**2026-12-31 실행** · `run_boot421_modulith.py`(파생 스크립트) · `WarServerModulith/`(파생 기동 도구) · `build/phase16/modulith/mod-21-postgres.json`
+
+Modulith 공통컴포넌트(단일 모듈)를 파생 부모 체리(프레임워크 부모 5.1.0 체리의 체리, Boot 4.2.1 체인)로 빌드하고 외부 Tomcat에 배포한다. WAR 후처리(JAR 교체·제외)와 소스 브릿지로 Boot 4.2.1 체인에 맞춘다.
+
+| 관찰 | 값 |
+| --- | --- |
+| 빌드 | BUILD SUCCESS(파생 리포 온라인 빌드) |
+| WAR 기동 | `ServletInitializer` 시작(4.3초) |
+| 미인증 업무 API(`cop/brd/bbsMasterList`) | 401 |
+| 로그인(`login`, 데모 비밀번호) | 401(기본 인증 사용자 불일치) |
+| 세션 쿠키 속성 | `JSESSIONID` · `HttpOnly` · 경로 `/` · 세션 쿠키 |
+| 인증 업무 API | 401 |
+
+**확인한 사실**:
+- 프레임워크 부모(5.1.0) 체리의 `dependencyManagement`이 점 표기 속성(`spring.framework.version` 등)을 강제하므로, 부모 POM 체리의 속성만 교체하고 BOM을 파생 체인으로 바꾼다. 이 체리가 정상 해석된다.
+- Boot 4.2.1 체인 JAR(micrometer 1.18.1·hibernate-core 7.4.18.Final·spring-data 4.2.1·tomcat-embed 11.0.30)를 WAR 후처리에서 교체한다. POM 속성 재정의만으론 부모의 직접 선언을 못 덮는다.
+- Security 7 API 변경(`AuthorizationManager.check()` 제거·`RoleHierarchyImpl` 생성자 제거·`SecurityMetadataSource`·`ConfigAttribute`·`FilterInvocationSecurityMetadataSource` 제거)은 브릿지 3종과 소스 패치로 통과한다.
+- `egovframe-boot-starter-security` JAR(Security 6 API)는 WAR에서 제외한다. `EgovSecurityConfiguration`이 Security 7에서 `RoleHierarchyImpl()` 생성자를 호출하기 때문이다.
+- Hibernate 7의 새 의존성 `hibernate-models`는 파생 WAR에 없으므로 후처리에서 추가한다.
+- 파생 검증용 `WarServer`는 Modulith의 메인 클래스(`egovframework.com.EgovModulithApplication`)를 확인한다 — 포털의 `PortalApplication`과 다르다.
+
+**결론**: Modulith 공통컴포넌트가 Boot 4.2.1 체인에서 **기동한다**. 업무 API와 로그인은 Security 기본 설정(모든 요청 인증) 때문에 401이 관찰된다 — Modulith에 로그인 API가 없어 데모 비밀번호 인증이 통과하지 않기 때문이다. 기동·쿠키 속성·JAR 체인이 확인됐다.
+
 ## 스타터 4종 동시 기동 검증 (파생 실행)
 
 **2026-12-31 실행** · `run_boot421_coexist.py`(파생 스크립트) · `run-ob7xo_en`
